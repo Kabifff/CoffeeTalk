@@ -1,6 +1,8 @@
 # Builds Kaffeprat for Windows (installer + portable), Android phones and Wear OS watches, and runs the tests.
 # Every push makes downloadable test builds (see the run's "Artifacts").
-# Pushing a version tag such as v0.1.0 also publishes a GitHub Release with the files.
+# To publish a release: Actions → Build → Run workflow, and type a version such as 0.2.0
+# (or from a terminal: gh workflow run build.yml --repo Kabifff/Kaffeprat -f release=0.2.0).
+# Pushing a version tag such as v0.2.0 does the same.
 name: Build
 
 on:
@@ -9,6 +11,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a release with this version number (like 0.2.0). Leave empty for a test build."
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -43,21 +50,32 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       code: ${{ steps.v.outputs.code }}
+      release: ${{ steps.v.outputs.release }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
       - id: v
+        env:
+          REL: ${{ inputs.release }}
         run: |
-          # Tag builds use the tag (v0.2.0 → 0.2.0); other builds are test builds of the next version.
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          # Releases use their version (v0.2.0 → 0.2.0); other builds are test builds of the next version.
+          release=false
+          if [[ -n "$REL" ]]; then
+            [[ "$REL" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Use a version like 0.2.0"; exit 1; }
+            v="${REL#v}"
+            release=true
+            if git rev-parse -q --verify "refs/tags/v$v" >/dev/null; then echo "::error::v$v is already released"; exit 1; fi
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             v="${GITHUB_REF#refs/tags/v}"
+            release=true
           else
             last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.1.0)
             IFS=. read -r a b c <<< "${last#v}"
             v="$a.$b.$(( ${c%%-*} + 1 ))-dev.${GITHUB_RUN_NUMBER}"
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "release=$release" >> "$GITHUB_OUTPUT"
           echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
   windows:
@@ -243,7 +261,7 @@ jobs:
           path: dist/*.apk
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.version.outputs.release == 'true'
     needs: [windows, android, version]
     runs-on: ubuntu-latest
     permissions:
@@ -260,6 +278,8 @@ jobs:
           cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ needs.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
           name: Kaffeprat ${{ needs.version.outputs.version }}
           generate_release_notes: true
           body: |

@@ -176,7 +176,7 @@ go build -o kaffeprat ./cmd/kaffeprat           # Linux/macOS
 GOOS=windows go build -ldflags "-H windowsgui" -o Kaffeprat.exe ./cmd/kaffeprat
 ```
 
-The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle; see `.github/workflows/build.yml` for how the server, llama.cpp and whisper.cpp are packed in). GitHub Actions builds the Windows installer, the portable zip and both APKs on every push, and publishes a release when a tag like `v0.1.0` is pushed.
+The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle; see `.github/workflows/build.yml` for how the server, llama.cpp and whisper.cpp are packed in). GitHub Actions builds the Windows installer, the portable zip and both APKs on every push. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/Kaffeprat -f release=0.2.1`). Installed copies then update themselves.
 
 The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 
