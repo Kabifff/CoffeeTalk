@@ -114,6 +114,45 @@ type windowState struct {
 	win webview2.WebView
 }
 
+// running is the tray app's window, for Quit and Visible.
+var running struct {
+	sync.Mutex
+	ws *windowState
+}
+
+// Visible reports whether the Kaffeprat window is open on screen (rather than hidden in the tray).
+func Visible() bool {
+	running.Lock()
+	ws := running.ws
+	running.Unlock()
+	if ws == nil {
+		return false
+	}
+	ws.mu.Lock()
+	w := ws.win
+	ws.mu.Unlock()
+	if w == nil {
+		return false
+	}
+	r, _, _ := procIsWindowVisible.Call(uintptr(w.Window()))
+	return r != 0
+}
+
+// Quit closes the window and the tray icon, as if the person chose Quit (used to restart for an update).
+func Quit() {
+	running.Lock()
+	ws := running.ws
+	running.Unlock()
+	if ws != nil {
+		ws.mu.Lock()
+		if ws.win != nil {
+			ws.win.Terminate()
+		}
+		ws.mu.Unlock()
+	}
+	systray.Quit()
+}
+
 func (s *windowState) show() {
 	s.mu.Lock()
 	w := s.win
@@ -196,6 +235,9 @@ func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive
 // It returns when the person chooses Quit.
 func Run(url, dataDir string, showWindow bool, shutdown func()) {
 	ws := &windowState{}
+	running.Lock()
+	running.ws = ws
+	running.Unlock()
 	systray.Run(func() {
 		systray.SetIcon(iconICO)
 		systray.SetTitle("Kaffeprat")

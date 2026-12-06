@@ -51,3 +51,5 @@ pre { white-space: pre-wrap; font-size: .75rem; max-height: 40vh; overflow: auto
 [hidden] { display: none !important; }
 main { grid-template-columns: minmax(0, 1fr); }
 .list > *, .server { min-width: 0; }
+
+select.input { appearance: auto; min-height: 40px; flex: 1 1 220px; }

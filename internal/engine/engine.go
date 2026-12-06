@@ -460,7 +460,8 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 		return nil, err
 	}
 	set := ParseSettings(model.Settings)
-	args := []string{"-m", model.Path, "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--alias", model.ID, "--no-webui"}
+	// --jinja uses each model's own chat template, which is what makes tool calling (MCP) work.
+	args := []string{"-m", model.Path, "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--alias", model.ID, "--no-webui", "--jinja"}
 	if model.MMProj != "" {
 		args = append(args, "--mmproj", model.MMProj)
 	}

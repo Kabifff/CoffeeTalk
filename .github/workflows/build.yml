@@ -44,9 +44,19 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       code: ${{ steps.v.outputs.code }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - id: v
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.1.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          # Tag builds use the tag (v0.2.0 → 0.2.0); other builds are test builds of the next version.
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            v="${GITHUB_REF#refs/tags/v}"
+          else
+            last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || echo v0.1.0)
+            IFS=. read -r a b c <<< "${last#v}"
+            v="$a.$b.$(( ${c%%-*} + 1 ))-dev.${GITHUB_RUN_NUMBER}"
+          fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
@@ -243,6 +253,11 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Checksums (the apps check downloaded updates against these)
+        run: |
+          cd dist
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
         with:
           name: Kaffeprat ${{ needs.version.outputs.version }}
@@ -251,5 +266,6 @@ jobs:
             **Windows:** download `Kaffeprat-Setup-…exe` (installer) or `Kaffeprat-Portable-…zip` (no install; runs from any folder or USB stick).
             **Android:** download the `…-android.apk` on your phone and open it.
             **Galaxy Watch / Wear OS:** install the `…-wear-os.apk` on your watch (see the README for the steps).
+            Already have Kaffeprat? It updates itself (Settings → Updates on the computer, the Updates card on the phone).
             Free and open source (AGPL-3.0). No ads, no accounts with outside companies, no payments.
           files: dist/*

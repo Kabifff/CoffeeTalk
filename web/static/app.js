@@ -54,6 +54,9 @@
     mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
     wave: 'M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0',
     ear: 'M8 18a2 2 0 0 0 4 0c0-2 4-3 4-8a6 6 0 0 0-12 0M10 10a2 2 0 0 1 4 0c0 1.5-2 2-2 3.5',
+    tool: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z',
+    plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
+    refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
   };
   function icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -192,6 +195,7 @@
     renderShell();
     route();
     startWakeWord();
+    setTimeout(() => updateNotice().catch(() => {}), 1500);
   }
 
   async function loadBasics() {
@@ -203,7 +207,15 @@
     state.defaultModel = models.default;
     state.assistants = assistants;
     state.engine = engine;
+    loadTools();
   }
+  // The MCP tools this person may use (for the chat box's tools button).
+  async function loadTools() {
+    try { state.tools = await api('GET', '/api/tools'); } catch (_) { state.tools = { tools: [], starting: 0 }; }
+    drawToolsButton();
+    if (state.tools.starting) setTimeout(loadTools, 4000);
+  }
+  const toolsOn = () => localStorage.getItem('kp_tools') !== '0';
   async function refreshChats() { state.chats = await api('GET', '/api/chats'); renderChatList(); }
   async function refreshModels() { const m = await api('GET', '/api/models'); state.models = m.models; state.defaultModel = m.default; }
 
@@ -276,7 +288,7 @@
         h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: u.color || 'var(--accent)' } }, initials(u.displayName)),
           h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, u.displayName),
           u.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null),
-        h('nav', { class: 'side-nav' }, navLink('#/models', 'models', 'Models'), navLink('#/assistants', 'bot', 'Assistants'), navLink('#/settings', 'gear', 'Settings'), navLink('#/account', 'user', 'Account'))),
+        h('nav', { class: 'side-nav' }, navLink('#/models', 'models', 'Models'), navLink('#/assistants', 'bot', 'Assistants'), navLink('#/tools', 'tool', 'Tools'), navLink('#/settings', 'gear', 'Settings'), navLink('#/account', 'user', 'Account'))),
       h('div', { class: 'scrim', onclick: closeNav }),
       h('main', { class: 'main', id: 'main' }));
     $('#app').replaceChildren(shell);
@@ -336,6 +348,7 @@
     renderChatList();
     if (hash.startsWith('#/models')) return showModels();
     if (hash.startsWith('#/assistants')) return showAssistants();
+    if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash.startsWith('#/account')) return showAccount();
     return showHome();
@@ -431,12 +444,18 @@
       } finally { micBtn.classList.remove('rec', 'busy'); }
     }));
     const talkBtn = h('button', { class: 'btn ghost icon', 'aria-label': 'Talk with Kaffeprat', title: 'Voice conversation (or say “Hey Kaffeprat”)', onclick: () => voiceMode() }, icon('wave'));
+    const toolsBtn = h('button', { class: 'btn ghost icon tools-btn', id: 'tools-btn', hidden: true, onclick: () => {
+      localStorage.setItem('kp_tools', toolsOn() ? '0' : '1');
+      drawToolsButton();
+      toast(toolsOn() ? 'Tools on: the model can search, look things up and more' : 'Tools off for your messages', 'good');
+    } }, icon('tool'), h('span', { class: 'count' }));
+    setTimeout(drawToolsButton, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
     return h('div', { class: 'composer-wrap' }, attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture', title: 'Attach a picture (for models that can see)', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, micBtn, talkBtn, sendBtn),
+        fileIn, ta, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
   }
   function addImage(file, done) {
@@ -454,6 +473,19 @@
       done();
     };
     img.src = url;
+  }
+  function drawToolsButton() {
+    const b = $('#tools-btn');
+    if (!b) return;
+    const n = (state.tools && state.tools.tools.length) || 0;
+    b.hidden = !n;
+    b.classList.toggle('on', toolsOn());
+    b.lastChild.textContent = n;
+    const names = [...new Set(((state.tools && state.tools.tools) || []).map((t) => t.server))].join(', ');
+    const label = (toolsOn() ? 'Tools on' : 'Tools off') + ' (' + n + ' from ' + names + '). Click to turn ' + (toolsOn() ? 'off' : 'on') + '.';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.setAttribute('aria-pressed', toolsOn() ? 'true' : 'false');
   }
   function setSendButton() {
     const b = $('#send-btn');
@@ -515,6 +547,44 @@
     if (force || s.scrollHeight - s.scrollTop - s.clientHeight < 160) s.scrollTop = s.scrollHeight;
   }
 
+  // A reply that used tools: its words and tool cards in the order they happened.
+  function renderParts(el, parts, chatId, live) {
+    el.replaceChildren(...parts.map((p) => {
+      if (p.type === 'tool') return toolCard(p.tool, chatId, live);
+      const d = h('div');
+      renderMD(d, p.text);
+      return d;
+    }));
+  }
+  const TOOL_STATUS = { asking: 'Waiting for your OK', running: 'Working…', done: 'Done', error: 'Didn’t work', denied: 'Not allowed' };
+  function toolCard(t, chatId, live) {
+    const pretty = (s) => { try { const o = JSON.parse(s || '{}'); return Object.keys(o).length ? JSON.stringify(o, null, 2) : '(nothing)'; } catch (_) { return s; } };
+    const name = (t.tool || t.name || '').replace(/[_-]+/g, ' ');
+    const kids = [
+      h('summary', {}, icon('tool'), h('span', { class: 'tool-name' }, t.server ? h('b', {}, t.server + ' · ') : null, name),
+        h('span', { class: 'tool-status' }, t.status === 'running' ? h('span', { class: 'dots' }, h('i'), h('i'), h('i')) : null, TOOL_STATUS[t.status] || t.status)),
+      h('div', { class: 'tool-label' }, 'Asked for'), h('pre', {}, pretty(t.args)),
+    ];
+    if (t.result && t.status !== 'asking') {
+      const r = t.result.length > 6000 ? t.result.slice(0, 6000) + '\n…' : t.result;
+      kids.push(h('div', { class: 'tool-label' }, t.status === 'done' ? 'Got back' : 'What happened'), h('pre', {}, r));
+    }
+    if (t.status === 'asking' && live && chatId) {
+      const decide = (decision) => safe(async (e) => {
+        e.target.closest('.tool-ask').querySelectorAll('button').forEach((b) => (b.disabled = true));
+        await api('POST', '/api/chats/' + chatId + '/tools/' + encodeURIComponent(t.id), { decision });
+        if (decision === 'always') loadTools();
+      });
+      kids.push(h('div', { class: 'tool-ask' },
+        h('p', {}, 'Let the model use ', h('b', {}, name), t.server ? ' from ' + t.server : '', ' with these settings?'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary small', onclick: decide('once') }, icon('check'), 'Allow once'),
+          h('button', { class: 'btn small', onclick: decide('always') }, 'Always allow'),
+          h('button', { class: 'btn ghost small', onclick: decide('deny') }, 'Don’t allow'))));
+    }
+    return h('details', { class: 'tool-card ' + t.status, open: t.status === 'asking' }, ...kids);
+  }
+
   function msgEl(m) {
     const mine = m.role === 'user' && m.userId === state.user.id;
     if (m.role === 'user') {
@@ -526,7 +596,8 @@
           h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(m.content) }, icon('copy'))) : null);
     }
     const body = h('div', { class: 'md' });
-    renderMD(body, m.content);
+    if ((m.parts || []).some((p) => p.type === 'tool')) renderParts(body, m.parts, state.chat && state.chat.id, false);
+    else renderMD(body, m.content);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
@@ -574,18 +645,23 @@
     const body = h('div', { class: 'md' });
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body));
     let content = '', reasoning = '', drawQueued = false, pendingAdded = false;
+    const parts = []; // text and tool calls, in order, once the model uses a tool
     const addPending = () => { if (!pendingAdded) { $('#msgs')?.append(pending); pendingAdded = true; } };
     if (regenerate) addPending();
     const draw = () => {
       if (drawQueued) return;
       drawQueued = true;
-      requestAnimationFrame(() => { drawQueued = false; renderMD(body, content); thinkBox.textContent = reasoning; scrollDown(); });
+      requestAnimationFrame(() => {
+        drawQueued = false;
+        if (parts.some((p) => p.type === 'tool')) renderParts(body, parts, chat.id, true); else renderMD(body, content);
+        thinkBox.textContent = reasoning; scrollDown();
+      });
     };
     try {
       const res = await fetch('/api/chats/' + chat.id + '/messages', {
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1' },
-        body: JSON.stringify({ content: text, images, regenerate, voice: !!opts.voice }),
+        body: JSON.stringify({ content: text, images, regenerate, voice: !!opts.voice, tools: toolsOn() }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
       const reader = res.body.getReader();
@@ -610,7 +686,19 @@
             case 'status': statusLine.lastChild.textContent = ev.text; break;
             case 'start': break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
-            case 'delta': content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through'; draw(); break;
+            case 'delta': {
+              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through';
+              const lastPart = parts[parts.length - 1];
+              if (lastPart && lastPart.type === 'text') lastPart.text += ev.text; else parts.push({ type: 'text', text: ev.text });
+              draw(); break;
+            }
+            case 'tool': {
+              statusLine.style.display = 'none';
+              const at = parts.findIndex((p) => p.type === 'tool' && p.tool.id === ev.tool.id);
+              if (at >= 0) parts[at].tool = ev.tool; else parts.push({ type: 'tool', tool: ev.tool });
+              if (ev.tool.status === 'asking') toast('Kaffeprat wants to use a tool. Check the chat to allow it.', 'good');
+              draw(); break;
+            }
             case 'done':
               state.messages.push(ev.message);
               pending.replaceWith(msgEl(ev.message));
@@ -1140,6 +1228,162 @@
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
   }
 
+  // ---------- tools (MCP servers) ----------
+  async function showTools() {
+    const mineBox = h('div');
+    const drawMine = async () => {
+      await loadTools();
+      const t = state.tools.tools;
+      mineBox.replaceChildren(h('div', { class: 'card' },
+        h('h3', {}, t.length ? '🔧 ' + t.length + ' tools you can use' : '🔧 No tools yet'),
+        t.length ? h('p', { class: 'hint' }, 'In a chat, the wrench button next to the message box turns tools on or off. Kaffeprat asks before using a tool unless it’s marked as safe to run without asking.')
+          : h('p', { class: 'hint' }, state.user.isAdmin ? 'Add some below. They work with models that can call tools, like Qwen, gpt-oss, Mistral Small and Gemma.' : 'Ask an admin to add tools and share them with everyone.'),
+        t.length ? h('ul', { class: 'tool-list' }, t.map((x) => h('li', {}, h('b', {}, x.server + ' · ' + (x.title || x.name)), x.asks ? null : h('span', { class: 'pill gold' }, 'runs without asking'), h('div', { class: 'hint' }, x.description)))) : null,
+        t.length ? h('button', { class: 'btn small', onclick: safe(async () => { await api('DELETE', '/api/tools/approvals'); toast('Kaffeprat will ask again before using tools', 'good'); drawMine(); }) }, 'Forget my “Always allow” choices') : null));
+    };
+    const kids = [
+      h('p', { class: 'hint' }, 'Tools let models do more than talk: search the web, read pages, check the time, work with files and more. They use MCP (Model Context Protocol), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work here.'),
+      sectionTitle('Your tools'), mineBox,
+    ];
+    if (state.user.isAdmin) kids.push(sectionTitle('Tool servers', h('button', { class: 'btn primary', onclick: () => addToolServer() }, icon('plus'), 'Add')), h('div', { id: 'mcp-box' }));
+    page('Tools', ...kids);
+    drawMine();
+    if (state.user.isAdmin) every(3000, safe(drawMCP));
+  }
+
+  let mcpState = null;
+  async function drawMCP() {
+    const box = $('#mcp-box');
+    if (!box) return;
+    if (box.querySelector('details[open], input:focus')) return; // don't redraw under someone's fingers
+    mcpState = await api('GET', '/api/mcp');
+    const status = Object.fromEntries(mcpState.status.map((x) => [x.id, x]));
+    const save = async (list) => { mcpState = await api('PUT', '/api/mcp', { servers: list }); drawMCP(); loadTools(); };
+    const cards = mcpState.servers.map((c, i) => {
+      const st = status[c.id] || { state: 'off', tools: [] };
+      const on = h('input', { type: 'checkbox', checked: c.enabled });
+      on.addEventListener('change', safe(async () => { const list = mcpState.servers.slice(); list[i] = { ...c, enabled: on.checked }; await save(list); }));
+      const dot = { ready: 'on', starting: 'warn', error: 'bad', off: '' }[st.state] || '';
+      const label = { ready: st.tools.length + ' tools ready', starting: 'Starting…', error: 'Problem', off: 'Off' }[st.state] || st.state;
+      return h('div', { class: 'card mcp-card' },
+        h('div', { class: 'row' },
+          h('h3', { style: { margin: 0, flex: 1 } }, c.name),
+          h('span', { class: 'row', style: { gap: '.4em', fontWeight: 700, fontSize: '.88rem' } }, h('span', { class: 'dot ' + dot }), label),
+          h('label', { class: 'switch' }, on, '')),
+        h('div', { class: 'hint mono' }, c.transport === 'http' ? c.url : [c.command, ...(c.args || [])].join(' ')),
+        st.error ? h('div', { class: 'callout', style: { marginTop: '.5em' } }, st.error) : null,
+        st.tools.length ? h('details', {}, h('summary', {}, 'Tools: ' + st.tools.map((t) => t.name).join(', ')), h('ul', { class: 'tool-list' }, st.tools.map((t) => h('li', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.description))))) : null,
+        h('div', { class: 'row', style: { marginTop: '.6em', flexWrap: 'wrap' } },
+          h('span', { class: 'pill' + (c.everyone ? ' river' : ' grey') }, c.everyone ? 'Everyone can use it' : 'Admins only'),
+          h('span', { class: 'pill' + (c.autoApprove ? ' gold' : ' grey') }, c.autoApprove ? 'Runs without asking' : 'Asks first'),
+          h('span', { class: 'spacer' }),
+          c.enabled ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/mcp/' + c.id + '/restart'); toast('Restarting ' + c.name, 'good'); setTimeout(drawMCP, 800); }) }, icon('refresh'), 'Restart') : null,
+          h('button', { class: 'btn small', onclick: () => editToolServer(c, (n) => { const list = mcpState.servers.slice(); list[i] = n; return save(list); }) }, icon('edit'), 'Edit'),
+          h('button', { class: 'btn ghost small', onclick: safe(async () => { if (!(await confirmDialog('Remove ' + c.name + '?', 'Its tools stop being available.', 'Remove', true))) return; await save(mcpState.servers.filter((x) => x.id !== c.id)); }) }, icon('trash'))));
+    });
+    box.replaceChildren(...(cards.length ? cards : [h('div', { class: 'empty' }, h('p', {}, 'No tool servers yet.'), h('button', { class: 'btn warm', onclick: () => addToolServer() }, icon('plus'), 'Add tools'))]),
+      ...(mcpState.mobile ? [h('p', { class: 'hint' }, 'On a phone, only tool servers with a web address work. Programs need the Kaffeprat computer.')] : []));
+  }
+
+  function addToolServer() {
+    if (!mcpState) return;
+    const have = new Set(mcpState.servers.map((c) => c.preset).filter(Boolean));
+    const addPreset = (p) => safe(async () => {
+      const values = {};
+      for (const inp of p.inputs || []) {
+        const v = await promptDialog(inp.label, '');
+        if (v === null || !v.trim()) return;
+        values[inp.key] = v.trim();
+      }
+      const fill = (x) => x.replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
+      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).map(fill), env: Object.fromEntries(Object.entries(p.env || {}).map(([k, v]) => [k, fill(v)])), url: p.url, enabled: true, everyone: false, autoApprove: p.autoApprove, preset: p.id };
+      mcpState = await api('PUT', '/api/mcp', { servers: [...mcpState.servers, c] });
+      d.close();
+      toast('Added ' + p.name + '. The first start downloads it, which can take a minute.', 'good');
+      drawMCP(); setTimeout(loadTools, 3000);
+    });
+    const d = dialog(h('h2', {}, 'Add tools'),
+      h('p', { class: 'hint' }, 'Free, open-source tool servers. Each downloads the first time it starts (Kaffeprat fetches Node or Python helpers itself if needed).'),
+      h('div', { class: 'preset-grid' }, mcpState.presets.map((p) => h('div', { class: 'card preset' },
+        h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
+        h('p', { class: 'hint' }, p.about),
+        h('div', { class: 'row' },
+          h('a', { href: p.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, p.license),
+          h('span', { class: 'spacer' }),
+          have.has(p.id) ? h('span', { class: 'pill' }, 'Added') : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add'))))),
+      h('div', { class: 'row', style: { marginTop: '1rem', flexWrap: 'wrap' } },
+        h('button', { class: 'btn', onclick: () => { d.close(); editToolServer(null, (n) => api('PUT', '/api/mcp', { servers: [...mcpState.servers, n] }).then((st) => { mcpState = st; drawMCP(); setTimeout(loadTools, 3000); })); } }, icon('plug'), 'Your own server'),
+        h('button', { class: 'btn', onclick: () => { d.close(); importToolServers(); } }, 'Paste a config (Claude, Jan, Cursor)'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn ghost', onclick: () => d.close() }, 'Close')));
+  }
+
+  // Splits a command line into words, keeping "quoted parts" together.
+  function splitArgs(s) {
+    const out = [];
+    s.replace(/"([^"]*)"|'([^']*)'|(\S+)/g, (m, a, b, c) => { out.push(a ?? b ?? c); return ''; });
+    return out;
+  }
+  const kvText = (o, sep) => Object.entries(o || {}).map(([k, v]) => k + sep + v).join('\n');
+  function kvParse(text, sep) {
+    const out = {};
+    text.split('\n').forEach((line) => { const i = line.indexOf(sep); if (i > 0) out[line.slice(0, i).trim()] = line.slice(i + sep.length).trim(); });
+    return out;
+  }
+
+  function editToolServer(c, onSave) {
+    c = c || { name: '', transport: 'stdio', command: '', args: [], env: {}, url: '', headers: {}, enabled: true, everyone: false, autoApprove: false };
+    const name = h('input', { class: 'input', value: c.name, placeholder: 'Weather' });
+    const kind = h('select', { class: 'input' }, h('option', { value: 'stdio' }, 'A program on this computer (npx, uvx, …)'), h('option', { value: 'http' }, 'A web address (Streamable HTTP or SSE)'));
+    kind.value = c.transport || 'stdio';
+    const cmd = h('input', { class: 'input mono', value: [c.command, ...(c.args || [])].filter(Boolean).map((a) => (/\s/.test(a) ? '"' + a + '"' : a)).join(' '), placeholder: 'npx -y @modelcontextprotocol/server-everything' });
+    const env = h('textarea', { class: 'input mono', rows: 3, placeholder: 'API_KEY=…' });
+    env.value = kvText(c.env, '=');
+    const url = h('input', { class: 'input mono', value: c.url || '', placeholder: 'https://example.com/mcp' });
+    const headers = h('textarea', { class: 'input mono', rows: 2, placeholder: 'Authorization: Bearer …' });
+    headers.value = kvText(c.headers, ': ');
+    const everyone = h('input', { type: 'checkbox', checked: !!c.everyone });
+    const auto = h('input', { type: 'checkbox', checked: !!c.autoApprove });
+    const progBox = h('div', {}, field('Command', cmd, 'The program and its options, as in its instructions.'), field('Environment variables (one per line)', env, 'For API keys and settings. {data} means Kaffeprat’s data folder.'));
+    const webBox = h('div', {}, field('Address', url), field('Headers (one per line)', headers, 'For example an API key the service gave you.'));
+    const sync = () => { progBox.hidden = kind.value !== 'stdio'; webBox.hidden = kind.value === 'stdio'; };
+    kind.addEventListener('change', sync); sync();
+    const d = dialog(h('h2', {}, c.id ? 'Edit ' + c.name : 'Add a tool server'),
+      field('Name', name), field('Connection', kind), progBox, webBox,
+      h('label', { class: 'switch', style: { margin: '.4rem 0' } }, everyone, 'Everyone with an account can use it'),
+      h('small', { class: 'hint', style: { display: 'block', marginBottom: '.6rem' } }, 'Otherwise only admins can. Think about what it can reach (files, accounts) before sharing.'),
+      h('label', { class: 'switch', style: { margin: '.4rem 0' } }, auto, 'Run its tools without asking first'),
+      h('small', { class: 'hint', style: { display: 'block', marginBottom: '.6rem' } }, 'Fine for read-only tools like search. Leave it off for tools that change things.'),
+      h('div', { class: 'row end' },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const words = splitArgs(cmd.value.trim());
+          const n = { ...c, name: name.value.trim() || 'Tools', transport: kind.value, command: words[0] || '', args: words.slice(1), env: kvParse(env.value, '='), url: url.value.trim(), headers: kvParse(headers.value, ':'), everyone: everyone.checked, autoApprove: auto.checked };
+          await onSave(n);
+          d.close();
+        }) }, 'Save')));
+  }
+
+  function importToolServers() {
+    const ta = h('textarea', { class: 'input mono', rows: 12, placeholder: '{\n  "mcpServers": {\n    "fetch": { "command": "uvx", "args": ["mcp-server-fetch"] }\n  }\n}' });
+    const d = dialog(h('h2', {}, 'Paste a config'),
+      h('p', { class: 'hint' }, 'Paste the "mcpServers" JSON from a tool’s instructions, or from Claude Desktop, Jan, Cursor or VS Code. Everything in it is added, turned on, for admins only.'),
+      ta,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          let j;
+          try { j = JSON.parse(ta.value); } catch (e) { throw new Error('That isn’t valid JSON: ' + e.message); }
+          const servers = j.mcpServers || j.servers || j;
+          const added = Object.entries(servers).map(([name, v]) => v.url || v.serverUrl
+            ? { name, transport: 'http', url: v.url || v.serverUrl, headers: v.headers || {}, enabled: true }
+            : { name, transport: 'stdio', command: v.command, args: v.args || [], env: v.env || {}, enabled: true });
+          if (!added.length) throw new Error('No servers found in that JSON.');
+          mcpState = await api('PUT', '/api/mcp', { servers: [...mcpState.servers, ...added] });
+          d.close(); toast('Added ' + added.length + ' tool server' + (added.length > 1 ? 's' : ''), 'good'); drawMCP(); setTimeout(loadTools, 3000);
+        }) }, 'Add')));
+  }
+
   // ---------- settings ----------
   async function showSettings() {
     const u = state.user;
@@ -1155,6 +1399,7 @@
       if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
       kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
       kids.push(sectionTitle('General'), h('div', { id: 'general-box' }));
+      kids.push(sectionTitle('Updates'), h('div', { id: 'update-box' }));
     } else {
       kids.push(h('p', { class: 'hint' }, 'Engine, remote access and accounts are managed by an admin.'));
     }
@@ -1163,8 +1408,67 @@
     if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
+      every(2000, safe(drawUpdates));
       every(2000, safe(drawEngineProgress));
       every(2500, safe(drawRemote));
+    }
+  }
+  async function drawUpdates() {
+    const box = $('#update-box');
+    if (!box || box.querySelector('select:focus')) return;
+    const u = await api('GET', '/api/update');
+    if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The Kaffeprat app updates itself on this phone.'))); return; }
+    const mode = h('select', { class: 'input' },
+      h('option', { value: 'auto' }, u.canInstall ? 'Install updates by themselves (when nobody is chatting)' : 'Check for updates and tell me'),
+      h('option', { value: 'ask' }, 'Download, but ask me before installing'),
+      h('option', { value: 'off' }, 'Don’t check'));
+    mode.value = u.mode;
+    if (!u.canInstall) mode.querySelector('[value=ask]').remove();
+    mode.addEventListener('change', safe(async () => { await api('PUT', '/api/update', { mode: mode.value }); toast('Saved', 'good'); }));
+    const latest = u.latest;
+    const when = u.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString() : 'not yet';
+    let line;
+    if (u.state === 'checking') line = 'Checking GitHub…';
+    else if (u.state === 'downloading') line = 'Downloading ' + latest.version + '… ' + (u.total ? Math.round((u.done / u.total) * 100) + '%' : '');
+    else if (u.state === 'installing') line = 'Installing ' + latest.version + '. Kaffeprat will restart in a moment.';
+    else if (u.available) line = 'Kaffeprat ' + latest.version + ' is available' + (u.state === 'ready' ? ' and downloaded.' : '.');
+    else if (latest) line = 'You have the newest version.';
+    else line = 'Last checked: ' + when;
+    box.replaceChildren(h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1 } }, line),
+        latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
+      u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
+      u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
+      h('p', { class: 'hint' }, 'This is Kaffeprat ' + u.current + '. Updates come from the Releases page of Kaffeprat on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: ' + when + '.'),
+      field('Updates', mode),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', disabled: u.state === 'checking', onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? 'Kaffeprat ' + r.latest.version + ' is available' : 'You have the newest version', 'good'); drawUpdates(); }) }, icon('refresh'), 'Check now'),
+        u.available && u.canInstall && u.state !== 'installing' && u.state !== 'downloading' ? h('button', { class: 'btn primary', onclick: safe(async () => {
+          if (!(await confirmDialog('Update to ' + latest.version + '?', 'Kaffeprat restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Update now'))) return;
+          await api('POST', '/api/update/install'); toast('Updating… Kaffeprat will be back in a minute.', 'good'); waitForRestart(u.current);
+        }) }, icon('down'), 'Update now') : null,
+        u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download') : null)));
+  }
+  // After starting an update, wait for the new version and reload.
+  function waitForRestart(from) {
+    const t = setInterval(async () => {
+      try {
+        const st = await fetch('api/status', { credentials: 'same-origin' }).then((r) => r.json());
+        if (st.version && st.version !== from) { clearInterval(t); location.reload(); }
+      } catch (_) { /* restarting */ }
+    }, 3000);
+  }
+  // Tells admins about updates once: just installed, or waiting for an OK.
+  async function updateNotice() {
+    if (!state.user.isAdmin) return;
+    const u = await api('GET', '/api/update').catch(() => null);
+    if (!u) return;
+    if (u.updatedFrom && localStorage.getItem('kp_seen_update') !== u.current) {
+      localStorage.setItem('kp_seen_update', u.current);
+      toast('Kaffeprat updated to ' + u.current + ' 🎉', 'good');
+    } else if (u.available && u.mode === 'ask' && u.state === 'ready' && sessionStorage.getItem('kp_update_nag') !== u.latest.version) {
+      sessionStorage.setItem('kp_update_nag', u.latest.version);
+      toast('Kaffeprat ' + u.latest.version + ' is ready to install: Settings → Updates', 'good');
     }
   }
   function aboutCard() {

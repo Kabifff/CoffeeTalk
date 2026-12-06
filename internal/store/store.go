@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS messages(
   tokens INTEGER NOT NULL DEFAULT 0,
   tps REAL NOT NULL DEFAULT 0,
   images TEXT NOT NULL DEFAULT '[]',
+  parts TEXT NOT NULL DEFAULT '[]',
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_chat ON messages(chat_id, id);
@@ -134,7 +135,31 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("creating tables: %w", err)
 	}
-	return &Store{DB: db}, nil
+	st := &Store{DB: db}
+	if err := st.migrate(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("updating the database: %w", err)
+	}
+	return st, nil
+}
+
+// migrate adds columns that newer versions of Kaffeprat need to databases made by older ones.
+func (s *Store) migrate() error {
+	add := []struct{ table, column, def string }{
+		{"messages", "parts", "TEXT NOT NULL DEFAULT '[]'"},
+	}
+	for _, a := range add {
+		var n int
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name=?`, a.table, a.column).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			if _, err := s.DB.Exec(`ALTER TABLE ` + a.table + ` ADD COLUMN ` + a.column + ` ` + a.def); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // Close closes the database.

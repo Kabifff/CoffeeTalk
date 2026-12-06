@@ -47,6 +47,38 @@ object Saved {
     fun route(ctx: Context, s: Server): String = prefs(ctx).getString("route:" + s.url, "direct") ?: "direct"
     fun setRoute(ctx: Context, s: Server, r: String) = prefs(ctx).edit().putString("route:" + s.url, r).apply()
 
+    fun setPhoneVersion(ctx: Context, v: String) = prefs(ctx).edit().putString("phoneVersion", v).apply()
+
+    /** "0.2.1" when the phone has a newer Kaffeprat than this watch, otherwise "". */
+    fun watchUpdate(ctx: Context): String {
+        val phone = prefs(ctx).getString("phoneVersion", "") ?: ""
+        val mine = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""
+        return if (phone.isNotEmpty() && newer(phone, mine)) phone else ""
+    }
+
+    /** Compares versions like 0.2.0 and 0.2.0-dev.7 (a test build, which comes first). */
+    fun newer(a: String, b: String): Boolean {
+        fun parts(v: String): Pair<List<Int>, String> {
+            val core = v.removePrefix("v").substringBefore('+')
+            val nums = core.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+            return (nums + listOf(0, 0, 0)).take(3) to (if ('-' in core) core.substringAfter('-') else "")
+        }
+        val (an, ap) = parts(a)
+        val (bn, bp) = parts(b)
+        for (i in 0..2) if (an[i] != bn[i]) return an[i] > bn[i]
+        if (ap == bp) return false
+        if (ap.isEmpty()) return true
+        if (bp.isEmpty()) return false
+        val ai = ap.split('.')
+        val bi = bp.split('.')
+        for (i in 0 until minOf(ai.size, bi.size)) {
+            val x = ai[i].toIntOrNull()
+            val y = bi[i].toIntOrNull()
+            if (x != null && y != null) { if (x != y) return x > y } else if (ai[i] != bi[i]) return ai[i] > bi[i]
+        }
+        return ai.size > bi.size
+    }
+
     var Context.speakAnswers: Boolean
         get() = prefs(this).getBoolean("speak", true)
         set(v) = prefs(this).edit().putBoolean("speak", v).apply()

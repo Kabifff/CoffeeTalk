@@ -178,7 +178,7 @@ textarea.input { resize: vertical; min-height: 6em; }
 .chat-item.active .hint { color: var(--muted); }
 .chat-item .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .chat-item .who { font-size: .72rem; color: #fff; border-radius: 99px; padding: .05em .5em; font-weight: 700; }
-.side-nav { border-top: 1px solid rgba(255, 255, 255, .2); padding: .5rem; display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem; }
+.side-nav { border-top: 1px solid rgba(255, 255, 255, .2); padding: .5rem; display: grid; grid-template-columns: repeat(5, 1fr); gap: .2rem; }
 .side-nav a { display: grid; justify-items: center; gap: .15em; padding: .45em .2em; border-radius: 12px; font-size: .74rem; font-weight: 600; color: var(--side-muted); text-decoration: none; }
 .side-nav a svg { width: 22px; height: 22px; }
 .side-nav a:hover { color: #fff; background: var(--side-hover); }
@@ -371,3 +371,34 @@ dialog .dlg h2 { margin-bottom: .8rem; }
   h1 { font-size: 1.6rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---------- tools (MCP) ---------- */
+.tools-btn { position: relative; opacity: .55; }
+.tools-btn.on { opacity: 1; color: var(--accent-deep); background: var(--accent-soft); }
+:root[data-theme="dark"] .tools-btn.on { color: var(--accent); }
+.tools-btn .count { position: absolute; top: -2px; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: var(--warm); color: #2A1600; font-size: .68rem; font-weight: 800; display: grid; place-items: center; }
+.tools-btn:not(.on) .count { background: var(--line); color: var(--muted); }
+.tool-card { margin: .55em 0; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--river) 35%, transparent); background: color-mix(in srgb, var(--river) 7%, var(--card)); overflow: hidden; }
+.tool-card > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .55em; padding: .5em .8em; font-size: .9rem; }
+.tool-card > summary::-webkit-details-marker { display: none; }
+.tool-card > summary svg { width: 18px; height: 18px; color: var(--river); flex: none; }
+.tool-card .tool-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-card .tool-status { display: inline-flex; align-items: center; gap: .4em; font-size: .78rem; font-weight: 800; padding: .15em .6em; border-radius: 99px; background: color-mix(in srgb, var(--river) 16%, transparent); color: var(--river); white-space: nowrap; }
+.tool-card.done .tool-status { background: var(--accent-soft); color: var(--accent-deep); }
+.tool-card.asking { border-color: var(--gold); background: color-mix(in srgb, var(--gold) 12%, var(--card)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--gold) 22%, transparent); }
+.tool-card.asking .tool-status { background: color-mix(in srgb, var(--gold) 28%, transparent); color: #7A4A00; }
+:root[data-theme="dark"] .tool-card.asking .tool-status { color: var(--gold); }
+.tool-card.error .tool-status, .tool-card.denied .tool-status { background: color-mix(in srgb, var(--brick) 16%, transparent); color: var(--brick); }
+.tool-card .dots i { width: 6px; height: 6px; }
+.tool-card .tool-label { padding: .2em .9em 0; font-size: .74rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.tool-card pre { margin: .3em .8em .7em; max-height: 260px; overflow: auto; font-size: .8rem; white-space: pre-wrap; word-break: break-word; }
+.tool-ask { padding: .2em .9em .8em; }
+.tool-ask p { margin: .2em 0 .6em; }
+.tool-list { list-style: none; padding: 0; margin: .5em 0; display: grid; gap: .55em; }
+.tool-list li .pill { margin-left: .5em; }
+.mcp-card { margin-bottom: .8rem; }
+.mcp-card details summary { cursor: pointer; color: var(--muted); font-size: .88rem; margin-top: .5em; }
+.mono { font-family: var(--mono); font-size: .85em; word-break: break-all; }
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .8rem; max-height: 55vh; overflow: auto; padding: 2px; }
+.preset-grid .card { margin: 0; display: flex; flex-direction: column; gap: .4rem; }
+.preset-grid .card p { flex: 1; margin: 0; }

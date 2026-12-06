@@ -17,3 +17,9 @@ func Run(url, dataDir string, showWindow bool, shutdown func()) {}
 
 // OpenWindowOnly isn't used outside Windows.
 func OpenWindowOnly(url, dataDir string) {}
+
+// Visible is always false outside Windows.
+func Visible() bool { return false }
+
+// Quit has nothing to close outside Windows.
+func Quit() {}

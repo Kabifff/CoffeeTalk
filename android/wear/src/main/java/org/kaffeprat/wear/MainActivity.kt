@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             },
             newConversation = { chatId = ""; lastAnswer = null; ui = Ui.Ready("New conversation") },
         )
-        setContent { WatchApp(ui, level, server, speakOn, actions) }
+        setContent { WatchApp(ui, level, server, speakOn, actions, Saved.watchUpdate(this)) }
         lifecycleScope.launch {
             if (runCatching { ConfigListener.sync(this@MainActivity) }.getOrDefault(false)) refreshServers()
             if (savedInstanceState == null) ask() // Opening the app (or its tile, or a key shortcut) starts listening.

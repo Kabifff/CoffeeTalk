@@ -251,13 +251,15 @@ type sendInput struct {
 	Regenerate bool     `json:"regenerate"`
 	Model      string   `json:"model"`
 	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
+	Tools      *bool    `json:"tools"` // let the model use MCP tools (default: yes, if there are any)
 }
 
 // event is one Server-Sent Event sent to the interface while a reply streams.
 type event struct {
-	Type    string         `json:"type"` // status, user, start, delta, reasoning, done, error
+	Type    string         `json:"type"` // status, user, start, delta, reasoning, tool, done, error
 	Text    string         `json:"text,omitempty"`
 	Message *store.Message `json:"message,omitempty"`
+	Tool    *store.ToolUse `json:"tool,omitempty"`
 }
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -323,15 +325,29 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		}
 		send(event{Type: "user", Message: um})
 	}
-	if _, err := s.replyTo(r.Context(), c, mod, in.Voice, send); err != nil {
+	useTools := in.Tools == nil || *in.Tools
+	s.replying.Add(1)
+	s.lastChat.Store(time.Now().Unix())
+	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, User: u}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
 }
 
+// replyOpts says how to answer: Voice asks for short, plain answers that sound natural read aloud,
+// and Tools lets the model use the MCP tools User may use.
+type replyOpts struct {
+	Voice bool
+	Tools bool
+	User  *store.User
+}
+
+// maxToolRounds is how many times in a row a model may call tools before it has to answer.
+const maxToolRounds = 8
+
 // replyTo writes the model's answer to the chat's newest message, reporting each piece through emit.
-// voiceMode asks for short, plain answers that sound natural read aloud.
-func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, voiceMode bool, emit func(event)) (*store.Message, error) {
+func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
 	history, _ := s.St.Messages(c.ID)
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
 		return nil, errors.New("there's no message to answer")
@@ -341,37 +357,103 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, v
 	if err != nil {
 		return nil, err
 	}
-	body := s.buildRequest(c, mod, history, voiceMode)
+	tools := s.toolsFor(ctx, o, emit)
+	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
+	base, _ := body["messages"].([]map[string]any)
 	am := &store.Message{ChatID: c.ID, Role: "assistant", Model: mod.ID}
 	if err := s.St.AddMessage(am); err != nil {
 		return nil, err
 	}
 	emit(event{Type: "start", Message: am})
-	var content, reasoning strings.Builder
-	tokens, tps, err := streamChat(ctx, runner.Base(), body, func(kind, text string) {
-		if kind == "reasoning" {
-			reasoning.WriteString(text)
-		} else {
-			content.WriteString(text)
+
+	var content, reasoning, segment strings.Builder
+	var parts []store.Part
+	var extra []map[string]any
+	var tokens int
+	var tps float64
+	usedTools := false
+	for round := 0; ; round++ {
+		body["messages"] = append(append([]map[string]any{}, base...), extra...)
+		delete(body, "tools")
+		if len(tools) > 0 && round < maxToolRounds {
+			body["tools"] = toolDefs(tools)
 		}
-		emit(event{Type: kind, Text: text})
-		s.Eng.Touch(mod.ID)
-	})
-	am.Content, am.Reasoning, am.Tokens, am.TPS = content.String(), reasoning.String(), tokens, tps
-	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
-		am.Content += "\n\n*(stopped)*"
-		err = nil
+		res, err := streamChat(ctx, runner.Base(), body, func(kind, text string) {
+			if kind == "reasoning" {
+				reasoning.WriteString(text)
+			} else {
+				content.WriteString(text)
+				segment.WriteString(text)
+			}
+			emit(event{Type: kind, Text: text})
+			s.Eng.Touch(mod.ID)
+		})
+		tokens += res.tokens
+		if res.tps > 0 {
+			tps = res.tps
+		}
+		if err != nil && body["tools"] != nil && content.Len() == 0 && len(res.calls) == 0 && ctx.Err() == nil {
+			// This model (or its chat template) can't use tools: answer without them.
+			emit(event{Type: "status", Text: mod.Name + " can't use tools, so it's answering without them."})
+			tools = nil
+			continue
+		}
+		if err != nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
+				return am, err
+			}
+			content.WriteString("\n\n*(stopped)*")
+			segment.WriteString("\n\n*(stopped)*")
+			break
+		}
+		if len(res.calls) == 0 || body["tools"] == nil {
+			break
+		}
+		// The model asked for tools: run them (asking first where needed), then let it continue.
+		usedTools = true
+		if t := segment.String(); t != "" {
+			parts = append(parts, store.Part{Type: "text", Text: t})
+		}
+		calls := make([]map[string]any, 0, len(res.calls))
+		for _, tc := range res.calls {
+			calls = append(calls, map[string]any{"id": tc.ID, "type": "function", "function": map[string]any{"name": tc.Name, "arguments": tc.Args}})
+		}
+		extra = append(extra, map[string]any{"role": "assistant", "content": segment.String(), "tool_calls": calls})
+		segment.Reset()
+		for _, tc := range res.calls {
+			tu := &store.ToolUse{ID: tc.ID, Name: tc.Name, Args: tc.Args, Status: "running"}
+			parts = append(parts, store.Part{Type: "tool", Tool: tu})
+			s.runTool(ctx, c, o, tools, tu, emit)
+			extra = append(extra, map[string]any{"role": "tool", "tool_call_id": tu.ID, "content": toolResultForModel(tu)})
+			am.Parts, am.Content = parts, content.String()
+			_ = s.St.UpdateMessage(am)
+			if ctx.Err() != nil {
+				s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
+				return am, nil
+			}
+		}
 	}
-	_ = s.St.UpdateMessage(am)
-	if err != nil {
-		return am, err
-	}
+	s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
 	if c.Title == "New chat" {
 		c.Title = titleFrom(history)
 		_ = s.St.UpdateChat(c)
 	}
 	emit(event{Type: "done", Message: am, Text: c.Title})
 	return am, nil
+}
+
+// finishReply saves the reply as it stands.
+func (s *Server) finishReply(am *store.Message, content, reasoning, segment *strings.Builder, parts *[]store.Part, usedTools bool, tokens int, tps float64) {
+	if usedTools && segment.Len() > 0 {
+		*parts = append(*parts, store.Part{Type: "text", Text: segment.String()})
+		segment.Reset()
+	}
+	if usedTools {
+		am.Parts = *parts
+	}
+	am.Content, am.Reasoning, am.Tokens, am.TPS = content.String(), reasoning.String(), tokens, tps
+	_ = s.St.UpdateMessage(am)
 }
 
 // titleFrom makes a short title from the first thing the person asked.
@@ -399,7 +481,7 @@ var allowedParams = map[string]bool{"temperature": true, "top_p": true, "top_k":
 // voicePrompt is added when someone is talking out loud with Kaffeprat.
 const voicePrompt = "The person is talking with you out loud, and your reply will be read aloud. Answer naturally in a few short sentences, like a friendly conversation. Don't use markdown, lists, tables, code blocks, links or emoji unless they ask for them."
 
-func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.Message, voiceMode bool) map[string]any {
+func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.Message, voiceMode, withTools bool) map[string]any {
 	var msgs []map[string]any
 	prompt := c.SystemPrompt
 	if prompt == "" {
@@ -408,12 +490,19 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 	if voiceMode {
 		prompt = strings.TrimSpace(prompt + "\n\n" + voicePrompt)
 	}
+	if withTools {
+		prompt = strings.TrimSpace(prompt + "\n\n" + "Today is {{date}}. You have tools; use them when they'd give a better or more current answer, and say briefly what you looked up.")
+	}
 	if prompt != "" {
 		prompt = strings.ReplaceAll(prompt, "{{date}}", time.Now().Format("Monday, January 2, 2006"))
 		msgs = append(msgs, map[string]any{"role": "system", "content": prompt})
 	}
 	for _, m := range history {
 		if m.Role != "user" && m.Role != "assistant" {
+			continue
+		}
+		if m.Role == "assistant" && hasToolParts(m.Parts) {
+			msgs = append(msgs, expandToolParts(m.Parts)...)
 			continue
 		}
 		if m.Role == "assistant" && strings.TrimSpace(m.Content) == "" {
@@ -444,14 +533,26 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 	return body
 }
 
+// toolCall is a tool the model asked to use.
+type toolCall struct {
+	ID, Name, Args string
+}
+
+// streamResult is what a streamed answer ended with besides its text.
+type streamResult struct {
+	tokens int
+	tps    float64
+	calls  []toolCall
+}
+
 // streamChat sends a streaming chat request to llama-server and reports each piece of text.
-func streamChat(ctx context.Context, base string, body map[string]any, emit func(kind, text string)) (tokens int, tps float64, err error) {
+func streamChat(ctx context.Context, base string, body map[string]any, emit func(kind, text string)) (res streamResult, err error) {
 	b, _ := json.Marshal(body)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return 0, 0, fmt.Errorf("the engine didn't answer: %w", err)
+		return res, fmt.Errorf("the engine didn't answer: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -462,10 +563,15 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 			} `json:"error"`
 		}
 		if json.Unmarshal(msg, &e) == nil && e.Error.Message != "" {
-			return 0, 0, errors.New(e.Error.Message)
+			return res, errors.New(e.Error.Message)
 		}
-		return 0, 0, fmt.Errorf("the engine answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
+		return res, fmt.Errorf("the engine answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
 	}
+	type partial struct {
+		id, name string
+		args     strings.Builder
+	}
+	var calls []*partial
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 8<<20)
 	for sc.Scan() {
@@ -482,6 +588,14 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 				Delta struct {
 					Content          string `json:"content"`
 					ReasoningContent string `json:"reasoning_content"`
+					ToolCalls        []struct {
+						Index    int    `json:"index"`
+						ID       string `json:"id"`
+						Function struct {
+							Name      string `json:"name"`
+							Arguments string `json:"arguments"`
+						} `json:"function"`
+					} `json:"tool_calls"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Timings *struct {
@@ -499,7 +613,7 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 			continue
 		}
 		if chunk.Error != nil {
-			return tokens, tps, errors.New(chunk.Error.Message)
+			return res, errors.New(chunk.Error.Message)
 		}
 		for _, ch := range chunk.Choices {
 			if ch.Delta.ReasoningContent != "" {
@@ -508,18 +622,45 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 			if ch.Delta.Content != "" {
 				emit("delta", ch.Delta.Content)
 			}
+			for _, tc := range ch.Delta.ToolCalls {
+				for len(calls) <= tc.Index {
+					calls = append(calls, &partial{})
+				}
+				p := calls[tc.Index]
+				if tc.ID != "" {
+					p.id = tc.ID
+				}
+				if tc.Function.Name != "" {
+					p.name = tc.Function.Name
+				}
+				p.args.WriteString(tc.Function.Arguments)
+			}
 		}
 		if chunk.Timings != nil {
-			tokens, tps = chunk.Timings.PredictedN, chunk.Timings.PredictedPer
+			res.tokens, res.tps = chunk.Timings.PredictedN, chunk.Timings.PredictedPer
 		}
-		if chunk.Usage != nil && tokens == 0 {
-			tokens = chunk.Usage.CompletionTokens
+		if chunk.Usage != nil && res.tokens == 0 {
+			res.tokens = chunk.Usage.CompletionTokens
 		}
+	}
+	for i, p := range calls {
+		if p.name == "" {
+			continue
+		}
+		id := p.id
+		if id == "" {
+			id = fmt.Sprintf("call_%d_%s", i, store.NewID()[:6])
+		}
+		args := strings.TrimSpace(p.args.String())
+		if args == "" {
+			args = "{}"
+		}
+		res.calls = append(res.calls, toolCall{ID: id, Name: p.name, Args: args})
 	}
 	if err := sc.Err(); err != nil {
-		return tokens, tps, err
+		return res, err
 	}
-	return tokens, tps, nil
+	return res, nil
 }
 
 // --- assistants ---

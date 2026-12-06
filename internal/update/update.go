@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+// Package update keeps Kaffeprat up to date from its GitHub Releases: it checks every few hours,
+// downloads the new version for this kind of install, checks the file's SHA-256, and installs it
+// when nobody is using Kaffeprat. The Android app updates itself the same way, from the phone side.
+package update
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/Kaffeprat/internal/download"
+)
+
+// Repo is where releases come from.
+const Repo = "Kabifff/Kaffeprat"
+
+// API is the GitHub address for the newest release (a variable so tests can point it elsewhere).
+var API = "https://api.github.com/repos/" + Repo + "/releases/latest"
+
+// Kinds of install.
+const (
+	KindInstaller = "installer" // Windows, installed with Kaffeprat-Setup
+	KindPortable  = "portable"  // Windows, the portable zip
+	KindAndroid   = "android"   // the phone app updates itself
+	KindOther     = "other"     // anything else: Kaffeprat says when there's a new version
+)
+
+// Release is a published version.
+type Release struct {
+	Version   string `json:"version"`
+	Tag       string `json:"tag"`
+	Notes     string `json:"notes"`
+	URL       string `json:"url"`
+	Published string `json:"published"`
+	Asset     *Asset `json:"asset,omitempty"`
+}
+
+// Asset is the file for this kind of install.
+type Asset struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
+}
+
+// Status is what the settings page shows.
+type Status struct {
+	Current     string   `json:"current"`
+	Kind        string   `json:"kind"`
+	CanInstall  bool     `json:"canInstall"`
+	Mode        string   `json:"mode"` // auto, ask, off
+	LastCheck   int64    `json:"lastCheck"`
+	Latest      *Release `json:"latest,omitempty"`
+	Available   bool     `json:"available"`
+	State       string   `json:"state"` // idle, checking, downloading, ready, installing, error
+	Done        int64    `json:"done"`
+	Total       int64    `json:"total"`
+	Error       string   `json:"error,omitempty"`
+	UpdatedFrom string   `json:"updatedFrom,omitempty"` // set right after an update
+}
+
+// Settings is where the update mode is kept.
+type Settings interface {
+	GetSetting(key, def string) string
+	SetSetting(key, value string) error
+}
+
+// Manager checks for and installs updates.
+type Manager struct {
+	Kind    string
+	DataDir string
+	ExeDir  string
+	st      Settings
+	// Busy reports whether now is a bad time to restart (a reply is being written, a download is running).
+	Busy func() bool
+	// Exit is called to quit Kaffeprat; after runs once everything has stopped.
+	Exit func(after func())
+	// Relaunch says how to reopen after updating: "window" or "tray".
+	Relaunch func() string
+
+	mu     sync.Mutex
+	status Status
+	file   string // the verified download, ready to install
+	kick   chan struct{}
+}
+
+// New makes a Manager for this install.
+func New(opts config.Options, st Settings) *Manager {
+	exe, _ := os.Executable()
+	m := &Manager{Kind: DetectKind(opts), DataDir: opts.DataDir, ExeDir: filepath.Dir(exe), st: st, kick: make(chan struct{}, 1)}
+	m.status = Status{Current: config.Version, Kind: m.Kind, State: "idle"}
+	m.status.CanInstall = m.Kind == KindInstaller || m.Kind == KindPortable
+	m.status.LastCheck, _ = parseInt(st.GetSetting("update.lastCheck", "0"))
+	return m
+}
+
+// DetectKind works out how this copy of Kaffeprat was installed.
+func DetectKind(opts config.Options) string {
+	if opts.Mobile {
+		return KindAndroid
+	}
+	if runtime.GOOS != "windows" {
+		return KindOther
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return KindOther
+	}
+	dir := filepath.Dir(exe)
+	if exists(filepath.Join(dir, "portable.txt")) || exists(filepath.Join(dir, "Kaffeprat.portable")) {
+		return KindPortable
+	}
+	if exists(filepath.Join(dir, "unins000.exe")) {
+		return KindInstaller
+	}
+	return KindOther
+}
+
+func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func parseInt(s string) (int64, error) {
+	var n int64
+	_, err := fmt.Sscan(s, &n)
+	return n, err
+}
+
+// Mode is auto (install by itself), ask (say when there's an update) or off.
+func (m *Manager) Mode() string {
+	switch v := m.st.GetSetting("update.mode", "auto"); v {
+	case "auto", "ask", "off":
+		return v
+	}
+	return "auto"
+}
+
+// SetMode changes the mode.
+func (m *Manager) SetMode(mode string) error {
+	switch mode {
+	case "auto", "ask", "off":
+	default:
+		return errors.New("unknown update setting")
+	}
+	if err := m.st.SetSetting("update.mode", mode); err != nil {
+		return err
+	}
+	m.Nudge()
+	return nil
+}
+
+// Status reports the current state.
+func (m *Manager) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.status
+	s.Mode = m.Mode()
+	return s
+}
+
+func (m *Manager) set(fn func(*Status)) {
+	m.mu.Lock()
+	fn(&m.status)
+	m.mu.Unlock()
+}
+
+// Nudge makes the background loop look again soon.
+func (m *Manager) Nudge() {
+	select {
+	case m.kick <- struct{}{}:
+	default:
+	}
+}
+
+// Start runs the background loop: check a minute after starting, then every six hours, and in
+// auto mode download and install updates when Kaffeprat isn't busy.
+func (m *Manager) Start() {
+	if m.Kind == KindAndroid {
+		return
+	}
+	m.afterUpdate()
+	go func() {
+		timer := time.NewTimer(time.Minute)
+		for {
+			select {
+			case <-timer.C:
+			case <-m.kick:
+			}
+			m.tick()
+			timer.Reset(15 * time.Minute)
+		}
+	}()
+}
+
+func (m *Manager) tick() {
+	mode := m.Mode()
+	if mode == "off" {
+		return
+	}
+	last := time.Unix(m.Status().LastCheck, 0)
+	if time.Since(last) > 6*time.Hour {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		_, err := m.Check(ctx)
+		cancel()
+		if err != nil {
+			log.Println("update check:", err)
+			return
+		}
+	}
+	st := m.Status()
+	if mode != "auto" || !st.Available || !st.CanInstall {
+		return
+	}
+	if st.State != "ready" {
+		if err := m.Download(context.Background()); err != nil {
+			log.Println("update download:", err)
+			return
+		}
+	}
+	if m.Busy != nil && m.Busy() {
+		return // try again later
+	}
+	if err := m.Install(); err != nil {
+		log.Println("update install:", err)
+	}
+}
+
+// Check asks GitHub for the newest release.
+func (m *Manager) Check(ctx context.Context) (Status, error) {
+	m.set(func(s *Status) { s.State, s.Error = "checking", "" })
+	rel, err := fetchLatest(ctx, m.Kind)
+	now := time.Now().Unix()
+	_ = m.st.SetSetting("update.lastCheck", fmt.Sprint(now))
+	m.set(func(s *Status) {
+		s.LastCheck = now
+		if err != nil {
+			s.State, s.Error = "error", err.Error()
+			return
+		}
+		s.Latest = rel
+		s.Available = Newer(rel.Version, s.Current)
+		if s.State == "checking" {
+			s.State = "idle"
+		}
+		if !s.Available {
+			s.State = "idle"
+		}
+	})
+	return m.Status(), err
+}
+
+var (
+	setupName    = regexp.MustCompile(`^Kaffeprat-Setup-.*\.exe$`)
+	portableName = regexp.MustCompile(`^Kaffeprat-Portable-.*-win-x64\.zip$`)
+)
+
+func fetchLatest(ctx context.Context, kind string) (*Release, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, API, nil)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", download.UserAgent)
+	resp, err := download.Client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't reach GitHub: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, errors.New("no releases have been published yet")
+	}
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("GitHub answered %s", resp.Status)
+	}
+	var r struct {
+		Tag       string `json:"tag_name"`
+		Body      string `json:"body"`
+		URL       string `json:"html_url"`
+		Published string `json:"published_at"`
+		Assets    []struct {
+			Name   string `json:"name"`
+			URL    string `json:"browser_download_url"`
+			Size   int64  `json:"size"`
+			Digest string `json:"digest"`
+		} `json:"assets"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&r); err != nil {
+		return nil, err
+	}
+	rel := &Release{Version: strings.TrimPrefix(r.Tag, "v"), Tag: r.Tag, Notes: r.Body, URL: r.URL, Published: r.Published}
+	var sums string
+	for _, a := range r.Assets {
+		if a.Name == "SHA256SUMS.txt" {
+			sums = a.URL
+		}
+	}
+	for _, a := range r.Assets {
+		match := (kind == KindInstaller && setupName.MatchString(a.Name)) || (kind == KindPortable && portableName.MatchString(a.Name))
+		if !match {
+			continue
+		}
+		rel.Asset = &Asset{Name: a.Name, URL: a.URL, Size: a.Size, SHA256: strings.TrimPrefix(a.Digest, "sha256:")}
+		if rel.Asset.SHA256 == "" && sums != "" {
+			rel.Asset.SHA256 = lookupSum(ctx, sums, a.Name)
+		}
+	}
+	return rel, nil
+}
+
+func lookupSum(ctx context.Context, url, name string) string {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req.Header.Set("User-Agent", download.UserAgent)
+	resp, err := download.Client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	sc := bufio.NewScanner(io.LimitReader(resp.Body, 1<<20))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 2 && strings.TrimPrefix(f[1], "*") == name {
+			return strings.ToLower(f[0])
+		}
+	}
+	return ""
+}
+
+func (m *Manager) updatesDir() string { return filepath.Join(m.DataDir, "updates") }
+
+// Download fetches and checks the new version, ready to install.
+func (m *Manager) Download(ctx context.Context) error {
+	st := m.Status()
+	if !st.CanInstall {
+		return errors.New("this copy of Kaffeprat can't update itself; download the new version from GitHub")
+	}
+	if st.Latest == nil || !st.Available {
+		return errors.New("there's no update to download")
+	}
+	a := st.Latest.Asset
+	if a == nil {
+		return errors.New("the new release doesn't have a file for this kind of install yet")
+	}
+	if len(a.SHA256) != 64 {
+		return errors.New("the new release has no checksum, so Kaffeprat won't install it by itself")
+	}
+	if st.State == "downloading" || st.State == "installing" {
+		return nil
+	}
+	m.set(func(s *Status) { s.State, s.Error, s.Done, s.Total = "downloading", "", 0, a.Size })
+	dest := filepath.Join(m.updatesDir(), a.Name)
+	err := func() error {
+		if err := os.MkdirAll(m.updatesDir(), 0o755); err != nil {
+			return err
+		}
+		if sumFile(dest) != a.SHA256 {
+			_ = os.Remove(dest)
+			if err := download.File(ctx, a.URL, dest, nil, func(done, total int64) {
+				m.set(func(s *Status) { s.Done, s.Total = done, total })
+			}); err != nil {
+				return fmt.Errorf("couldn't download the update: %w", err)
+			}
+		}
+		if got := sumFile(dest); got != a.SHA256 {
+			_ = os.Remove(dest)
+			return errors.New("the downloaded update didn't match its checksum, so it was thrown away")
+		}
+		return nil
+	}()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err != nil {
+		m.status.State, m.status.Error = "error", err.Error()
+		return err
+	}
+	m.file = dest
+	m.status.State = "ready"
+	return nil
+}
+
+func sumFile(p string) string {
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Install quits Kaffeprat, puts the new version in place and starts it again.
+func (m *Manager) Install() error {
+	m.mu.Lock()
+	file, ver := m.file, ""
+	if m.status.Latest != nil {
+		ver = m.status.Latest.Version
+	}
+	if m.status.State != "ready" || file == "" {
+		m.mu.Unlock()
+		return errors.New("the update isn't downloaded yet")
+	}
+	m.status.State = "installing"
+	m.mu.Unlock()
+	relaunch := "tray"
+	if m.Relaunch != nil {
+		relaunch = m.Relaunch()
+	}
+	var after func()
+	switch m.Kind {
+	case KindInstaller:
+		after = func() {
+			if err := runInstaller(file, relaunch, filepath.Join(m.updatesDir(), "install.log")); err != nil {
+				log.Println("update:", err)
+			}
+		}
+	case KindPortable:
+		staged := filepath.Join(m.updatesDir(), "portable-"+ver)
+		_ = os.RemoveAll(staged)
+		if err := download.Extract(file, staged); err != nil {
+			m.set(func(s *Status) { s.State, s.Error = "error", "couldn't unpack the update: "+err.Error() })
+			return err
+		}
+		after = func() {
+			if err := swapPortable(m.ExeDir, staged, relaunch); err != nil {
+				log.Println("update:", err)
+			}
+		}
+	default:
+		return errors.New("this copy of Kaffeprat can't update itself")
+	}
+	_ = os.WriteFile(filepath.Join(m.DataDir, "updated-from.txt"), []byte(config.Version), 0o644)
+	log.Printf("Updating Kaffeprat %s to %s", config.Version, ver)
+	if m.Exit == nil {
+		return errors.New("can't restart Kaffeprat from here")
+	}
+	m.Exit(after)
+	return nil
+}
+
+// afterUpdate notes the version we came from (shown once in the app) and tidies up.
+func (m *Manager) afterUpdate() {
+	marker := filepath.Join(m.DataDir, "updated-from.txt")
+	if b, err := os.ReadFile(marker); err == nil {
+		if from := strings.TrimSpace(string(b)); from != "" && from != config.Version {
+			m.status.UpdatedFrom = from
+		}
+		_ = os.Remove(marker)
+		_ = os.RemoveAll(m.updatesDir())
+	}
+	if m.Kind == KindPortable {
+		cleanupPortable(m.ExeDir)
+	}
+}

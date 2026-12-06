@@ -49,6 +49,20 @@
       <details><summary class="hint">Show technical log</summary><pre id="local-log"></pre></details>
     </section>
 
+    <section class="card small" id="updates">
+      <h2>🔄 Updates</h2>
+      <p id="update-line" class="hint">Checking…</p>
+      <div class="row">
+        <select id="update-mode" class="input" aria-label="Updates">
+          <option value="auto">Install by themselves</option>
+          <option value="ask">Ask before installing</option>
+          <option value="off">Don’t check</option>
+        </select>
+        <button class="btn small" id="update-check">Check now</button>
+        <button class="btn primary small" id="update-install" hidden>Update now</button>
+      </div>
+    </section>
+
     <section class="card small">
       <label class="switch"><input type="checkbox" id="auto"> Open my last choice automatically</label>
       <p class="hint" id="about"></p>

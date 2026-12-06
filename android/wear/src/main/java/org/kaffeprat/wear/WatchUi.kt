@@ -90,7 +90,7 @@ class WatchActions(
 )
 
 @Composable
-fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: WatchActions) {
+fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: WatchActions, update: String = "") {
     MaterialTheme(colors = Colors(primary = Green, secondary = River, onPrimary = Color.Black, background = Color.Black)) {
         val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
         Scaffold(
@@ -104,14 +104,14 @@ fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: W
                 )
                 is Ui.Answer -> AnswerScreen(ui, speakOn, listState, actions)
                 is Ui.Problem -> Message("Hmm…", ui.message, action = "Try again", onAction = actions.retry)
-                else -> OrbScreen(ui, level, server, actions)
+                else -> OrbScreen(ui, level, server, actions, update)
             }
         }
     }
 }
 
 @Composable
-private fun OrbScreen(u: Ui, level: Float, server: Server?, actions: WatchActions) {
+private fun OrbScreen(u: Ui, level: Float, server: Server?, actions: WatchActions, update: String) {
     val label = when (u) {
         is Ui.Listening -> if (u.followUp) "Anything else?" else "Listening…"
         is Ui.Thinking -> if (u.viaPhone) "Thinking… (via phone)" else "Thinking…"
@@ -134,6 +134,10 @@ private fun OrbScreen(u: Ui, level: Float, server: Server?, actions: WatchAction
                 label = { Text(server.name, maxLines = 1, fontSize = 12.sp) },
                 colors = ChipDefaults.secondaryChipColors(),
             )
+        }
+        if (update.isNotEmpty() && u is Ui.Ready) {
+            Spacer(Modifier.height(4.dp))
+            Text("Watch app $update is out", color = Gold, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 1)
         }
     }
 }

@@ -14,14 +14,18 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Kabifff/Kaffeprat/internal/auth"
 	"github.com/Kabifff/Kaffeprat/internal/config"
 	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/mcp"
 	"github.com/Kabifff/Kaffeprat/internal/models"
 	"github.com/Kabifff/Kaffeprat/internal/remote"
 	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/internal/update"
 	"github.com/Kabifff/Kaffeprat/internal/voice"
 )
 
@@ -33,9 +37,17 @@ type Server struct {
 	Models  *models.Manager
 	Remote  *remote.Manager
 	Voice   *voice.Manager
+	MCP     *mcp.Manager
+	Update  *update.Manager
 	limiter *auth.Limiter
-	mux     *http.ServeMux
-	static  fs.FS
+
+	replying atomic.Int32 // replies being written right now
+	lastChat atomic.Int64 // when someone last sent a message (Unix time)
+
+	approve    approvals  // tool calls waiting for someone's OK
+	approvalMu sync.Mutex // guards "always allow" lists
+	mux        *http.ServeMux
+	static     fs.FS
 }
 
 type ctxKey int
@@ -129,6 +141,18 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/voice/engine", s.admin(s.voiceOn(s.handleVoiceEngine)))
 	m.HandleFunc("POST /api/voice/transcribe", s.apiUser(s.voiceOn(s.handleTranscribe)))
 	m.HandleFunc("POST /api/voice/ask", s.apiUser(s.voiceOn(s.handleVoiceAsk)))
+	// Tools (MCP servers): admins set them up, people use them in chats
+	m.HandleFunc("GET /api/mcp", s.admin(s.mcpOn(s.handleMCP)))
+	m.HandleFunc("PUT /api/mcp", s.admin(s.mcpOn(s.handleSaveMCP)))
+	m.HandleFunc("POST /api/mcp/{id}/restart", s.admin(s.mcpOn(s.handleRestartMCP)))
+	m.HandleFunc("GET /api/tools", s.user(s.handleMyTools))
+	m.HandleFunc("DELETE /api/tools/approvals", s.user(s.handleForgetToolApprovals))
+	m.HandleFunc("POST /api/chats/{id}/tools/{call}", s.user(s.handleToolDecision))
+	// Updates (from GitHub Releases)
+	m.HandleFunc("GET /api/update", s.user(s.handleUpdateStatus))
+	m.HandleFunc("PUT /api/update", s.admin(s.handleUpdateMode))
+	m.HandleFunc("POST /api/update/check", s.admin(s.handleUpdateCheck))
+	m.HandleFunc("POST /api/update/install", s.admin(s.handleUpdateInstall))
 	// Compatible APIs for other programs
 	m.HandleFunc("GET /v1/models", s.apiUser(s.handleOAIModels))
 	m.HandleFunc("POST /v1/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))

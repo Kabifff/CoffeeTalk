@@ -47,7 +47,27 @@ type Message struct {
 	Tokens    int      `json:"tokens"`
 	TPS       float64  `json:"tps"`
 	Images    []string `json:"images"` // data: URLs of attached pictures
+	Parts     []Part   `json:"parts"`  // a reply that used tools: its text and tool calls in order
 	CreatedAt int64    `json:"createdAt"`
+}
+
+// Part is a piece of a reply: some text, or one tool call.
+type Part struct {
+	Type string   `json:"type"` // "text" or "tool"
+	Text string   `json:"text,omitempty"`
+	Tool *ToolUse `json:"tool,omitempty"`
+}
+
+// ToolUse is one tool call a model made, and what came of it.
+type ToolUse struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"` // the name the model used
+	Tool     string `json:"tool"` // the tool's own name
+	Server   string `json:"server"`
+	ServerID string `json:"serverId"`
+	Args     string `json:"args"`
+	Result   string `json:"result"`
+	Status   string `json:"status"` // asking, running, done, error, denied
 }
 
 // The access expression: owner, explicit per-chat share, or a whole-history share.
@@ -147,9 +167,13 @@ func (s *Store) AddMessage(m *Message) error {
 	if m.Images == nil {
 		m.Images = []string{}
 	}
+	if m.Parts == nil {
+		m.Parts = []Part{}
+	}
 	imgs, _ := json.Marshal(m.Images)
-	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-		m.ChatID, m.UserID, m.Role, m.Content, m.Reasoning, m.Model, m.Tokens, m.TPS, string(imgs), m.CreatedAt)
+	parts, _ := json.Marshal(m.Parts)
+	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ChatID, m.UserID, m.Role, m.Content, m.Reasoning, m.Model, m.Tokens, m.TPS, string(imgs), string(parts), m.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -160,13 +184,17 @@ func (s *Store) AddMessage(m *Message) error {
 
 // UpdateMessage rewrites a message's text (used when a reply finishes streaming).
 func (s *Store) UpdateMessage(m *Message) error {
-	_, err := s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=? WHERE id=? AND chat_id=?`, m.Content, m.Reasoning, m.Tokens, m.TPS, m.ID, m.ChatID)
+	if m.Parts == nil {
+		m.Parts = []Part{}
+	}
+	parts, _ := json.Marshal(m.Parts)
+	_, err := s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=? WHERE id=? AND chat_id=?`, m.Content, m.Reasoning, m.Tokens, m.TPS, string(parts), m.ID, m.ChatID)
 	return err
 }
 
 // Messages lists a chat's messages in order. Caller checks read access.
 func (s *Store) Messages(chatID string) ([]Message, error) {
-	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.created_at
+	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.parts,m.created_at
 FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m.id`, chatID)
 	if err != nil {
 		return nil, err
@@ -175,9 +203,13 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		var imgs string
-		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &m.CreatedAt); err != nil {
+		var imgs, parts string
+		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &parts, &m.CreatedAt); err != nil {
 			return nil, err
+		}
+		_ = json.Unmarshal([]byte(parts), &m.Parts)
+		if m.Parts == nil {
+			m.Parts = []Part{}
 		}
 		_ = json.Unmarshal([]byte(imgs), &m.Images)
 		if m.Images == nil {

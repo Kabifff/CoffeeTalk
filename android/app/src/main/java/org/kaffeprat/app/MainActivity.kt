@@ -113,6 +113,9 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
 
+        Updater.onAppOpen(this)
+        WatchLink.refreshWatch(applicationContext)
+        if (intent?.action == Updater.ACTION_INSTALL) installUpdate()
         if (!handleLink(intent)) {
             val last = prefs.getString("last", "") ?: ""
             val auto = prefs.getBoolean("auto", true)
@@ -132,6 +135,29 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         voice.resume()
+        // Back from Android's "install unknown apps" setting: carry on with the update.
+        if (updateAfterPermission && packageManager.canRequestPackageInstalls()) {
+            updateAfterPermission = false
+            installUpdate()
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Updater.onAppHidden(this)
+    }
+
+    private var updateAfterPermission = false
+
+    /** Installs the update now (downloading it first if needed). */
+    private fun installUpdate() {
+        if (Updater.state == "ready") {
+            if (!Updater.install(this)) updateAfterPermission = true
+            return
+        }
+        Updater.onAppOpen(this, force = true) {
+            runOnUiThread { if (Updater.state == "ready" && !Updater.install(this)) updateAfterPermission = true }
+        }
     }
 
     override fun onDestroy() {
@@ -141,6 +167,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == Updater.ACTION_INSTALL) installUpdate()
         handleLink(intent)
     }
 
@@ -278,6 +305,11 @@ class MainActivity : ComponentActivity() {
         }
 
         @JavascriptInterface fun setAutoConnect(on: Boolean) { if (allowed()) prefs.edit().putBoolean("auto", on).apply() }
+
+        @JavascriptInterface fun updateStatus(): String = if (allowed()) Updater.statusJson(this@MainActivity) else "{}"
+        @JavascriptInterface fun setUpdateMode(mode: String) { if (allowed()) Updater.setMode(this@MainActivity, mode) }
+        @JavascriptInterface fun checkUpdate() { if (allowed()) Updater.onAppOpen(this@MainActivity, force = true) }
+        @JavascriptInterface fun installUpdate() { if (allowed()) runOnUiThread { this@MainActivity.installUpdate() } }
 
         @JavascriptInterface fun openExternal(url: String) {
             if (url.startsWith("https://")) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

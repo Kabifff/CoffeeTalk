@@ -55,10 +55,13 @@ Name: "{userstartup}\Kaffeprat"; Filename: "{app}\Kaffeprat.exe"; Parameters: "-
 
 [Run]
 Filename: "{app}\Kaffeprat.exe"; Description: "Open Kaffeprat now"; Flags: nowait postinstall skipifsilent
+; After an automatic update (a silent install), start Kaffeprat again the way it was: window or tray.
+Filename: "{app}\Kaffeprat.exe"; Parameters: "--after-update={param:RELAUNCH|tray}"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM Kaffeprat.exe /F"; Flags: runhidden; RunOnceId: "StopKaffeprat"
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM llama-server.exe /F"; Flags: runhidden; RunOnceId: "StopEngine"
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM whisper-server.exe /F"; Flags: runhidden; RunOnceId: "StopWhisper"
 
 [Messages]
 FinishedLabel=Kaffeprat is installed. Your chats, accounts and models are kept in %LOCALAPPDATA%\Kaffeprat, so they stay safe when you update or uninstall.

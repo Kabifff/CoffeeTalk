@@ -24,6 +24,7 @@ class ConfigListener : WearableListenerService() {
     companion object {
         fun apply(ctx: Context, item: DataItem): Boolean {
             val map = DataMapItem.fromDataItem(item).dataMap
+            map.getString("phoneVersion")?.let { Saved.setPhoneVersion(ctx, it) }
             val json = map.getString("servers") ?: return false
             return Saved.setServers(ctx, json, map.getLong("updated"))
         }

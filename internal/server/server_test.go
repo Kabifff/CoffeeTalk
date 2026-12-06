@@ -21,6 +21,8 @@ import (
 
 	"github.com/Kabifff/Kaffeprat/internal/config"
 	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/mcp"
+	"github.com/Kabifff/Kaffeprat/internal/mcp/mcptest"
 	"github.com/Kabifff/Kaffeprat/internal/models"
 	"github.com/Kabifff/Kaffeprat/internal/store"
 	"github.com/Kabifff/Kaffeprat/internal/voice"
@@ -30,6 +32,10 @@ import (
 // When KP_FAKE_LLAMA is set, the test binary pretends to be llama-server, so the engine
 // manager can start it like the real thing.
 func TestMain(m *testing.M) {
+	if os.Getenv("KP_FAKE_MCP") == "1" {
+		mcptest.ServeStdio(os.Stdin, os.Stdout)
+		return
+	}
 	if os.Getenv("KP_FAKE_LLAMA") == "1" {
 		if strings.Contains(strings.Join(os.Args, " "), "-nt") {
 			fakeWhisper()
@@ -49,6 +55,7 @@ func fakeLlama() {
 	fs.String("host", "", "")
 	fs.String("alias", "", "")
 	fs.Bool("no-webui", false, "")
+	fs.Bool("jinja", false, "")
 	_ = fs.Parse(os.Args[1:])
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"ok"}`)) })
@@ -56,10 +63,30 @@ func fakeLlama() {
 		var req struct {
 			Messages []map[string]any `json:"messages"`
 			Stream   bool             `json:"stream"`
+			Tools    []struct {
+				Function struct {
+					Name string `json:"name"`
+				} `json:"function"`
+			} `json:"tools"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&req)
-		last := fmt.Sprint(req.Messages[len(req.Messages)-1]["content"])
+		lastMsg := req.Messages[len(req.Messages)-1]
+		last := fmt.Sprint(lastMsg["content"])
 		reply := "You said: " + last
+		if lastMsg["role"] == "tool" {
+			reply = "The clock says: " + last
+		} else if strings.Contains(last, "what time") {
+			for _, t := range req.Tools {
+				if t.Function.Name == "get_time" {
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"content":"Let me check. "}}]}`)
+					fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"get_time","arguments":""}}]}}]}`)
+					fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`)
+					fmt.Fprint(w, "data: [DONE]\n\n")
+					return
+				}
+			}
+		}
 		if !req.Stream {
 			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": reply}}}})
 			return
@@ -120,6 +147,8 @@ func newHarness(t *testing.T) *harness {
 	srv := New(opts, st, eng, mods, web.Static())
 	srv.Voice = voice.New(dir, self, false, st)
 	t.Cleanup(srv.Voice.Stop)
+	srv.MCP = mcp.New(dir, false, st)
+	t.Cleanup(srv.MCP.StopAll)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return &harness{t: t, ts: ts, st: st, dir: dir}
@@ -422,5 +451,127 @@ func TestVoiceAsk(t *testing.T) {
 	c.key = key.Secret
 	if code := c.do("POST", "/api/voice/ask", map[string]string{"text": "and tomorrow?", "chatId": out["chatId"]}, &out2); code != 200 || out2["chatId"] != out["chatId"] {
 		t.Fatalf("follow-up: %d %v", code, out2)
+	}
+}
+
+// stream sends a chat message and collects the events, calling onEvent for each.
+func (c *client) stream(chatID string, body map[string]any, onEvent func(event)) []event {
+	b, _ := json.Marshal(body)
+	req, _ := http.NewRequest("POST", c.h.ts.URL+"/api/chats/"+chatID+"/messages", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Kaffeprat", "1")
+	resp, err := c.c.Do(req)
+	if err != nil {
+		c.h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out []event
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<16), 1<<22)
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var ev event
+		json.Unmarshal([]byte(line[6:]), &ev)
+		out = append(out, ev)
+		if onEvent != nil {
+			onEvent(ev)
+		}
+	}
+	return out
+}
+
+func TestToolsInChat(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	model := h.addModel(t)
+	self, _ := os.Executable()
+
+	// Admin adds a tool server (a program) that asks before each use.
+	var state struct {
+		Servers []mcp.Config `json:"servers"`
+		Presets []mcp.Preset `json:"presets"`
+	}
+	cfg := mcp.Config{Name: "Clock", Transport: "stdio", Command: self, Env: map[string]string{"KP_FAKE_MCP": "1"}, Enabled: true}
+	if code := admin.do("PUT", "/api/mcp", map[string]any{"servers": []mcp.Config{cfg}}, &state); code != 200 || len(state.Servers) != 1 || len(state.Presets) == 0 {
+		t.Fatalf("save MCP: %d %+v", code, state)
+	}
+	var mine struct {
+		Tools []map[string]any `json:"tools"`
+	}
+	for i := 0; i < 50 && len(mine.Tools) == 0; i++ {
+		time.Sleep(100 * time.Millisecond)
+		admin.do("GET", "/api/tools", nil, &mine)
+	}
+	if len(mine.Tools) != 3 || mine.Tools[0]["asks"] != true {
+		t.Fatalf("my tools: %+v", mine.Tools)
+	}
+
+	var chat store.Chat
+	admin.do("POST", "/api/chats", map[string]string{"model": model}, &chat)
+	asked := false
+	evs := admin.stream(chat.ID, map[string]any{"content": "what time is it?"}, func(ev event) {
+		if ev.Type == "tool" && ev.Tool.Status == "asking" {
+			asked = true
+			go admin.do("POST", "/api/chats/"+chat.ID+"/tools/"+ev.Tool.ID, map[string]string{"decision": "always"}, nil)
+		}
+	})
+	if !asked {
+		t.Fatalf("wasn't asked before the tool ran: %+v", evs)
+	}
+	last := evs[len(evs)-1]
+	if last.Type != "done" {
+		t.Fatalf("didn't finish: %+v", evs)
+	}
+	m := last.Message
+	if m.Content != "Let me check. The clock says: It is 9:41 AM in Saint Paul." {
+		t.Fatalf("content: %q", m.Content)
+	}
+	if len(m.Parts) != 3 || m.Parts[1].Tool == nil || m.Parts[1].Tool.Status != "done" || m.Parts[1].Tool.Server != "Clock" {
+		t.Fatalf("parts: %+v", m.Parts)
+	}
+
+	// "Always allow" sticks: the next question runs the tool without asking, and the saved
+	// tool call goes back to the model as history.
+	evs = admin.stream(chat.ID, map[string]any{"content": "and what time is it now?"}, func(ev event) {
+		if ev.Type == "tool" && ev.Tool.Status == "asking" {
+			t.Error("asked again after always-allow")
+		}
+	})
+	if last := evs[len(evs)-1]; last.Type != "done" || !strings.Contains(last.Message.Content, "9:41") {
+		t.Fatalf("second answer: %+v", evs)
+	}
+
+	// With tools turned off for a message, the model gets none.
+	evs = admin.stream(chat.ID, map[string]any{"content": "what time is it, no tools", "tools": false}, nil)
+	if last := evs[len(evs)-1]; last.Type != "done" || len(last.Message.Parts) != 0 {
+		t.Fatalf("tools off: %+v", evs)
+	}
+
+	// Saying no is passed on to the model.
+	admin.do("DELETE", "/api/tools/approvals", nil, nil)
+	evs = admin.stream(chat.ID, map[string]any{"content": "what time is it again?"}, func(ev event) {
+		if ev.Type == "tool" && ev.Tool.Status == "asking" {
+			go admin.do("POST", "/api/chats/"+chat.ID+"/tools/"+ev.Tool.ID, map[string]string{"decision": "deny"}, nil)
+		}
+	})
+	last = evs[len(evs)-1]
+	if last.Type != "done" || last.Message.Parts[1].Tool.Status != "denied" || !strings.Contains(last.Message.Content, "Not run") {
+		t.Fatalf("denied: %+v", last.Message)
+	}
+
+	// Someone who isn't an admin can't use admin-only tool servers or change them.
+	admin.do("POST", "/api/admin/users", map[string]any{"username": "courtney", "password": "pollinators-2026"}, nil)
+	other := h.client()
+	other.do("POST", "/api/login", map[string]string{"username": "courtney", "password": "pollinators-2026"}, nil)
+	other.do("GET", "/api/tools", nil, &mine)
+	if len(mine.Tools) != 0 {
+		t.Fatalf("non-admin sees admin-only tools: %+v", mine.Tools)
+	}
+	if code := other.do("PUT", "/api/mcp", map[string]any{"servers": []mcp.Config{}}, nil); code != 403 {
+		t.Fatalf("non-admin changed tool servers: %d", code)
 	}
 }

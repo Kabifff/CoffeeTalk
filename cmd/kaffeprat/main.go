@@ -25,10 +25,12 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/config"
 	"github.com/Kabifff/Kaffeprat/internal/desktop"
 	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/mcp"
 	"github.com/Kabifff/Kaffeprat/internal/models"
 	"github.com/Kabifff/Kaffeprat/internal/remote"
 	"github.com/Kabifff/Kaffeprat/internal/server"
 	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/internal/update"
 	"github.com/Kabifff/Kaffeprat/internal/voice"
 	"github.com/Kabifff/Kaffeprat/web"
 )
@@ -59,14 +61,20 @@ type app struct {
 	srv    *server.Server
 	remote *remote.Manager
 	voice  *voice.Manager
+	mcp    *mcp.Manager
+	upd    *update.Manager
 	port   int
 	// trayOnly starts with just the tray icon (used when Kaffeprat starts with Windows).
 	trayOnly bool
+	// quit ends a window-less run early (for an update); afterExit runs once everything has stopped.
+	quit      chan struct{}
+	afterExit func()
 }
 
 func main() {
 	var opts config.Options
 	var noWindow, trayOnly bool
+	var afterUpdate string
 	flag.StringVar(&opts.DataDir, "data", "", "data folder (default: per-user app data, or ./data in portable mode)")
 	flag.StringVar(&opts.Listen, "listen", "", fmt.Sprintf("address to listen on (default 127.0.0.1:%d)", DefaultPort))
 	flag.BoolVar(&opts.Portable, "portable", false, "keep all data next to the program")
@@ -75,6 +83,7 @@ func main() {
 	flag.BoolVar(&opts.Mobile, "mobile", false, "running inside the Android app")
 	flag.BoolVar(&noWindow, "no-window", false, "don't open the app window")
 	flag.BoolVar(&trayOnly, "tray", false, "start in the tray without opening the window (Windows)")
+	flag.StringVar(&afterUpdate, "after-update", "", "")
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, usage, config.Version)
 		flag.PrintDefaults()
@@ -113,7 +122,7 @@ func main() {
 	switch cmd {
 	case "", "serve", "desktop":
 		withWindow := cmd != "serve" && !noWindow && desktop.Available
-		a.trayOnly = trayOnly
+		a.trayOnly = trayOnly || afterUpdate == "tray"
 		if err := a.run(withWindow); err != nil {
 			fatal(err)
 		}
@@ -156,6 +165,18 @@ func open(opts config.Options) (*app, error) {
 	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())
 	a.voice = voice.New(opts.DataDir, opts.WhisperServer, opts.Mobile, st)
 	a.srv.Voice = a.voice
+	a.mcp = mcp.New(opts.DataDir, opts.Mobile, st)
+	a.srv.MCP = a.mcp
+	a.upd = update.New(opts, st)
+	a.upd.Busy = a.srv.Busy
+	a.upd.Relaunch = func() string {
+		if desktop.Visible() {
+			return "window"
+		}
+		return "tray"
+	}
+	a.srv.Update = a.upd
+	a.quit = make(chan struct{}, 1)
 	return a, nil
 }
 
@@ -190,6 +211,16 @@ func (a *app) run(withWindow bool) error {
 	}()
 	url := "http://" + a.opts.Listen + "/"
 	log.Printf("Kaffeprat %s is running at %s (data: %s)", config.Version, url, a.opts.DataDir)
+	a.mcp.Start()
+	a.upd.Exit = func(after func()) {
+		a.afterExit = after
+		if withWindow {
+			desktop.Quit()
+		} else {
+			a.quit <- struct{}{}
+		}
+	}
+	a.upd.Start()
 
 	shutdown := func() {
 		if a.remote != nil {
@@ -197,6 +228,7 @@ func (a *app) run(withWindow bool) error {
 		}
 		a.eng.StopAll()
 		a.voice.Stop()
+		a.mcp.StopAll()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = hs.Shutdown(ctx)
@@ -206,11 +238,17 @@ func (a *app) run(withWindow bool) error {
 	if withWindow {
 		go func() { <-sig; shutdown(); os.Exit(0) }()
 		desktop.Run(url, a.opts.DataDir, !a.trayOnly, shutdown) // returns when the person picks Quit
-		return nil
+	} else {
+		select {
+		case <-sig:
+		case <-a.quit:
+		}
+		log.Println("Stopping…")
+		shutdown()
 	}
-	<-sig
-	log.Println("Stopping…")
-	shutdown()
+	if a.afterExit != nil {
+		a.afterExit() // install an update and start the new version
+	}
 	return nil
 }
 

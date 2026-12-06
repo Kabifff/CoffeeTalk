@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/Kabifff/Kaffeprat/internal/store"
 )
@@ -148,7 +149,10 @@ func (s *Server) handleVoiceAsk(w http.ResponseWriter, r *http.Request, u *store
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	am, err := s.replyTo(r.Context(), c, mod, true, func(event) {})
+	s.replying.Add(1)
+	s.lastChat.Store(time.Now().Unix())
+	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
+	am, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: true, Tools: true, User: u}, func(event) {})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

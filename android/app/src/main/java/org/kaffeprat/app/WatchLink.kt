@@ -64,16 +64,31 @@ object WatchLink {
         merged.put(JSONObject().put("name", name).put("url", base).put("token", key))
         prefs(ctx).edit().putString("watchServers", merged.toString()).apply()
         return try {
-            val req = PutDataMapRequest.create(CONFIG_PATH).apply {
-                dataMap.putString("servers", merged.toString())
-                dataMap.putLong("updated", System.currentTimeMillis())
-            }.asPutDataRequest().setUrgent()
-            Tasks.await(Wearable.getDataClient(ctx).putDataItem(req), 15, TimeUnit.SECONDS)
+            Tasks.await(Wearable.getDataClient(ctx).putDataItem(configRequest(ctx, merged.toString())), 15, TimeUnit.SECONDS)
             val nodes = runCatching { Tasks.await(Wearable.getNodeClient(ctx).connectedNodes, 5, TimeUnit.SECONDS) }.getOrDefault(emptyList())
             if (nodes.isEmpty()) JSONObject().put("ok", true).put("note", "Saved. Your watch will get it next time it connects to this phone.")
             else JSONObject().put("ok", true).put("note", "Sent to ${nodes.joinToString { it.displayName }}.")
         } catch (e: Exception) {
             JSONObject().put("ok", false).put("error", "Couldn't reach the watch: ${e.message ?: "is Google Play services on the phone?"}")
+        }
+    }
+
+    private fun configRequest(ctx: Context, servers: String) = PutDataMapRequest.create(CONFIG_PATH).apply {
+        dataMap.putString("servers", servers)
+        dataMap.putString("phoneVersion", Updater.current(ctx))
+        dataMap.putLong("updated", System.currentTimeMillis())
+    }.asPutDataRequest().setUrgent()
+
+    /** Tells the watch this phone's app version (so it can say when its own app is out of date). */
+    fun refreshWatch(ctx: Context) {
+        val servers = prefs(ctx).getString("watchServers", "") ?: ""
+        val v = Updater.current(ctx)
+        if (servers.isEmpty() || prefs(ctx).getString("watchToldVersion", "") == v) return
+        thread(name = "kaffeprat-watch-refresh", isDaemon = true) {
+            runCatching {
+                Tasks.await(Wearable.getDataClient(ctx).putDataItem(configRequest(ctx, servers)), 15, TimeUnit.SECONDS)
+                prefs(ctx).edit().putString("watchToldVersion", v).apply()
+            }
         }
     }
 

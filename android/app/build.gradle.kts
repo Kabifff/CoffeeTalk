@@ -64,5 +64,7 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     // Talks to the Kaffeprat watch app (Wear OS Data Layer).
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
+    // Play services brings an old Fragment library; this newer one makes permission requests work right.
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 }

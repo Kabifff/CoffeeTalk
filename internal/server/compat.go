@@ -302,7 +302,7 @@ func (s *Server) ollamaRun(w http.ResponseWriter, r *http.Request, generate bool
 		return o
 	}
 	enc := json.NewEncoder(w)
-	tokens, _, err := streamChat(r.Context(), runner.Base(), body, func(kind, text string) {
+	res, err := streamChat(r.Context(), runner.Base(), body, func(kind, text string) {
 		s.Eng.Touch(mod.ID)
 		if kind == "reasoning" {
 			thinking.WriteString(text)
@@ -328,8 +328,8 @@ func (s *Server) ollamaRun(w http.ResponseWriter, r *http.Request, generate bool
 		return
 	}
 	if stream {
-		_ = enc.Encode(line("", "", true, tokens))
+		_ = enc.Encode(line("", "", true, res.tokens))
 		return
 	}
-	writeJSON(w, http.StatusOK, line(full.String(), thinking.String(), true, tokens))
+	writeJSON(w, http.StatusOK, line(full.String(), thinking.String(), true, res.tokens))
 }

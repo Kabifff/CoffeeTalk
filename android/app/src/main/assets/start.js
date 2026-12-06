@@ -112,6 +112,29 @@
   $('#auto').addEventListener('change', (e) => app.setAutoConnect(e.target.checked));
   $('#about').textContent = 'Kaffeprat ' + (info.version || '') + ' · free and open source (AGPL-3.0) · made in Saint Paul.';
 
+  // Updates: the app checks GitHub Releases and installs new versions (Android asks the first time).
+  function drawUpdate() {
+    let u = {};
+    try { u = JSON.parse(app.updateStatus()); } catch (_) { return; }
+    $('#update-mode').value = u.mode || 'auto';
+    const pct = Math.round((u.progress || 0) * 100);
+    let line = 'You have Kaffeprat ' + u.current + '.';
+    if (u.state === 'checking') line = 'Checking for updates…';
+    else if (u.state === 'downloading') line = 'Downloading Kaffeprat ' + u.latest + '… ' + pct + '%';
+    else if (u.state === 'installing') line = 'Installing Kaffeprat ' + u.latest + '…';
+    else if (u.available && u.state === 'ready') line = 'Kaffeprat ' + u.latest + ' is ready to install (you have ' + u.current + ').';
+    else if (u.available) line = 'Kaffeprat ' + u.latest + ' is available (you have ' + u.current + ').';
+    else if (u.latest) line = 'Kaffeprat ' + u.current + ' is the newest version.';
+    if (u.state === 'error' && u.error) line = u.error;
+    $('#update-line').textContent = line;
+    $('#update-install').hidden = !u.available || u.state === 'downloading' || u.state === 'installing';
+    if (u.state === 'checking' || u.state === 'downloading' || u.state === 'installing') setTimeout(drawUpdate, 700);
+  }
+  $('#update-mode').addEventListener('change', (e) => { app.setUpdateMode(e.target.value); drawUpdate(); });
+  $('#update-check').addEventListener('click', () => { app.checkUpdate(); setTimeout(drawUpdate, 300); });
+  $('#update-install').addEventListener('click', () => { app.installUpdate(); setTimeout(drawUpdate, 300); });
+  drawUpdate();
+
   drawServers();
   const st = drawLocal();
   if (st.running || params.get('local') === '1') {

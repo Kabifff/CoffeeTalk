@@ -18,6 +18,8 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **Talk to it.** Say **“Hey Kaffeprat”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
 - **Galaxy Watch app** (Wear OS 3 and newer): tap, ask, hear the answer. Works straight over Wi-Fi or LTE, or through your phone.
+- **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. Kaffeprat asks before each tool runs unless you say it's fine.
+- **Updates itself** from this page's Releases, on Windows (installer and portable) and Android.
 - **Reach your desktop from anywhere** with the Android app, three ways: home Wi-Fi, Tailscale (private network), or a Cloudflare Tunnel address such as `ai.stpaulmesh.com`.
 - **Run models on the phone itself**, offline once downloaded.
 - **Works with other apps:** OpenAI-compatible API (`/v1`), Anthropic-compatible API (for Claude Code), and an Ollama-compatible API, all with per-person API keys.
@@ -109,6 +111,31 @@ The watch app asks your Kaffeprat computer questions by voice. It talks to the c
 - **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**.
 - **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**. Double-press the Home key and talk.
 
+## Tools (MCP)
+
+Tools let a model do more than talk. Kaffeprat speaks the [Model Context Protocol](https://modelcontextprotocol.io), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work with it.
+
+1. Open **Tools** (the wrench at the bottom of the sidebar) → **Add**.
+2. Pick a ready-made one: **Web search** (DuckDuckGo, no account), **Read web pages**, **Time and time zones**, **Files in a folder**, **Memory** or **Step-by-step thinking**. Or add your own (a program like `npx …`/`uvx …`, or a web address), or paste the `mcpServers` JSON from Claude Desktop, Jan, Cursor or a tool's instructions.
+3. Chat as usual. The wrench in the message box turns tools on or off. When a model wants to use a tool, Kaffeprat shows what it's asking for and waits for **Allow once**, **Always allow** or **Don't allow** (unless the server is set to run without asking, which suits read-only tools like search).
+
+Notes:
+- Tool servers are set up by admins. Each one is **admins only** unless you tick **Everyone with an account can use it**. Think about what a tool can reach (files, accounts) before sharing it.
+- Most tool servers start with `npx` (Node.js) or `uvx` (Python). If those aren't installed, Kaffeprat downloads [Bun](https://bun.sh) or [uv](https://docs.astral.sh/uv/) into its own folder the first time, the same way Jan does.
+- Tools work best with models trained for them: Qwen 3.5, gpt-oss, Mistral Small 3.2 and Gemma 4 do well. Models that can't use tools just answer without them.
+- On the phone (when running models on the phone itself) only tool servers with a web address work. In voice chats and on the watch, only tools that run without asking are used.
+
+## Updates
+
+Kaffeprat checks this page's [Releases](https://github.com/Kabifff/Kaffeprat/releases) every few hours.
+
+- **Windows (installer or portable):** by default it downloads the new version, checks it against the checksum published with the release, and installs it when nobody has chatted for 10 minutes. It restarts on its own and comes back the way it was (window or tray). Your chats, accounts and models aren't touched. Change this under **Settings → Updates**: install by themselves, ask first, or don't check.
+- **Android phone:** the **Updates** card on the start screen works the same way. The first update shows Android's **Update** button (and may ask you to allow Kaffeprat to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app.
+- **Galaxy Watch:** the watch app can't install its own updates yet. It shows a note when the phone has a newer version; install the new watch file the same way as the first time.
+- **Linux and macOS** (running the server yourself): Kaffeprat tells you when there's a new version.
+
+Only official releases are offered, never test builds. Android also checks that every update is signed with the same key as the app you have.
+
 ## Accounts and privacy
 
 - Chats, assistants and API keys belong to one account. Nobody else can see them, including admins.
@@ -164,6 +191,8 @@ The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (se
 | `internal/models` | Free model catalog, Hugging Face search and downloads, Ollama import |
 | `internal/remote` | Home Wi-Fi, Tailscale and Cloudflare Tunnel access |
 | `internal/voice` | Speech recognition with whisper.cpp |
+| `internal/mcp` | MCP tool servers (programs and web addresses) |
+| `internal/update` | Checking for, downloading and installing updates |
 | `internal/desktop` | Windows window and tray |
 | `web/static` | The interface (shared by Windows, Android and browsers) |
 | `android/app` | The Android phone app |
@@ -173,10 +202,9 @@ The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (se
 
 ## Coming next
 
-- Tools for the AI (MCP servers, web search) and chatting with your documents
+- Chatting with your documents
 - More wake words, and a wake word on the watch
-- Automatic updates and code signing for Windows
-- Signed Android release builds (set the `KP_KEYSTORE_BASE64`, `KP_KEYSTORE_PASSWORD`, `KP_KEY_ALIAS` and `KP_KEY_PASSWORD` repository secrets)
+- Code signing for Windows, so it doesn't say "Windows protected your PC"
 
 Ideas and bug reports are welcome in [Issues](https://github.com/Kabifff/Kaffeprat/issues).
 
