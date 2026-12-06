@@ -231,8 +231,9 @@ type ghRelease struct {
 	} `json:"assets"`
 }
 
-// ReleaseAPI is the GitHub API address for llama.cpp releases (a variable so tests can swap it).
-var ReleaseAPI = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+// ReleaseAPI lists recent llama.cpp releases (a variable so tests can swap it).
+// Not every release carries every build, so Install picks the newest one that has the chosen build.
+var ReleaseAPI = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=30"
 
 // Install downloads and unpacks the latest llama.cpp build for the chosen variant, in the background.
 func (m *Manager) Install(variantID string) error {
@@ -291,10 +292,11 @@ func (m *Manager) doInstall(v Variant) error {
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("GitHub answered %s; try again in a few minutes", resp.Status)
 	}
-	var rel ghRelease
-	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+	var releases []ghRelease
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
 		return err
 	}
+	var rel ghRelease
 	find := func(pattern string) (name, url string) {
 		re := regexp.MustCompile(pattern)
 		for _, a := range rel.Assets {
@@ -304,9 +306,15 @@ func (m *Manager) doInstall(v Variant) error {
 		}
 		return "", ""
 	}
-	name, url := find(v.pattern)
+	var name, url string
+	for _, r := range releases {
+		rel = r
+		if name, url = find(v.pattern); url != "" {
+			break
+		}
+	}
 	if url == "" {
-		return fmt.Errorf("llama.cpp %s has no %s build", rel.TagName, v.Label)
+		return fmt.Errorf("couldn't find a recent llama.cpp release with a %s build", v.Label)
 	}
 	target := filepath.Join(m.Dir, rel.TagName+"-"+v.ID)
 	tmp := filepath.Join(m.Dir, "downloads")

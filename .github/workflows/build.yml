@@ -39,25 +39,18 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       code: ${{ steps.v.outputs.code }}
-      llama: ${{ steps.llama.outputs.tag }}
     steps:
       - id: v
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.1.0-dev.${GITHUB_RUN_NUMBER}"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
-      - id: llama
-        name: Newest llama.cpp release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: echo "tag=$(gh release view --repo ggml-org/llama.cpp --json tagName -q .tagName)" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: [test, version]
     runs-on: windows-latest
     env:
       KP_VERSION: ${{ needs.version.outputs.version }}
-      LLAMA_TAG: ${{ needs.version.outputs.llama }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -80,10 +73,12 @@ jobs:
       - name: Include the llama.cpp engine (Vulkan build, works on AMD, NVIDIA and Intel)
         shell: bash
         run: |
-          gh release download "$LLAMA_TAG" --repo ggml-org/llama.cpp --pattern "llama-$LLAMA_TAG-bin-win-vulkan-x64.zip" --dir dl
-          mkdir -p dist/win/engine
-          unzip -q "dl/llama-$LLAMA_TAG-bin-win-vulkan-x64.zip" -d dist/win/engine
-          echo "$LLAMA_TAG vulkan" > dist/win/engine/version.txt
+          read -r tag url < <(bash .github/scripts/llama-asset.sh -bin-win-vulkan-x64.zip)
+          echo "Using llama.cpp $tag: $url"
+          mkdir -p dl dist/win/engine
+          curl -fsSL -o dl/engine.zip "$url"
+          unzip -q dl/engine.zip -d dist/win/engine
+          echo "$tag vulkan" > dist/win/engine/version.txt
           test -f dist/win/engine/llama-server.exe || find dist/win/engine -name llama-server.exe | grep -q .
       - name: Installer
         shell: pwsh
@@ -125,7 +120,6 @@ jobs:
     env:
       KP_VERSION: ${{ needs.version.outputs.version }}
       KP_VERSION_CODE: ${{ needs.version.outputs.code }}
-      LLAMA_TAG: ${{ needs.version.outputs.llama }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
@@ -136,7 +130,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v3
+      # The runner already has the Android SDK; Gradle fetches any missing parts.
       - name: Build the on-phone server
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
@@ -145,8 +139,11 @@ jobs:
             -o android/app/src/main/jniLibs/arm64-v8a/libkaffeprat.so ./cmd/kaffeprat
       - name: Include the llama.cpp engine for Android
         run: |
-          gh release download "$LLAMA_TAG" --repo ggml-org/llama.cpp --pattern "llama-$LLAMA_TAG-bin-android-arm64.tar.gz" --dir dl
-          mkdir -p dl/x && tar -xzf "dl/llama-$LLAMA_TAG-bin-android-arm64.tar.gz" -C dl/x
+          read -r tag url < <(bash .github/scripts/llama-asset.sh -bin-android-arm64.tar.gz)
+          echo "Using llama.cpp $tag: $url"
+          mkdir -p dl/x
+          curl -fsSL -o dl/engine.tar.gz "$url"
+          tar -xzf dl/engine.tar.gz -C dl/x
           bin=$(find dl/x -name llama-server -type f | head -1)
           test -n "$bin"
           libs=android/app/src/main/jniLibs/arm64-v8a
