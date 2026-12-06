@@ -9,6 +9,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Talking to Kaffeprat ("Hey Kaffeprat", voice chats, dictation). Only used while the app is open. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="false"
@@ -38,6 +45,16 @@
                 <data android:scheme="kaffeprat" android:host="connect" />
             </intent-filter>
         </activity>
+
+        <!-- Passes the watch's questions to your Kaffeprat computer when the watch can't reach it directly. -->
+        <service
+            android:name=".WatchRelayService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/kaffeprat" />
+            </intent-filter>
+        </service>
 
         <service
             android:name=".LocalServerService"

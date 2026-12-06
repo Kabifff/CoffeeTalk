@@ -53,6 +53,11 @@ class MainActivity : ComponentActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val prefs by lazy { getSharedPreferences("kaffeprat", MODE_PRIVATE) }
 
+    private lateinit var voice: Voice
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) web.evaluateJavascript("window.kaffepratMicGranted && kaffepratMicGranted()", null)
+    }
+
     private val pickImages = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         fileCallback?.onReceiveValue(uris.toTypedArray())
         fileCallback = null
@@ -73,6 +78,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        voice = Voice(this) { js -> runOnUiThread { if (!isDestroyed) web.evaluateJavascript(js, null) } }
         CookieManager.getInstance().setAcceptCookie(true)
         web.settings.apply {
             javaScriptEnabled = true
@@ -116,6 +122,21 @@ class MainActivity : ComponentActivity() {
                 else -> loadStart()
             }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        voice.pause() // Android doesn't allow the microphone in the background
+    }
+
+    override fun onResume() {
+        super.onResume()
+        voice.resume()
+    }
+
+    override fun onDestroy() {
+        voice.close()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -175,9 +196,39 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Called from the start page only. */
+    /** Called from the start page, and (for the microphone and speech) from your own Kaffeprat pages. */
     private inner class Bridge {
         private fun allowed() = currentUrl.startsWith(startUrl)
+
+        /** Your own Kaffeprat: the start page, the server on this phone, or a computer you saved. */
+        private fun trusted(): Boolean {
+            if (allowed()) return true
+            val host = runCatching { Uri.parse(currentUrl).host }.getOrNull() ?: return false
+            if (host == "127.0.0.1" || host == "localhost") return true
+            val list = servers()
+            for (i in 0 until list.length()) if (Uri.parse(list.getJSONObject(i).optString("url")).host == host) return true
+            return prefs.getString("last", "")?.let { Uri.parse(it).host == host } == true
+        }
+
+        @JavascriptInterface fun micStart(): Boolean {
+            if (!trusted()) return false
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread { askMic.launch(Manifest.permission.RECORD_AUDIO) }
+                return false
+            }
+            return voice.start()
+        }
+
+        @JavascriptInterface fun micStop() = voice.stop()
+
+        @JavascriptInterface fun speak(text: String, id: String, rate: Float) { if (trusted()) voice.speak(text, id, rate) }
+
+        @JavascriptInterface fun stopSpeaking() = voice.stopSpeaking()
+
+        @JavascriptInterface fun sendToWatch(name: String, url: String): String {
+            if (!allowed()) return "{}"
+            return WatchLink.sendToWatch(this@MainActivity, name, url).toString()
+        }
 
         @JavascriptInterface fun getServers(): String = if (allowed()) servers().toString() else "[]"
 

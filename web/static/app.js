@@ -51,6 +51,9 @@
     bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
     play: 'M8 5l11 7-11 7z',
     check: 'M5 12l5 5 9-10',
+    mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
+    wave: 'M3 12h2M7 8v8M11 5v14M15 8v8M19 10v4M21 12h0',
+    ear: 'M8 18a2 2 0 0 0 4 0c0-2 4-3 4-8a6 6 0 0 0-12 0M10 10a2 2 0 0 1 4 0c0 1.5-2 2-2 3.5',
   };
   function icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -188,6 +191,7 @@
     await loadBasics();
     renderShell();
     route();
+    startWakeWord();
   }
 
   async function loadBasics() {
@@ -408,12 +412,31 @@
     ta.addEventListener('paste', (e) => { for (const it of e.clipboardData?.items || []) if (it.type.startsWith('image/')) addImage(it.getAsFile(), drawAttach); });
     fileIn.addEventListener('change', () => { [...fileIn.files].forEach((f) => addImage(f, drawAttach)); fileIn.value = ''; });
     sendBtn.addEventListener('click', submit);
+    // Dictation: speak, and the words appear in the box.
+    const micBtn = h('button', { class: 'btn ghost icon mic-btn', 'aria-label': 'Speak a message', title: 'Speak a message' }, icon('mic'));
+    micBtn.addEventListener('click', safe(async () => {
+      if (micBtn.classList.contains('rec')) { micBtn._abort && micBtn._abort.abort(); return; }
+      if (!(await voiceReady())) return;
+      const ctrl = new AbortController();
+      micBtn._abort = ctrl;
+      micBtn.classList.add('rec');
+      try {
+        const wav = await KPVoice.record({ signal: ctrl.signal, waitSeconds: 6, pause: 1.4 });
+        if (!wav) return;
+        micBtn.classList.remove('rec');
+        micBtn.classList.add('busy');
+        const text = await KPVoice.transcribe(wav);
+        if (text) { ta.value = (ta.value ? ta.value.replace(/\s*$/, ' ') : '') + text; grow(); ta.focus(); }
+        else toast("I didn't catch that.", 'err');
+      } finally { micBtn.classList.remove('rec', 'busy'); }
+    }));
+    const talkBtn = h('button', { class: 'btn ghost icon', 'aria-label': 'Talk with Kaffeprat', title: 'Voice conversation (or say “Hey Kaffeprat”)', onclick: () => voiceMode() }, icon('wave'));
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
     return h('div', { class: 'composer-wrap' }, attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture', title: 'Attach a picture (for models that can see)', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, sendBtn),
+        fileIn, ta, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
   }
   function addImage(file, done) {
@@ -440,7 +463,7 @@
     b.replaceChildren(icon(state.streaming ? 'stop' : 'send'));
   }
 
-  async function startChat(text, images) {
+  async function startChat(text, images, opts = {}) {
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
     try {
       const c = await api('POST', '/api/chats', { model: state.pendingModel || state.defaultModel || state.models[0].id, assistantId: state.pendingAssistant || '' });
@@ -451,6 +474,7 @@
       history.replaceState(null, '', '#/c/' + c.id);
       drawChat();
       renderChatList();
+      if (opts.noSend) return c;
       sendMessage(text, images, false);
     } catch (e) { toast(e.message, 'err'); }
   }
@@ -533,8 +557,9 @@
     sendMessage('', [], true);
   }
 
-  async function sendMessage(text, images, regenerate) {
+  async function sendMessage(text, images, regenerate, opts = {}) {
     const chat = state.chat;
+    let final = null;
     state.streaming = true;
     setSendButton();
     const ctrl = new AbortController();
@@ -560,7 +585,7 @@
       const res = await fetch('/api/chats/' + chat.id + '/messages', {
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1' },
-        body: JSON.stringify({ content: text, images, regenerate }),
+        body: JSON.stringify({ content: text, images, regenerate, voice: !!opts.voice }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
       const reader = res.body.getReader();
@@ -576,6 +601,9 @@
           const line = chunk.split('\n').find((l) => l.startsWith('data:'));
           if (!line) continue;
           const ev = JSON.parse(line.slice(5));
+          if (ev.type === 'delta' && opts.onDelta) opts.onDelta(ev.text);
+          if (ev.type === 'done') final = ev.message;
+          if (ev.type === 'error' && opts.onError) opts.onError(ev.text);
           if (state.chat !== chat) continue; // the person switched chats; the server still saves it
           switch (ev.type) {
             case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
@@ -609,6 +637,213 @@
       refreshChats();
       refreshModels().catch(() => {});
     }
+    return final;
+  }
+
+  // ---------- voice ----------
+  const voicePref = (k, d) => { const v = localStorage.getItem('kp_' + k); return v === null ? d : v; };
+  const setVoicePref = (k, v) => localStorage.setItem('kp_' + k, String(v));
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Checks the microphone and the speech engine, and explains what's missing.
+  async function voiceReady() {
+    if (!window.KPVoice || !KPVoice.canTalk()) {
+      dialog(h('h2', {}, '🎙️ Microphone not available here'),
+        h('p', {}, 'Browsers only let pages use the microphone on https addresses or on the computer running Kaffeprat. Use the Kaffeprat app on Windows or Android, or connect through a https address (like your Cloudflare one).'));
+      return false;
+    }
+    const vs = await api('GET', '/api/voice').catch(() => ({ ready: false }));
+    if (!vs.ready) {
+      dialog(h('h2', {}, '🎙️ Voice needs one more step'),
+        h('p', {}, 'Kaffeprat turns speech into text right on your own computer, so nothing you say leaves your devices. It needs a speech model first.'),
+        state.user.isAdmin ? h('a', { class: 'btn primary', href: '#/settings', onclick: () => document.querySelector('dialog[open]')?.close() }, 'Set up voice') : h('p', { class: 'hint' }, 'Ask the admin to set it up in Settings → Voice.'));
+      return false;
+    }
+    return true;
+  }
+
+  let voiceOpen = false;
+  // A spoken conversation, like Gemini Live: listen, answer out loud, listen again.
+  async function voiceMode(fromWake) {
+    if (voiceOpen) return;
+    if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    if (!(await voiceReady())) return;
+    voiceOpen = true;
+    KPVoice.pauseWake();
+    const keep = KPVoice.listen(() => {}); // keep the microphone open between turns
+    const ctrl = { active: true, rec: null, speaker: null, interrupt: false };
+    const orb = h('button', { class: 'orb', 'aria-label': 'Tap to interrupt or talk' }, h('span', { class: 'orb-core' }));
+    const statusEl = h('div', { class: 'voice-status' }, 'Listening…');
+    const youEl = h('div', { class: 'voice-you' });
+    const replyEl = h('div', { class: 'voice-reply' });
+    const close = () => {
+      if (!ctrl.active) return;
+      ctrl.active = false;
+      ctrl.rec && ctrl.rec.abort();
+      ctrl.speaker && ctrl.speaker.stop();
+      if (state.streaming && state.abort) state.abort.abort();
+      overlay.remove();
+      keep();
+      voiceOpen = false;
+      KPVoice.resumeWake();
+    };
+    const overlay = h('div', { class: 'voice-overlay', role: 'dialog', 'aria-label': 'Voice conversation' },
+      h('button', { class: 'btn ghost icon voice-close', 'aria-label': 'End voice conversation', onclick: close }, icon('x')),
+      h('div', { class: 'voice-model' }, (state.models.find((m) => m.id === (state.chat ? state.chat.model : state.pendingModel || state.defaultModel)) || state.models[0]).name),
+      orb, statusEl, youEl, replyEl,
+      h('div', { class: 'voice-hint' }, 'Tap the circle to interrupt. Say “goodbye” or tap ✕ to finish.'));
+    document.body.append(overlay);
+    const setMode = (mode, text) => { overlay.dataset.mode = mode; statusEl.textContent = text; };
+    orb.addEventListener('click', () => {
+      if (overlay.dataset.mode === 'speaking' || overlay.dataset.mode === 'thinking') {
+        ctrl.interrupt = true;
+        ctrl.speaker && ctrl.speaker.stop();
+        if (state.streaming && state.abort) state.abort.abort();
+      } else if (overlay.dataset.mode === 'listening') {
+        ctrl.rec && ctrl.rec.abort(); // finish now
+      }
+    });
+    const opts = { rate: Number(voicePref('rate', 1)), voice: voicePref('voice', '') };
+    let quietTurns = 0;
+    KPVoice.chime(true);
+    try {
+      while (ctrl.active) {
+        ctrl.interrupt = false;
+        setMode('listening', 'Listening…');
+        ctrl.rec = new AbortController();
+        const wav = await KPVoice.record({ signal: ctrl.rec.signal, waitSeconds: 7, onLevel: (l) => orb.style.setProperty('--lvl', l.toFixed(2)) });
+        orb.style.setProperty('--lvl', 0);
+        if (!ctrl.active) break;
+        if (!wav) {
+          if (++quietTurns >= 1) { setMode('idle', 'I didn’t hear anything, so I stopped listening.'); await sleep(1400); break; }
+          continue;
+        }
+        quietTurns = 0;
+        setMode('thinking', 'Got it…');
+        const text = await KPVoice.transcribe(wav);
+        if (!ctrl.active) break;
+        if (!text) { setMode('idle', 'Sorry, I didn’t catch that.'); await KPVoice.speak('Sorry, I didn’t catch that.', opts); continue; }
+        youEl.textContent = text;
+        replyEl.textContent = '';
+        if (/^(stop|goodbye|good bye|bye|that'?s all|never ?mind|ha det|takk,? det var alt)\b/i.test(text.replace(/[.!?,]+$/, ''))) {
+          setMode('speaking', 'Talk soon!');
+          await KPVoice.speak('Talk soon!', opts);
+          break;
+        }
+        if (!state.chat) {
+          const c = await startChat('', [], { noSend: true });
+          if (!c) break;
+        }
+        setMode('thinking', 'Thinking…');
+        const sp = (ctrl.speaker = KPVoice.speaker(opts));
+        await sendMessage(text, [], false, {
+          voice: true,
+          onDelta: (t) => { replyEl.textContent += t; if (!ctrl.interrupt) { setMode('speaking', 'Speaking…'); sp.push(t); } },
+          onError: (msg) => { replyEl.textContent = msg; },
+        });
+        if (!ctrl.interrupt) await sp.finish();
+        ctrl.speaker = null;
+      }
+    } catch (e) {
+      toast(e.message, 'err');
+    } finally {
+      close();
+    }
+  }
+
+  // "Hey Kaffeprat": listens on this device while Kaffeprat is open (and, on Windows, in the tray).
+  async function startWakeWord() {
+    if (!window.KPVoice) return;
+    KPVoice.stopWake();
+    drawWakeChip();
+    if (voicePref('wake', '0') !== '1' || !KPVoice.canTalk()) return;
+    try {
+      await KPVoice.startWake(async () => {
+        if (window.kaffepratShow) { try { window.kaffepratShow(); } catch (_) { /* ignore */ } }
+        if (!voiceOpen) voiceMode(true);
+      }, Number(voicePref('sensitivity', 0.5)));
+    } catch (e) {
+      KPVoice.wakeState.error = e.message;
+      toast('“Hey Kaffeprat” couldn’t start: ' + e.message, 'err');
+    }
+    drawWakeChip();
+  }
+  function drawWakeChip() {
+    const me = $('.me-chip');
+    if (!me) return;
+    me.querySelector('.wake-chip')?.remove();
+    if (KPVoice && KPVoice.wakeState.listening) {
+      me.insertBefore(h('button', { class: 'wake-chip', title: 'Listening for “Hey Kaffeprat”. Tap to talk now.', onclick: () => voiceMode() }, icon('ear'), 'Hey Kaffeprat'), me.lastChild);
+    }
+  }
+
+  async function voiceSettings() {
+    const box = h('div');
+    const draw = async () => {
+      const vs = await api('GET', '/api/voice').catch(() => null);
+      const kids = [];
+      // This device
+      const wakeOn = h('input', { type: 'checkbox', checked: voicePref('wake', '0') === '1', disabled: !KPVoice.canTalk() });
+      wakeOn.addEventListener('change', async () => { setVoicePref('wake', wakeOn.checked ? '1' : '0'); await startWakeWord(); draw(); });
+      const sens = h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: voicePref('sensitivity', 0.5), style: { width: '100%' } });
+      sens.addEventListener('change', () => { setVoicePref('sensitivity', sens.value); startWakeWord(); });
+      const meter = h('div', { class: 'progress' }, h('i', { style: { width: '0%' } }));
+      const rate = h('input', { type: 'range', min: '0.6', max: '1.6', step: '0.1', value: voicePref('rate', 1), style: { width: '100%' } });
+      rate.addEventListener('change', () => setVoicePref('rate', rate.value));
+      const voiceSel = h('select', { class: 'input' }, h('option', { value: '' }, 'Device default'));
+      const fill = () => { voiceSel.replaceChildren(h('option', { value: '' }, 'Device default'), ...KPVoice.voices().map((v) => h('option', { value: v.name }, v.name + ' (' + v.lang + ')'))); voiceSel.value = voicePref('voice', ''); };
+      fill();
+      if (window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
+      voiceSel.addEventListener('change', () => setVoicePref('voice', voiceSel.value));
+      const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while Kaffeprat runs, even with the window closed to the tray.' : 'Listens while the Kaffeprat app is open on screen.';
+      kids.push(h('div', { class: 'card' },
+        h('h3', {}, 'On this device'),
+        !KPVoice.canTalk() ? h('p', { class: 'callout' }, 'This page can’t use the microphone (browsers allow it only on https or on the Kaffeprat computer). The Windows and Android apps can.') : null,
+        h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, wakeOn, 'Listen for “Hey Kaffeprat”'),
+        h('p', { class: 'hint' }, where + ' The wake word is detected on this device; nothing is sent anywhere until it hears you.'),
+        field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
+        KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey Kaffeprat”)', meter) : null,
+        field('Speaking speed', rate),
+        KPVoice.canSpeak() && window.speechSynthesis ? field('Voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn', onclick: () => KPVoice.speak('Hei! This is how Kaffeprat sounds. God morgen, Saint Paul.', { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
+          h('button', { class: 'btn primary', onclick: () => voiceMode() }, icon('wave'), 'Start a voice chat'))));
+      if (KPVoice.wakeState.listening) {
+        clearInterval(box._meter);
+        box._meter = setInterval(() => { if (!document.body.contains(meter)) return clearInterval(box._meter); meter.firstChild.style.width = Math.round(100 * (KPVoice.wakeState.lastScore || 0)) + '%'; }, 150);
+      }
+      // The server
+      if (vs && state.user.isAdmin && vs.models) {
+        const model = h('select', { class: 'input' }, vs.models.map((m) => h('option', { value: m.id }, m.name + ' · ' + m.sizeMB + ' MB' + (m.installed ? ' ✓' : ''))));
+        model.value = vs.model;
+        const lang = h('select', { class: 'input' }, h('option', { value: 'en' }, 'English'), h('option', { value: 'no' }, 'Norwegian'), h('option', { value: 'es' }, 'Spanish'), h('option', { value: 'auto' }, 'Detect automatically'));
+        lang.value = vs.language;
+        const chosen = () => vs.models.find((m) => m.id === model.value) || {};
+        const note = h('p', { class: 'hint' });
+        const setNote = () => { const m = chosen(); note.textContent = (m.about || '') + (m.multilingual ? '' : ' English only.'); };
+        model.addEventListener('change', setNote);
+        setNote();
+        const p = vs.progress || {};
+        kids.push(h('div', { class: 'card' },
+          h('h3', {}, 'Speech recognition on this computer'),
+          h('p', { class: 'hint' }, 'Kaffeprat uses Whisper, running right here, to turn speech into text. Your voice never leaves your devices. The phone and watch apps send recordings here too.'),
+          h('div', { class: 'row' }, h('span', { class: 'dot ' + (vs.ready ? 'on' : 'warn') }), h('b', {}, vs.ready ? 'Ready' : !vs.engine ? 'Speech engine missing' : 'Needs a speech model')),
+          !vs.engine && vs.canInstall ? h('p', {}, h('button', { class: 'btn warm', disabled: p.active, onclick: safe(async () => { await api('POST', '/api/voice/engine'); draw(); }) }, 'Install the speech engine')) : null,
+          !vs.engine && !vs.canInstall && !vs.bundled ? h('p', { class: 'hint' }, 'Install whisper.cpp and make sure whisper-server is on your PATH, then restart Kaffeprat.') : null,
+          field('Speech model', model), note,
+          field('Language you speak', lang),
+          p.active ? h('div', {}, h('div', { class: 'hint' }, 'Downloading ' + p.what + (p.total ? ' · ' + fmtBytes(p.done) + ' of ' + fmtBytes(p.total) : '')), h('div', { class: 'progress' }, h('i', { style: { width: (p.total ? 100 * p.done / p.total : 3) + '%' } }))) : null,
+          p.error ? h('p', { class: 'error-text' }, p.error) : null,
+          h('div', { class: 'row end' },
+            h('button', { class: 'btn', disabled: p.active, onclick: safe(async () => { await api('PUT', '/api/voice', { model: model.value, language: lang.value }); toast('Saved', 'good'); draw(); }) }, 'Save'),
+            !chosen().installed ? h('button', { class: 'btn primary', disabled: p.active, onclick: safe(async () => { await api('PUT', '/api/voice', { model: model.value, download: true }); await api('PUT', '/api/voice', { language: lang.value }); toast('Downloading the speech model…', 'good'); draw(); }) }, icon('down'), 'Download') : null)));
+        if (p.active) setTimeout(() => { if ($('#voice-box')) draw(); }, 1500);
+      }
+      box.replaceChildren(...kids);
+    };
+    box.id = 'voice-box';
+    draw();
+    return box;
   }
 
   // ---------- dialogs ----------
@@ -914,6 +1149,7 @@
       sectionTitle('Look and feel'),
       h('div', { class: 'card' }, field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow)),
     ];
+    kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
       kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
       if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
@@ -924,6 +1160,7 @@
     }
     kids.push(sectionTitle('About'), aboutCard());
     page('Settings', ...kids);
+    if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
       every(2000, safe(drawEngineProgress));
@@ -1153,8 +1390,12 @@
       h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
   }
 
+  // The Android app calls this after you allow the microphone.
+  window.kaffepratMicGranted = () => { startWakeWord(); };
+
   // The Android app calls this when the phone's back button is pressed.
   window.kaffepratBack = () => {
+    if (document.querySelector('.voice-close')) { document.querySelector('.voice-close').click(); return true; }
     if (document.querySelector('dialog[open]')) { document.querySelector('dialog[open]').close(); return true; }
     if ($('#shell')?.classList.contains('nav-open')) { closeNav(); return true; }
     if (location.hash && location.hash !== '#/') { history.back(); return true; }

@@ -1,4 +1,4 @@
-# Builds Kaffeprat for Windows (installer + portable) and Android, and runs the tests.
+# Builds Kaffeprat for Windows (installer + portable), Android phones and Wear OS watches, and runs the tests.
 # Every push makes downloadable test builds (see the run's "Artifacts").
 # Pushing a version tag such as v0.1.0 also publishes a GitHub Release with the files.
 name: Build
@@ -32,7 +32,11 @@ jobs:
       - name: Test
         run: go test ./...
       - name: Check the interface scripts
-        run: node --check web/static/app.js && node --check android/app/src/main/assets/start.js
+        run: |
+          for f in web/static/app.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
+            node --check "$f"
+          done
+          python3 -c "import json; m = json.load(open('web/static/wake/hey_kaffeprat.json')); assert m['layers']"
 
   version:
     runs-on: ubuntu-latest
@@ -80,6 +84,26 @@ jobs:
           unzip -q dl/engine.zip -d dist/win/engine
           echo "$tag vulkan" > dist/win/engine/version.txt
           test -f dist/win/engine/llama-server.exe || find dist/win/engine -name llama-server.exe | grep -q .
+      - name: Build whisper.cpp (speech recognition that runs on your own computer)
+        shell: bash
+        run: |
+          # whisper.cpp releases no longer always carry Windows programs, so build it from the newest release.
+          tag=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq .tag_name)
+          echo "Building whisper.cpp $tag"
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/ggml-org/whisper.cpp dl/whisper.cpp
+          cmake -S dl/whisper.cpp -B dl/whisper-build -A x64 \
+            -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded \
+            -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \
+            -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON \
+            -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF
+          cmake --build dl/whisper-build --config Release --target whisper-server -j 4
+          bin=$(find dl/whisper-build -name whisper-server.exe -type f | head -1)
+          test -n "$bin"
+          mkdir -p dist/win/whisper
+          cp "$bin" dist/win/whisper/
+          find "$(dirname "$bin")" -maxdepth 1 -name '*.dll' -exec cp {} dist/win/whisper/ \;
+          echo "$tag" > dist/win/whisper/version.txt
+          ls -la dist/win/whisper
       - name: Installer
         shell: pwsh
         run: |
@@ -94,6 +118,7 @@ jobs:
           New-Item -ItemType Directory -Force $p | Out-Null
           Copy-Item dist\win\Kaffeprat.exe $p
           Copy-Item -Recurse dist\win\engine $p\engine
+          Copy-Item -Recurse dist\win\whisper $p\whisper
           Copy-Item windows\portable.txt $p
           Copy-Item windows\portable-readme.txt "$p\README.txt"
           Copy-Item LICENSE "$p\LICENSE.txt"
@@ -107,6 +132,11 @@ jobs:
           $r = Invoke-RestMethod http://127.0.0.1:11500/api/status
           if ($r.name -ne "Kaffeprat") { throw "server didn't answer" }
           Stop-Process $proc
+          # whisper-server prints its options when every library it needs is there.
+          cmd /c "dist\win\whisper\whisper-server.exe --help > %RUNNER_TEMP%\whisper-help.txt 2>&1 & exit /b 0"
+          if (-not (Select-String -Quiet -SimpleMatch -Path "$env:RUNNER_TEMP\whisper-help.txt" -Pattern "--port")) {
+            Get-Content "$env:RUNNER_TEMP\whisper-help.txt"; throw "whisper-server didn't start"
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: kaffeprat-windows
@@ -151,6 +181,23 @@ jobs:
           # Copy the shared libraries, skipping the ones only other llama.cpp tools use.
           find "$(dirname "$bin")" -maxdepth 1 -name 'lib*.so' ! \( -name 'lib*-impl.so' ! -name 'libllama-server-impl.so' \) -exec cp {} "$libs/" \;
           ls -la "$libs"
+      - name: Build whisper.cpp speech recognition for Android
+        run: |
+          tag=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq .tag_name)
+          echo "Building whisper.cpp $tag"
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/ggml-org/whisper.cpp dl/whisper.cpp
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk-bundle}}"
+          cmake -S dl/whisper.cpp -B dl/whisper-build \
+            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \
+            -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF
+          cmake --build dl/whisper-build --target whisper-server -j 4
+          bin=$(find dl/whisper-build -name whisper-server -type f | head -1)
+          test -n "$bin"
+          "$ndk"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip "$bin"
+          cp "$bin" android/app/src/main/jniLibs/arm64-v8a/libwhisper_server.so
+          ls -la android/app/src/main/jniLibs/arm64-v8a/libwhisper_server.so
       - name: Signing key (if set up)
         env:
           KEYSTORE_B64: ${{ secrets.KP_KEYSTORE_BASE64 }}
@@ -168,13 +215,17 @@ jobs:
         run: |
           chmod +x gradlew
           mkdir -p ../dist
+          # The phone and watch apps are built together so they share a signing key, which Wear OS needs to link them.
           if [ -n "${KP_KEYSTORE:-}" ]; then
             ./gradlew --no-daemon assembleRelease
             cp app/build/outputs/apk/release/app-release.apk "../dist/Kaffeprat-$KP_VERSION-android.apk"
+            cp wear/build/outputs/apk/release/wear-release.apk "../dist/Kaffeprat-$KP_VERSION-wear-os.apk"
           else
-            # No signing key yet: a debug build still installs, but each new one may need the old one removed first.
+            # No signing key yet: debug builds still install, but each new one may need the old one removed first,
+            # and the phone and watch apps must come from the same build.
             ./gradlew --no-daemon assembleDebug
             cp app/build/outputs/apk/debug/app-debug.apk "../dist/Kaffeprat-$KP_VERSION-android-test.apk"
+            cp wear/build/outputs/apk/debug/wear-debug.apk "../dist/Kaffeprat-$KP_VERSION-wear-os-test.apk"
           fi
       - uses: actions/upload-artifact@v4
         with:
@@ -198,6 +249,7 @@ jobs:
           generate_release_notes: true
           body: |
             **Windows:** download `Kaffeprat-Setup-…exe` (installer) or `Kaffeprat-Portable-…zip` (no install; runs from any folder or USB stick).
-            **Android:** download the `.apk` on your phone and open it.
+            **Android:** download the `…-android.apk` on your phone and open it.
+            **Galaxy Watch / Wear OS:** install the `…-wear-os.apk` on your watch (see the README for the steps).
             Free and open source (AGPL-3.0). No ads, no accounts with outside companies, no payments.
           files: dist/*

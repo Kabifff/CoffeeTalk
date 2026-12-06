@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
 
 /**
  * Runs Kaffeprat's own server (and through it, the llama.cpp engine) on this phone.
- * Both programs ship inside the app as libkaffeprat.so and libllama_server.so.
+ * The programs ship inside the app as libkaffeprat.so, libllama_server.so and libwhisper_server.so.
  * The server only listens on 127.0.0.1, so nothing outside the phone can reach it.
  */
 class LocalServerService : Service() {
@@ -103,6 +103,7 @@ class LocalServerService : Service() {
         val libDir = applicationInfo.nativeLibraryDir
         val server = File(libDir, "libkaffeprat.so")
         val engine = File(libDir, "libllama_server.so")
+        val whisper = File(libDir, "libwhisper_server.so")
         if (!server.exists()) {
             lastError = "This build of the app doesn't include the on-phone server."
             stopSelf()
@@ -113,6 +114,7 @@ class LocalServerService : Service() {
             server.path, "--data", data.path, "--listen", "127.0.0.1:$PORT", "--mobile",
         )
         if (engine.exists()) cmd += listOf("--llama-server", engine.path)
+        if (whisper.exists()) cmd += listOf("--whisper-server", whisper.path)
         cmd += "serve"
         val pb = ProcessBuilder(cmd).redirectErrorStream(true).directory(data)
         pb.environment().apply {

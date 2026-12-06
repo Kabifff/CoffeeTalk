@@ -27,6 +27,19 @@
       info.append(el('b', '', s.name || 'My computer'), el('div', 'url', s.url));
       const go = el('button', 'btn primary small', 'Connect');
       go.addEventListener('click', () => app.connect(s.url));
+      const watch = el('button', 'btn small', '⌚');
+      watch.setAttribute('aria-label', 'Set up my watch for ' + (s.name || s.url));
+      watch.title = 'Set up my Galaxy Watch for this computer';
+      watch.addEventListener('click', () => {
+        watch.disabled = true;
+        notice('Setting up your watch…');
+        setTimeout(() => {
+          let r = {};
+          try { r = JSON.parse(app.sendToWatch(s.name || 'My computer', s.url)); } catch (_) { /* ignore */ }
+          notice(r.ok ? '⌚ ' + (r.note || 'Your watch is set up.') : (r.error || 'Couldn’t set up the watch.'), r.ok ? 'good' : 'err');
+          watch.disabled = false;
+        }, 30);
+      });
       const del = el('button', 'btn small danger', '✕');
       del.setAttribute('aria-label', 'Remove ' + (s.name || s.url));
       del.addEventListener('click', () => {
@@ -35,7 +48,7 @@
         app.saveServers(JSON.stringify(list));
         drawServers();
       });
-      row.append(info, go, del);
+      row.append(info, go, watch, del);
       box.append(row);
     });
   }

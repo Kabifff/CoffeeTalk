@@ -2,7 +2,7 @@
 
 <h1 align="center">Kaffeprat</h1>
 
-<p align="center"><b>Free, private AI chat that runs on your own computer, and on your phone.</b><br>
+<p align="center"><b>Free, private AI chat that runs on your own computer, your phone and your watch.</b><br>
 No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 
 *Kaffeprat* is Norwegian for a chat over coffee. The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
@@ -16,6 +16,8 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Reuse your Ollama models** without downloading them again.
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
+- **Talk to it.** Say **“Hey Kaffeprat”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
+- **Galaxy Watch app** (Wear OS 3 and newer): tap, ask, hear the answer. Works straight over Wi-Fi or LTE, or through your phone.
 - **Reach your desktop from anywhere** with the Android app, three ways: home Wi-Fi, Tailscale (private network), or a Cloudflare Tunnel address such as `ai.stpaulmesh.com`.
 - **Run models on the phone itself**, offline once downloaded.
 - **Works with other apps:** OpenAI-compatible API (`/v1`), Anthropic-compatible API (for Claude Code), and an Ollama-compatible API, all with per-person API keys.
@@ -36,6 +38,7 @@ Go to **[Releases](https://github.com/Kabifff/Kaffeprat/releases)** and pick:
 | Windows 10 or 11 | `Kaffeprat-Setup-….exe` (installs for you only; no admin password needed) |
 | Windows, no install | `Kaffeprat-Portable-…-win-x64.zip` (unzip anywhere, even a USB stick; data stays in the folder) |
 | Android 9 or newer (64-bit) | `Kaffeprat-…-android.apk` |
+| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | `Kaffeprat-…-wear-os.apk`, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch)) |
 
 Test builds from every change are under the **Actions** tab → newest **Build** run → **Artifacts**.
 
@@ -60,6 +63,51 @@ On the computer, open **Settings → Reach this computer from anywhere** and tur
 A QR code appears for each. Scan it with the phone's camera and the Kaffeprat app opens and saves the computer. Leave the computer on and awake.
 
 The phone app can also **run models on the phone**: tap **Run on this phone** on its start screen, then download a phone-sized model such as Gemma 4 E2B or Qwen 3.5 4B.
+
+## Talk to it
+
+- **🎤 Dictate:** tap the microphone in the message box, talk, and your words appear, ready to send.
+- **〰️ Talk mode:** tap the wave button for a spoken back-and-forth. Kaffeprat answers out loud in a few sentences and listens again when it's done. Tap the orb to interrupt; say “goodbye” (or “ha det”) to finish.
+- **👂 “Hey Kaffeprat”:** turn it on under **Settings → Voice**. On Windows it listens whenever Kaffeprat is running, even closed to the tray, and pops the window up when it hears you. On the phone it listens while the app is open. A sensitivity slider is there if it wakes too easily or not easily enough.
+
+How well it hears you: in tests with voices it had never heard, it woke on about 7 out of 10 first tries, and woke by mistake about once every 3½ hours of non-stop audiobook talk. It was trained only on computer-made voices, so it may need a nudge of the sensitivity slider for yours.
+
+Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey Kaffeprat”. Your question then goes only to your own Kaffeprat computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud with the voices built into Windows, Android or the watch.
+
+The first time, an admin picks a speech model under **Settings → Voice** (it downloads once):
+
+| Model | Size | Notes |
+| --- | --- | --- |
+| Base (English) | 82 MB | Quick; the default on phones |
+| Small (English) | 264 MB | More accurate; the default on computers |
+| Small (many languages) | 264 MB | Also understands Norwegian, Spanish and about 95 others |
+| Large v3 Turbo | 574 MB | Most accurate; best with a fast processor |
+
+## Galaxy Watch
+
+The watch app asks your Kaffeprat computer questions by voice. It talks to the computer **directly** when it can (home Wi-Fi, or a Cloudflare address over the watch's own LTE) and **through your phone** when it can't (for example over Tailscale, which has no watch app).
+
+**Install it** (once). Watch apps outside the Play Store go on over Wi-Fi debugging:
+
+1. Install the phone app from the same release first. The two must come from the same build to link up.
+2. On the watch: **Settings → About watch → Software information**, tap **Software version** 5 times. Then **Settings → Developer options**: turn on **ADB debugging** and **Wireless debugging**, tap **Pair new device**, and leave that screen open. The watch and phone must be on the same Wi-Fi.
+3. On the phone, in [Termux](https://f-droid.org/packages/com.termux/):
+   ```
+   pkg install android-tools
+   termux-setup-storage
+   adb pair WATCH-IP:PAIR-PORT          # type the pairing code the watch shows
+   adb connect WATCH-IP:PORT            # the address on the Wireless debugging screen
+   adb install ~/storage/downloads/Kaffeprat-…-wear-os.apk
+   ```
+   (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
+4. Turn **Wireless debugging** back off on the watch when you're done.
+
+**Set it up:** in the phone app's start screen, tap **⌚** next to your computer. The phone makes a key just for the watch (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time) and sends it over.
+
+**Use it:** open Kaffeprat on the watch and it starts listening. Tap the orb to stop early. After the answer, it listens a few seconds for a follow-up; the conversation carries on for five minutes. For quicker access:
+
+- **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**.
+- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**. Double-press the Home key and talk.
 
 ## Accounts and privacy
 
@@ -89,7 +137,7 @@ kaffeprat launch claude        run Claude Code on your local models
 kaffeprat reset-password NAME  if someone forgets their password
 ```
 
-Options: `--data FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`.
+Options: `--data FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`.
 
 ## Building from source
 
@@ -101,7 +149,9 @@ go build -o kaffeprat ./cmd/kaffeprat           # Linux/macOS
 GOOS=windows go build -ldflags "-H windowsgui" -o Kaffeprat.exe ./cmd/kaffeprat
 ```
 
-The Android app is in `android/` (Gradle; see `.github/workflows/build.yml` for how the server and engine are packed into it). GitHub Actions builds the Windows installer, the portable zip and the APK on every push, and publishes a release when a tag like `v0.1.0` is pushed.
+The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle; see `.github/workflows/build.yml` for how the server, llama.cpp and whisper.cpp are packed in). GitHub Actions builds the Windows installer, the portable zip and both APKs on every push, and publishes a release when a tag like `v0.1.0` is pushed.
+
+The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 
 ### Project layout
 
@@ -113,15 +163,18 @@ The Android app is in `android/` (Gradle; see `.github/workflows/build.yml` for 
 | `internal/engine` | Installs and runs llama.cpp |
 | `internal/models` | Free model catalog, Hugging Face search and downloads, Ollama import |
 | `internal/remote` | Home Wi-Fi, Tailscale and Cloudflare Tunnel access |
+| `internal/voice` | Speech recognition with whisper.cpp |
 | `internal/desktop` | Windows window and tray |
 | `web/static` | The interface (shared by Windows, Android and browsers) |
-| `android` | The Android app |
+| `android/app` | The Android phone app |
+| `android/wear` | The Wear OS watch app |
+| `tools/wakeword` | How the wake word model is trained |
 | `windows` | Installer and portable files |
 
 ## Coming next
 
 - Tools for the AI (MCP servers, web search) and chatting with your documents
-- Voice input and read-aloud
+- More wake words, and a wake word on the watch
 - Automatic updates and code signing for Windows
 - Signed Android release builds (set the `KP_KEYSTORE_BASE64`, `KP_KEYSTORE_PASSWORD`, `KP_KEY_ALIAS` and `KP_KEY_PASSWORD` repository secrets)
 

@@ -9,6 +9,7 @@ cmd/kaffeprat/rsrc*
 android/.gradle/
 android/build/
 android/app/build/
+android/wear/build/
 android/local.properties
 android/app/src/main/jniLibs/**/*.so
 *.jks

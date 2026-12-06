@@ -39,12 +39,14 @@ Name: "startup"; Description: "Start Kaffeprat in the tray when I sign in (so my
 [Files]
 Source: "..\dist\win\Kaffeprat.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\win\engine\*"; DestDir: "{app}\engine"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\win\whisper\*"; DestDir: "{app}\whisper"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [InstallDelete]
 ; Remove the previous engine so old files don't mix with the new ones.
 Type: filesandordirs; Name: "{app}\engine"
+Type: filesandordirs; Name: "{app}\whisper"
 
 [Icons]
 Name: "{autoprograms}\Kaffeprat"; Filename: "{app}\Kaffeprat.exe"

@@ -23,6 +23,7 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/engine"
 	"github.com/Kabifff/Kaffeprat/internal/models"
 	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/internal/voice"
 	"github.com/Kabifff/Kaffeprat/web"
 )
 
@@ -30,7 +31,11 @@ import (
 // manager can start it like the real thing.
 func TestMain(m *testing.M) {
 	if os.Getenv("KP_FAKE_LLAMA") == "1" {
-		fakeLlama()
+		if strings.Contains(strings.Join(os.Args, " "), "-nt") {
+			fakeWhisper()
+		} else {
+			fakeLlama()
+		}
 		return
 	}
 	os.Exit(m.Run())
@@ -71,6 +76,26 @@ func fakeLlama() {
 	_ = http.ListenAndServe("127.0.0.1:"+*port, mux)
 }
 
+// fakeWhisper pretends to be whisper-server.
+func fakeWhisper() {
+	port := "0"
+	for i, a := range os.Args {
+		if a == "--port" && i+1 < len(os.Args) {
+			port = os.Args[i+1]
+		}
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"ok"}`)) })
+	mux.HandleFunc("/inference", func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil || r.MultipartForm.File["file"] == nil {
+			http.Error(w, "no file", 400)
+			return
+		}
+		w.Write([]byte(`{"text":" [BLANK_AUDIO] what time is it in Saint Paul"}`))
+	})
+	_ = http.ListenAndServe("127.0.0.1:"+port, mux)
+}
+
 type harness struct {
 	t   *testing.T
 	ts  *httptest.Server
@@ -93,6 +118,8 @@ func newHarness(t *testing.T) *harness {
 	mods := models.NewManager(filepath.Join(dir, "models"), st)
 	opts := config.Options{DataDir: dir, Listen: "127.0.0.1:0"}
 	srv := New(opts, st, eng, mods, web.Static())
+	srv.Voice = voice.New(dir, self, false, st)
+	t.Cleanup(srv.Voice.Stop)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	return &harness{t: t, ts: ts, st: st, dir: dir}
@@ -347,5 +374,53 @@ func TestRemoteAddressesAreNotLocal(t *testing.T) {
 	r2.RemoteAddr = "100.101.102.103:4444"
 	if IsLocal(r2) {
 		t.Fatal("tailscale traffic must not count as local")
+	}
+}
+
+func TestVoiceAsk(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	h.addModel(t)
+	var st voice.Status
+	admin.do("GET", "/api/voice", nil, &st)
+	if st.Ready {
+		t.Fatal("voice shouldn't be ready before a model is downloaded")
+	}
+	// Pretend the small.en model has been downloaded.
+	md, _ := voice.FindModel("small.en")
+	os.MkdirAll(filepath.Join(h.dir, "voice-models"), 0o755)
+	f, _ := os.Create(filepath.Join(h.dir, "voice-models", md.File))
+	f.Truncate(2 << 20)
+	f.Close()
+	admin.do("GET", "/api/voice", nil, &st)
+	if !st.Ready {
+		t.Fatalf("voice should be ready: %+v", st)
+	}
+	var key struct {
+		Secret string `json:"secret"`
+	}
+	admin.do("POST", "/api/me/keys", map[string]string{"name": "watch"}, &key)
+	wav := make([]byte, 44+32000)
+	copy(wav, "RIFF")
+	req, _ := http.NewRequest("POST", h.ts.URL+"/api/voice/ask", bytes.NewReader(wav))
+	req.Header.Set("Content-Type", "audio/wav")
+	req.Header.Set("Authorization", "Bearer "+key.Secret)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]string
+	json.NewDecoder(resp.Body).Decode(&out)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || out["question"] != "what time is it in Saint Paul" || out["answer"] != "You said: what time is it in Saint Paul" {
+		t.Fatalf("voice ask: %d %v", resp.StatusCode, out)
+	}
+	// Continue the same conversation with text.
+	var out2 map[string]string
+	c := h.client()
+	c.key = key.Secret
+	if code := c.do("POST", "/api/voice/ask", map[string]string{"text": "and tomorrow?", "chatId": out["chatId"]}, &out2); code != 200 || out2["chatId"] != out["chatId"] {
+		t.Fatalf("follow-up: %d %v", code, out2)
 	}
 }

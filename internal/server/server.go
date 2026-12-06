@@ -22,6 +22,7 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/models"
 	"github.com/Kabifff/Kaffeprat/internal/remote"
 	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/internal/voice"
 )
 
 // Server holds everything the handlers need.
@@ -31,6 +32,7 @@ type Server struct {
 	Eng     *engine.Manager
 	Models  *models.Manager
 	Remote  *remote.Manager
+	Voice   *voice.Manager
 	limiter *auth.Limiter
 	mux     *http.ServeMux
 	static  fs.FS
@@ -121,6 +123,12 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/remote", s.admin(s.handleRemoteStatus))
 	m.HandleFunc("PUT /api/remote", s.admin(s.handleRemoteSave))
 	m.HandleFunc("POST /api/remote/tailscale/logout", s.admin(s.handleTailscaleLogout))
+	// Voice (speech-to-text runs on this machine with Whisper)
+	m.HandleFunc("GET /api/voice", s.user(s.handleVoiceStatus))
+	m.HandleFunc("PUT /api/voice", s.admin(s.voiceOn(s.handleVoiceSettings)))
+	m.HandleFunc("POST /api/voice/engine", s.admin(s.voiceOn(s.handleVoiceEngine)))
+	m.HandleFunc("POST /api/voice/transcribe", s.apiUser(s.voiceOn(s.handleTranscribe)))
+	m.HandleFunc("POST /api/voice/ask", s.apiUser(s.voiceOn(s.handleVoiceAsk)))
 	// Compatible APIs for other programs
 	m.HandleFunc("GET /v1/models", s.apiUser(s.handleOAIModels))
 	m.HandleFunc("POST /v1/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))
@@ -149,7 +157,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
-			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 		next.ServeHTTP(w, r)
@@ -256,6 +264,17 @@ func (s *Server) admin(h userHandler) http.HandlerFunc {
 		}
 		h(w, r, u)
 	})
+}
+
+// voiceOn refuses voice requests when this build has no voice support.
+func (s *Server) voiceOn(h userHandler) userHandler {
+	return func(w http.ResponseWriter, r *http.Request, u *store.User) {
+		if s.Voice == nil {
+			writeErr(w, http.StatusNotFound, "voice isn't available here")
+			return
+		}
+		h(w, r, u)
+	}
 }
 
 // apiUser is like user but answers in OpenAI's error format.

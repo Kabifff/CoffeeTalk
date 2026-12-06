@@ -18,11 +18,12 @@ const AppName = "Kaffeprat"
 
 // Options are the paths and switches the program starts with.
 type Options struct {
-	DataDir     string // where the database, models and engine live
-	Portable    bool   // true when data sits next to the program (portable Windows build)
-	Listen      string // host:port for the local web server
-	LlamaServer string // fixed llama-server path (Android bundles its own)
-	Mobile      bool   // running inside the Android app
+	DataDir       string // where the database, models and engine live
+	Portable      bool   // true when data sits next to the program (portable Windows build)
+	Listen        string // host:port for the local web server
+	LlamaServer   string // fixed llama-server path (Android bundles its own)
+	WhisperServer string // fixed whisper-server path (Android bundles its own)
+	Mobile        bool   // running inside the Android app
 }
 
 // IsPortable reports whether a portable marker file sits next to the executable.

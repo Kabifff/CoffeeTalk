@@ -6,6 +6,11 @@ It builds on these open-source projects, each under its own license:
 | Project | Used for | License |
 | --- | --- | --- |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) (ggml-org) | The inference engine that runs the models. Shipped with the Windows and Android builds, and downloaded from its official GitHub releases when updated. | MIT |
+| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (ggml-org) | Speech recognition. Built from its source for the Windows and Android apps. | MIT |
+| [Whisper models](https://huggingface.co/ggerganov/whisper.cpp) (OpenAI, converted by ggerganov) | Speech recognition models, downloaded when an admin turns voice on | MIT |
+| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (Microsoft) | Runs the wake word models in the app | MIT |
+| [openWakeWord](https://github.com/dscripka/openWakeWord) feature models (`melspectrogram.onnx`, `embedding_model.onnx`) | Turning sound into features for the wake word. The embedding model is based on Google's [speech_embedding](https://www.kaggle.com/models/google/speech-embedding) model. | Apache-2.0 |
+| “Hey Kaffeprat” wake word model (`web/static/wake/hey_kaffeprat.json`) | Made for Kaffeprat with `tools/wakeword/train.py`, from voices made with [Piper](https://github.com/OHF-Voice/piper1-gpl) and from the [LibriSpeech](https://www.openslr.org/12) recordings (CC BY 4.0, Panayotov et al.) | CC BY 4.0 |
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | The database for accounts and chats | BSD-3-Clause |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | Argon2id password hashing | BSD-3-Clause |
 | [Tailscale](https://github.com/tailscale/tailscale) (`tsnet`) | Private remote access | BSD-3-Clause |
@@ -14,7 +19,10 @@ It builds on these open-source projects, each under its own license:
 | [marked](https://github.com/markedjs/marked) | Showing formatted replies | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Keeping formatted replies safe | Apache-2.0 or MPL-2.0 |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Pairing QR codes | MIT |
-| [AndroidX](https://developer.android.com/jetpack/androidx) (core, activity, webkit) | The Android app | Apache-2.0 |
+| [AndroidX](https://developer.android.com/jetpack/androidx) (core, activity, webkit, Compose for Wear OS, Wear Tiles) | The Android phone and watch apps | Apache-2.0 |
+| [Google Play services Wearable](https://developers.google.com/android/guides/overview) | Linking the phone and watch apps | Android SDK License (not open source; part of Android's standard watch support) |
+| [Kotlin coroutines](https://github.com/Kotlin/kotlinx.coroutines) | The watch app | Apache-2.0 |
+| Material Design icons (Google) | Microphone icon on the watch | Apache-2.0 |
 | [cloudflared](https://github.com/cloudflare/cloudflared) | Cloudflare Tunnel; downloaded from Cloudflare's GitHub releases only if you turn the tunnel on | Apache-2.0 |
 | [Go](https://go.dev) standard library | Everything else | BSD-3-Clause |
 

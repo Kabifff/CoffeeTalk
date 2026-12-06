@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -251,6 +250,7 @@ type sendInput struct {
 	Images     []string `json:"images"`
 	Regenerate bool     `json:"regenerate"`
 	Model      string   `json:"model"`
+	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
 }
 
 // event is one Server-Sent Event sent to the interface while a reply streams.
@@ -323,52 +323,55 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		}
 		send(event{Type: "user", Message: um})
 	}
+	if _, err := s.replyTo(r.Context(), c, mod, in.Voice, send); err != nil {
+		send(event{Type: "error", Text: err.Error()})
+		return
+	}
+}
+
+// replyTo writes the model's answer to the chat's newest message, reporting each piece through emit.
+// voiceMode asks for short, plain answers that sound natural read aloud.
+func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, voiceMode bool, emit func(event)) (*store.Message, error) {
 	history, _ := s.St.Messages(c.ID)
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
-		send(event{Type: "error", Text: "there's no message to answer"})
-		return
+		return nil, errors.New("there's no message to answer")
 	}
-
-	send(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
-	runner, err := s.Eng.Ensure(r.Context(), mod)
+	emit(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
+	runner, err := s.Eng.Ensure(ctx, mod)
 	if err != nil {
-		send(event{Type: "error", Text: err.Error()})
-		return
+		return nil, err
 	}
-
-	body := s.buildRequest(c, mod, history)
+	body := s.buildRequest(c, mod, history, voiceMode)
 	am := &store.Message{ChatID: c.ID, Role: "assistant", Model: mod.ID}
 	if err := s.St.AddMessage(am); err != nil {
-		send(event{Type: "error", Text: err.Error()})
-		return
+		return nil, err
 	}
-	send(event{Type: "start", Message: am})
-
+	emit(event{Type: "start", Message: am})
 	var content, reasoning strings.Builder
-	tokens, tps, err := streamChat(r.Context(), runner.Base(), body, func(kind, text string) {
+	tokens, tps, err := streamChat(ctx, runner.Base(), body, func(kind, text string) {
 		if kind == "reasoning" {
 			reasoning.WriteString(text)
 		} else {
 			content.WriteString(text)
 		}
-		send(event{Type: kind, Text: text})
+		emit(event{Type: kind, Text: text})
 		s.Eng.Touch(mod.ID)
 	})
 	am.Content, am.Reasoning, am.Tokens, am.TPS = content.String(), reasoning.String(), tokens, tps
-	if err != nil && errors.Is(r.Context().Err(), context.Canceled) {
+	if err != nil && errors.Is(ctx.Err(), context.Canceled) {
 		am.Content += "\n\n*(stopped)*"
 		err = nil
 	}
 	_ = s.St.UpdateMessage(am)
 	if err != nil {
-		send(event{Type: "error", Text: err.Error()})
-		return
+		return am, err
 	}
 	if c.Title == "New chat" {
 		c.Title = titleFrom(history)
 		_ = s.St.UpdateChat(c)
 	}
-	send(event{Type: "done", Message: am, Text: c.Title})
+	emit(event{Type: "done", Message: am, Text: c.Title})
+	return am, nil
 }
 
 // titleFrom makes a short title from the first thing the person asked.
@@ -393,11 +396,17 @@ func titleFrom(history []store.Message) string {
 var allowedParams = map[string]bool{"temperature": true, "top_p": true, "top_k": true, "min_p": true, "max_tokens": true,
 	"repeat_penalty": true, "presence_penalty": true, "frequency_penalty": true, "seed": true, "stop": true}
 
-func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.Message) map[string]any {
+// voicePrompt is added when someone is talking out loud with Kaffeprat.
+const voicePrompt = "The person is talking with you out loud, and your reply will be read aloud. Answer naturally in a few short sentences, like a friendly conversation. Don't use markdown, lists, tables, code blocks, links or emoji unless they ask for them."
+
+func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.Message, voiceMode bool) map[string]any {
 	var msgs []map[string]any
 	prompt := c.SystemPrompt
 	if prompt == "" {
 		prompt = s.St.GetSetting("chat.systemPrompt", "")
+	}
+	if voiceMode {
+		prompt = strings.TrimSpace(prompt + "\n\n" + voicePrompt)
 	}
 	if prompt != "" {
 		prompt = strings.ReplaceAll(prompt, "{{date}}", time.Now().Format("Monday, January 2, 2006"))
@@ -550,5 +559,3 @@ func (s *Server) handleDeleteAssistant(w http.ResponseWriter, r *http.Request, u
 	_ = s.St.DeleteAssistant(u.ID, r.PathValue("id"))
 	ok(w)
 }
-
-var _ = strconv.Itoa

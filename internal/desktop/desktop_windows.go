@@ -13,13 +13,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"unsafe"
 
 	"fyne.io/systray"
 	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/pkg/edge"
 )
 
 // Available is true where Kaffeprat can open its own window.
@@ -29,13 +32,57 @@ const Available = true
 var iconICO []byte
 
 var (
-	user32            = syscall.NewLazyDLL("user32.dll")
-	kernel32          = syscall.NewLazyDLL("kernel32.dll")
-	procMessageBox    = user32.NewProc("MessageBoxW")
-	procShowWindow    = user32.NewProc("ShowWindow")
-	procSetForeground = user32.NewProc("SetForegroundWindow")
-	procAttachConsole = kernel32.NewProc("AttachConsole")
+	user32               = syscall.NewLazyDLL("user32.dll")
+	kernel32             = syscall.NewLazyDLL("kernel32.dll")
+	procMessageBox       = user32.NewProc("MessageBoxW")
+	procShowWindow       = user32.NewProc("ShowWindow")
+	procSetForeground    = user32.NewProc("SetForegroundWindow")
+	procAttachConsole    = kernel32.NewProc("AttachConsole")
+	procSetWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
+	procCallWindowProc   = user32.NewProc("CallWindowProcW")
+	procIsWindowVisible  = user32.NewProc("IsWindowVisible")
 )
+
+const (
+	wmClose     = 0x0010
+	swHide      = 0
+	swShow      = 5
+	swRestore   = 9
+	gwlpWndProc = ^uintptr(3) // -4
+)
+
+// allowPermissions lets Kaffeprat's own page use the microphone without asking every time.
+// (The webview library keeps its browser object private, so it's reached with reflection.)
+func allowPermissions(w webview2.WebView) {
+	defer func() { _ = recover() }()
+	v := reflect.ValueOf(w)
+	if v.Kind() != reflect.Ptr {
+		return
+	}
+	f := v.Elem().FieldByName("browser")
+	if !f.IsValid() {
+		return
+	}
+	f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
+	if c, ok := f.Interface().(*edge.Chromium); ok {
+		c.SetGlobalPermission(edge.CoreWebView2PermissionStateAllow)
+	}
+}
+
+// hideOnClose makes the window's close button hide it instead, so "Hey Kaffeprat" keeps
+// listening in the background. Quit from the tray icon to really stop.
+func hideOnClose(hwnd uintptr) {
+	var old uintptr
+	cb := syscall.NewCallback(func(h, msg, wp, lp uintptr) uintptr {
+		if msg == wmClose {
+			procShowWindow.Call(h, swHide)
+			return 0
+		}
+		r, _, _ := procCallWindowProc.Call(old, h, msg, wp, lp)
+		return r
+	})
+	old, _, _ = procSetWindowLongPtr.Call(hwnd, gwlpWndProc, cb)
+}
 
 func init() {
 	// The tray's message loop must stay on the main thread.
@@ -67,19 +114,44 @@ type windowState struct {
 	win webview2.WebView
 }
 
+func (s *windowState) show() {
+	s.mu.Lock()
+	w := s.win
+	s.mu.Unlock()
+	if w == nil {
+		return
+	}
+	w.Dispatch(func() {
+		hwnd := uintptr(w.Window())
+		procShowWindow.Call(hwnd, swShow)
+		procShowWindow.Call(hwnd, swRestore)
+		procSetForeground.Call(hwnd)
+	})
+}
+
+// open shows the window, creating it if needed. With hidden, it's created but kept out of sight
+// (used when starting with Windows, so the wake word can listen from the tray).
 func (s *windowState) open(url, dataDir string, done func()) {
+	s.create(url, dataDir, done, false, false)
+}
+
+func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive bool) {
 	s.mu.Lock()
 	if s.win != nil {
-		w := s.win
 		s.mu.Unlock()
-		w.Dispatch(func() {
-			hwnd := uintptr(w.Window())
-			procShowWindow.Call(hwnd, 9) // SW_RESTORE
-			procSetForeground.Call(hwnd)
-		})
+		if !hidden {
+			s.show()
+		}
 		return
 	}
 	s.mu.Unlock()
+	// Let "Hey Kaffeprat" listen and answers play without a click first, and keep listening
+	// while the window is hidden in the tray.
+	args := "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding"
+	if old := os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"); old != "" && !strings.Contains(old, "autoplay-policy") {
+		args = old + " " + args
+	}
+	_ = os.Setenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", args)
 	go func() {
 		runtime.LockOSThread()
 		w := webview2.NewWithOptions(webview2.WebViewOptions{
@@ -96,6 +168,14 @@ func (s *windowState) open(url, dataDir string, done func()) {
 				done()
 			}
 			return
+		}
+		allowPermissions(w)
+		_ = w.Bind("kaffepratShow", func() { go s.show() })
+		if keepAlive {
+			hideOnClose(uintptr(w.Window()))
+		}
+		if hidden {
+			procShowWindow.Call(uintptr(w.Window()), swHide)
 		}
 		s.mu.Lock()
 		s.win = w
@@ -124,12 +204,12 @@ func Run(url, dataDir string, showWindow bool, shutdown func()) {
 		mBrowser := systray.AddMenuItem("Open in web browser", "Open Kaffeprat in your browser")
 		systray.AddSeparator()
 		mQuit := systray.AddMenuItem("Quit Kaffeprat", "Stop Kaffeprat and free the graphics card")
-		systray.SetOnTapped(func() { ws.open(url, dataDir, nil) })
+		systray.SetOnTapped(func() { ws.create(url, dataDir, nil, false, true) })
 		go func() {
 			for {
 				select {
 				case <-mOpen.ClickedCh:
-					ws.open(url, dataDir, nil)
+					ws.create(url, dataDir, nil, false, true)
 				case <-mBrowser.ClickedCh:
 					openBrowser(url)
 				case <-mQuit.ClickedCh:
@@ -143,9 +223,8 @@ func Run(url, dataDir string, showWindow bool, shutdown func()) {
 				}
 			}
 		}()
-		if showWindow {
-			ws.open(url, dataDir, nil)
-		}
+		// The window always exists (hidden when starting in the tray) so the wake word can listen.
+		ws.create(url, dataDir, nil, !showWindow, true)
 	}, func() {
 		if shutdown != nil {
 			shutdown()

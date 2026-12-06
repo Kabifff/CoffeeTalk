@@ -29,6 +29,7 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/remote"
 	"github.com/Kabifff/Kaffeprat/internal/server"
 	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/internal/voice"
 	"github.com/Kabifff/Kaffeprat/web"
 )
 
@@ -57,6 +58,7 @@ type app struct {
 	mods   *models.Manager
 	srv    *server.Server
 	remote *remote.Manager
+	voice  *voice.Manager
 	port   int
 	// trayOnly starts with just the tray icon (used when Kaffeprat starts with Windows).
 	trayOnly bool
@@ -69,6 +71,7 @@ func main() {
 	flag.StringVar(&opts.Listen, "listen", "", fmt.Sprintf("address to listen on (default 127.0.0.1:%d)", DefaultPort))
 	flag.BoolVar(&opts.Portable, "portable", false, "keep all data next to the program")
 	flag.StringVar(&opts.LlamaServer, "llama-server", "", "use this llama-server program instead of installing one")
+	flag.StringVar(&opts.WhisperServer, "whisper-server", "", "use this whisper-server program for speech recognition")
 	flag.BoolVar(&opts.Mobile, "mobile", false, "running inside the Android app")
 	flag.BoolVar(&noWindow, "no-window", false, "don't open the app window")
 	flag.BoolVar(&trayOnly, "tray", false, "start in the tray without opening the window (Windows)")
@@ -151,6 +154,8 @@ func open(opts config.Options) (*app, error) {
 	a.eng = engine.New(opts.EngineDir(), opts.LlamaServer, st)
 	a.mods = models.NewManager(opts.ModelsDir(), st)
 	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())
+	a.voice = voice.New(opts.DataDir, opts.WhisperServer, opts.Mobile, st)
+	a.srv.Voice = a.voice
 	return a, nil
 }
 
@@ -191,6 +196,7 @@ func (a *app) run(withWindow bool) error {
 			a.remote.Stop()
 		}
 		a.eng.StopAll()
+		a.voice.Stop()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = hs.Shutdown(ctx)
