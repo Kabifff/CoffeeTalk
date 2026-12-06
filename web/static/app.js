@@ -113,7 +113,7 @@
     setTimeout(() => el.remove(), kind === 'err' ? 6000 : 3200);
   }
 
-  class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+  class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; this.fromServer = true; } }
   async function api(method, path, body) {
     const opt = { method, headers: { 'X-Kaffeprat': '1' }, credentials: 'same-origin' };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
@@ -196,6 +196,7 @@
     route();
     startWakeWord();
     setTimeout(() => updateNotice().catch(() => {}), 1500);
+    setTimeout(() => crashNotice().catch(() => {}), 2500);
   }
 
   async function loadBasics() {
@@ -1400,15 +1401,19 @@
       kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
       kids.push(sectionTitle('General'), h('div', { id: 'general-box' }));
       kids.push(sectionTitle('Updates'), h('div', { id: 'update-box' }));
+      if (!state.status.mobile) kids.push(sectionTitle('Where your data is kept'), h('div', { id: 'storage-box' }));
     } else {
       kids.push(h('p', { class: 'hint' }, 'Engine, remote access and accounts are managed by an admin.'));
     }
+    kids.push(sectionTitle('Crash and bug reports'), h('div', { id: 'reports-box' }));
     kids.push(sectionTitle('About'), aboutCard());
     page('Settings', ...kids);
     if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
+    drawReports().catch(() => {});
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
       every(2000, safe(drawUpdates));
+      if (!state.status.mobile) every(2000, safe(drawStorage));
       every(2000, safe(drawEngineProgress));
       every(2500, safe(drawRemote));
     }
@@ -1449,6 +1454,77 @@
         }) }, icon('down'), 'Update now') : null,
         u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download') : null)));
   }
+  // ---------- data folder ----------
+  // Windows' own folder box, when this page is in the Kaffeprat window on the PC.
+  const canPickFolder = () => typeof window.kaffepratPickFolder === 'function';
+  function pickFolder(start) {
+    return new Promise((done) => {
+      window.kaffepratFolderPicked = (path) => { window.kaffepratFolderPicked = null; done(path || ''); };
+      window.kaffepratPickFolder(start || '');
+    });
+  }
+  let storageDrawn = '';
+  async function drawStorage() {
+    const box = $('#storage-box');
+    if (!box || box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+    const s = await api('GET', '/api/storage');
+    const key = JSON.stringify([s.dir, s.move, s.oldDir, s.fixed]);
+    if (key === storageDrawn && box.firstChild) return;
+    storageDrawn = key;
+    const mv = s.move || {};
+    const kids = [
+      h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, s.dir)),
+      h('p', { class: 'hint' }, 'Chats, accounts, settings and downloaded models live here. They use ' + fmtBytes(s.size) + (s.free ? '; the drive has ' + fmtBytes(s.free) + ' free.' : '.')),
+    ];
+    if (mv.state === 'copying') {
+      kids.push(h('b', {}, 'Copying to ' + mv.to + '… ' + (mv.total ? Math.round((mv.done / mv.total) * 100) + '%' : '')),
+        h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (mv.total ? (mv.done / mv.total) * 100 : 3) + '%' } })),
+        h('p', { class: 'hint' }, 'Kaffeprat restarts from the new folder when the copy is done. Chatting is paused until then.'));
+    } else if (mv.state === 'done') {
+      kids.push(h('b', {}, 'Copied. Kaffeprat is restarting from ' + mv.to + '…'));
+    } else if (s.fixed) {
+      kids.push(h('p', { class: 'hint', style: { margin: 0 } }, s.portable
+        ? 'This is the portable Kaffeprat, so its data stays in the “data” folder next to it. To keep it somewhere else, move the whole Kaffeprat folder.'
+        : 'This folder was chosen when Kaffeprat was started (with --data or KAFFEPRAT_HOME), so it can’t be changed here.'));
+    } else {
+      if (mv.state === 'error') kids.push(h('div', { class: 'callout', style: { marginBottom: '.6em' } }, 'The last move didn’t work: ' + mv.error + '. Nothing was changed; your data is still here.'));
+      const path = h('input', { class: 'input', placeholder: 'For example D:\\Kaffeprat', spellcheck: 'false' });
+      const move = safe(async () => {
+        const to = path.value.trim();
+        if (!to) { path.focus(); return; }
+        if (!(await confirmDialog('Move Kaffeprat’s data?', 'Everything is copied to ' + to + ', then Kaffeprat restarts from there. Chatting pauses while it copies; big models can take a few minutes. The old copy stays until you delete it.', 'Move'))) return;
+        await api('POST', '/api/storage/move', { path: to });
+        storageDrawn = '';
+        drawStorage();
+        waitForMove(s.dir);
+      });
+      kids.push(field('Move it to another folder or drive', h('div', { class: 'row' },
+        h('div', { style: { flex: 1 } }, path),
+        canPickFolder() ? h('button', { class: 'btn', onclick: safe(async () => { const p = await pickFolder(path.value || s.dir); if (p) path.value = p; }) }, 'Choose…') : null,
+        h('button', { class: 'btn primary', onclick: move }, 'Move')),
+        canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
+      if (s.dir !== s.standard) kids.push(h('p', { class: 'hint' }, 'The usual place is ' + s.standard + '.'));
+    }
+    if (s.oldDir && mv.state !== 'copying') {
+      kids.push(h('div', { class: 'callout', style: { marginTop: '.6em' } },
+        h('div', {}, 'The old copy is still in ', h('b', { style: { wordBreak: 'break-all' } }, s.oldDir), ' (' + fmtBytes(s.oldSize) + '). Once you’ve checked your chats are all here, you can delete it.'),
+        h('div', { class: 'row', style: { marginTop: '.5em' } }, h('button', { class: 'btn small danger', onclick: safe(async () => {
+          if (!(await confirmDialog('Delete the old copy?', 'This deletes Kaffeprat’s files in ' + s.oldDir + '. Anything else you keep there is left alone.', 'Delete', true))) return;
+          await api('DELETE', '/api/storage/old'); toast('Old copy deleted', 'good'); storageDrawn = ''; drawStorage();
+        }) }, 'Delete old copy'))));
+    }
+    box.replaceChildren(h('div', { class: 'card' }, ...kids));
+  }
+  // After a move starts, wait for Kaffeprat to come back from the new folder, then reload.
+  function waitForMove(from) {
+    const t = setInterval(async () => {
+      try {
+        const s = await fetch('api/storage', { credentials: 'same-origin', headers: { 'X-Kaffeprat': '1' } }).then((r) => r.json());
+        if (s.dir && s.dir !== from) { clearInterval(t); location.reload(); }
+        if (s.move && s.move.state === 'error') clearInterval(t);
+      } catch (_) { /* restarting */ }
+    }, 3000);
+  }
   // After starting an update, wait for the new version and reload.
   function waitForRestart(from) {
     const t = setInterval(async () => {
@@ -1471,6 +1547,115 @@
       toast('Kaffeprat ' + u.latest.version + ' is ready to install: Settings → Updates', 'good');
     }
   }
+  // ---------- crash and bug reports ----------
+  // Nothing is sent without a yes: crash reports wait for an admin's choice, bug reports go when
+  // someone presses Send. (This is what F-Droid asks of apps, and what people deserve.)
+  const REPORT_MODES = { ask: 'Ask me each time', auto: 'Send crash reports by themselves', off: 'Never send crash reports' };
+  async function drawReports() {
+    const box = $('#reports-box');
+    if (!box) return;
+    const kids = [h('p', { class: 'hint' }, 'Reports help fix problems. They go to Kaffeprat’s developer by email and include the version, the kind of computer, what went wrong and recent log lines, with keys, passwords, addresses and names taken out. Never your chats.'),
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => bugReportDialog() }, icon('send'), 'Report a bug'))];
+    if (state.user.isAdmin) {
+      const r = await api('GET', '/api/reports');
+      const mode = h('select', { class: 'input' }, Object.entries(REPORT_MODES).map(([v, t]) => h('option', { value: v }, t)));
+      mode.value = r.mode;
+      mode.addEventListener('change', safe(async () => { await api('PUT', '/api/reports/mode', { mode: mode.value }); toast('Saved', 'good'); drawReports(); }));
+      kids.push(field('When Kaffeprat crashes', mode, 'Crash reports are kept on this computer until you choose.'));
+      if (r.pending.length) kids.push(h('div', { class: 'tool-list' }, r.pending.map((p) => h('div', { class: 'row', style: { flexWrap: 'wrap' } },
+        h('span', { style: { flex: 1, minWidth: '12em' } }, h('b', {}, p.summary), h('div', { class: 'hint' }, new Date(p.time).toLocaleString())),
+        h('button', { class: 'btn small', onclick: () => showReport(p.id) }, 'View'),
+        h('button', { class: 'btn primary small', onclick: safe(() => sendReport(p.id)) }, 'Send'),
+        h('button', { class: 'btn ghost small', onclick: safe(async () => { await api('DELETE', '/api/reports/' + p.id); drawReports(); }) }, 'Don’t send')))));
+    }
+    box.replaceChildren(h('div', { class: 'card' }, ...kids));
+  }
+  async function sendReport(id) {
+    const r = await api('POST', '/api/reports/' + id + '/send');
+    if (r.sent) toast('Report sent. Thank you!', 'good');
+    else offerEmail(r);
+    drawReports();
+  }
+  // When the report service can't be reached, offer the same report as an email draft.
+  function offerEmail(r) {
+    const d = dialog(h('h2', {}, 'Couldn’t send it right now'),
+      h('p', {}, (r.error || 'The report service didn’t answer') + '. You can send the same report from your email app instead.'),
+      h('div', { class: 'row end' },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Not now'),
+        h('a', { class: 'btn primary', href: r.mailto, onclick: () => setTimeout(() => d.close(), 300) }, icon('send'), 'Open an email')));
+  }
+  async function showReport(id) {
+    const r = await api('GET', '/api/reports/' + id);
+    const d = dialog(h('h2', {}, 'Crash report'), h('p', { class: 'hint' }, 'This is exactly what would be sent.'),
+      h('pre', { class: 'report-text' }, r.text),
+      h('div', { class: 'row end' },
+        h('button', { class: 'btn ghost', onclick: safe(async () => { await api('DELETE', '/api/reports/' + id); d.close(); drawReports(); }) }, 'Don’t send'),
+        h('button', { class: 'btn primary', onclick: safe(async () => { d.close(); await sendReport(id); }) }, icon('send'), 'Send')));
+  }
+  // Asks admins once per visit about crash reports waiting for a decision.
+  async function crashNotice() {
+    if (!state.user.isAdmin || sessionStorage.getItem('kp_crash_asked')) return;
+    const r = await api('GET', '/api/reports').catch(() => null);
+    if (!r || r.mode !== 'ask' || !r.pending.length) return;
+    sessionStorage.setItem('kp_crash_asked', '1');
+    const n = r.pending.length;
+    const d = dialog(h('h2', {}, 'Kaffeprat ran into a problem'),
+      h('p', {}, n === 1 ? 'There’s a crash report about: ' : 'There are ' + n + ' crash reports, the latest about: ', h('b', {}, r.pending[0].summary)),
+      h('p', { class: 'hint' }, 'Sending it helps fix the problem. It goes to Kaffeprat’s developer and includes the version, the kind of computer, the error and recent log lines, with keys, passwords, addresses and names taken out. Never your chats.'),
+      h('div', { class: 'row', style: { flexWrap: 'wrap', justifyContent: 'flex-end' } },
+        h('button', { class: 'btn ghost', onclick: safe(async () => { for (const p of r.pending) await api('DELETE', '/api/reports/' + p.id); d.close(); }) }, 'Don’t send'),
+        h('button', { class: 'btn', onclick: () => { d.close(); showReport(r.pending[0].id); } }, 'See what’s in it'),
+        h('button', { class: 'btn', onclick: safe(async () => { await api('PUT', '/api/reports/mode', { mode: 'auto' }); d.close(); toast('Sent. Future crash reports will go by themselves (change this in Settings).', 'good'); }) }, 'Always send'),
+        h('button', { class: 'btn primary', onclick: safe(async () => { d.close(); for (const p of r.pending) await sendReport(p.id); }) }, icon('send'), 'Send')));
+  }
+  function bugReportDialog() {
+    const what = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: the microphone button turns red but nothing happens.' });
+    const steps = h('textarea', { class: 'input', rows: 3, placeholder: 'What you expected, and the steps that make it happen.' });
+    const contact = h('input', { class: 'input', type: 'email', placeholder: 'you@example.com', autocomplete: 'email' });
+    const withLog = h('input', { type: 'checkbox', checked: true });
+    const preview = h('pre', { class: 'report-text' }, '');
+    const body = () => ({ what: what.value, steps: steps.value, contact: contact.value, includeLog: state.user.isAdmin && withLog.checked });
+    const details = h('details', {}, h('summary', {}, 'See exactly what will be sent'), preview);
+    details.addEventListener('toggle', safe(async () => { if (details.open) preview.textContent = what.value.trim() ? (await api('POST', '/api/reports/bug', { ...body(), preview: true })).text : 'Say what went wrong first.'; }));
+    const d = dialog(h('h2', {}, 'Report a bug'),
+      h('p', { class: 'hint' }, 'This goes to Kaffeprat’s developer by email. Thank you for helping!'),
+      field('What went wrong?', what), field('Anything else? (optional)', steps),
+      field('Your email (optional, if you’d like an answer)', contact),
+      state.user.isAdmin ? h('label', { class: 'switch', style: { margin: '.3rem 0 .6rem' } }, withLog, 'Include Kaffeprat’s recent log (keys, addresses and names are taken out)') : null,
+      details,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async (e) => {
+          if (!what.value.trim()) { what.focus(); throw new Error('Say what went wrong first'); }
+          e.target.disabled = true;
+          try {
+            const r = await api('POST', '/api/reports/bug', body());
+            d.close();
+            if (r.sent) toast('Bug report sent. Thank you!', 'good'); else offerEmail(r);
+          } finally { e.target.disabled = false; }
+        }) }, icon('send'), 'Send')));
+    what.focus();
+  }
+  // Errors in this page itself become crash reports (a few per visit at most).
+  (function catchPageErrors() {
+    let sent = 0;
+    const seen = new Set();
+    const note = (summary, details) => {
+      summary = String(summary || 'Unknown error').slice(0, 200);
+      if (sent >= 3 || seen.has(summary) || !state.user) return;
+      seen.add(summary); sent++;
+      fetch('api/reports/page-error', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1' },
+        body: JSON.stringify({ summary, details: String(details || '').slice(0, 15000) + '\nPage: ' + location.hash.replace(/[0-9a-f]{12,}/g, '{id}') }) }).catch(() => {});
+    };
+    window.addEventListener('error', (e) => { if (e.error || e.message) note(e.message, (e.error && e.error.stack) || (e.filename + ':' + e.lineno)); });
+    window.addEventListener('unhandledrejection', (e) => {
+      const r = e.reason;
+      if (r && r.fromServer) return; // the server's own answers are shown to the person already
+      if (r && /Failed to fetch|NetworkError|Load failed|aborted/i.test(String(r.message || r))) return; // the connection, not a bug
+      note(r && r.message ? r.message : String(r), r && r.stack);
+    });
+  })();
+
   function aboutCard() {
     return h('div', { class: 'card' },
       h('p', {}, h('b', {}, 'Kaffeprat ' + state.status.version), ' — “coffee chat” in Norwegian.'),

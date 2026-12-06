@@ -263,6 +263,10 @@ type event struct {
 }
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if s.mover.Busy() {
+		writeErr(w, http.StatusServiceUnavailable, "Kaffeprat is moving its data folder. Try again in a few minutes.")
+		return
+	}
 	c := s.chatFor(w, r, u, store.CanWrite)
 	if c == nil {
 		return

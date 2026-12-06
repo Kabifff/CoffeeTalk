@@ -18,8 +18,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.kaffeprat.reports.Reports
 import org.kaffeprat.wear.Saved.speakAnswers
 
 class MainActivity : ComponentActivity() {
@@ -56,11 +59,20 @@ class MainActivity : ComponentActivity() {
                 if (!speakOn) { userStopped = true; speaker.stop() }
             },
             newConversation = { chatId = ""; lastAnswer = null; ui = Ui.Ready("New conversation") },
+            sendCrash = ::sendCrashReports,
+            skipCrash = {
+                Reports.discardAll(this)
+                ui = if (server == null) Ui.NeedsPhone else Ui.Ready()
+            },
         )
+        val crashes = Reports.pending(this).size
+        val askFirst = savedInstanceState == null && crashes > 0 && Reports.mode(this) == Reports.ASK
+        if (askFirst) ui = Ui.CrashAsk(crashes)
         setContent { WatchApp(ui, level, server, speakOn, actions, Saved.watchUpdate(this)) }
         lifecycleScope.launch {
             if (runCatching { ConfigListener.sync(this@MainActivity) }.getOrDefault(false)) refreshServers()
-            if (savedInstanceState == null) ask() // Opening the app (or its tile, or a key shortcut) starts listening.
+            // Opening the app (or its tile, or a key shortcut) starts listening, unless it's asking about a crash.
+            if (savedInstanceState == null && !askFirst) ask()
         }
     }
 
@@ -68,7 +80,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         refreshServers()
-        if (job?.isActive != true) ask()
+        if (job?.isActive != true && ui !is Ui.CrashAsk) ask()
     }
 
     override fun onStop() {
@@ -88,8 +100,24 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun sendCrashReports(always: Boolean) {
+        if (always) Reports.setMode(this, Reports.AUTO)
+        ui = Ui.CrashAsk(Reports.pending(this).size, sending = true)
+        lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                Reports.pending(this@MainActivity).map { Reports.sendPending(this@MainActivity, it.optString("id")) }.all { it }
+            }
+            ui = when {
+                server == null -> Ui.NeedsPhone
+                ok -> Ui.Ready("Thanks! Report sent.")
+                else -> Ui.Ready("Couldn't send it now. I'll ask again later.")
+            }
+        }
+    }
+
     private fun refreshServers() {
         server = Saved.current(this)
+        if (ui is Ui.CrashAsk) return
         if (server == null) ui = Ui.NeedsPhone
         else if (ui is Ui.NeedsPhone) ui = Ui.Ready()
     }
@@ -176,6 +204,7 @@ class MainActivity : ComponentActivity() {
 
     private fun tapOrb() {
         when (val u = ui) {
+            is Ui.CrashAsk -> {}
             is Ui.Listening -> recorder.finish()
             is Ui.Answer -> if (u.speaking) { userStopped = true; speaker.stop() } else ask()
             is Ui.Thinking -> {}

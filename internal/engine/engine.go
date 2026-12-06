@@ -103,7 +103,9 @@ type Manager struct {
 	FixedBinary string        // set on Android, where the engine ships inside the app
 	MaxLoaded   int           // how many models may stay loaded at once
 	IdleTimeout time.Duration // unload a model after this long unused
-	st          *store.Store
+	// OnCrash hears about a loaded model's engine stopping by itself (for crash reports).
+	OnCrash func(model string, err error, output string)
+	st      *store.Store
 
 	mu      sync.Mutex
 	runners map[string]*Runner
@@ -487,13 +489,19 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 	}
 	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), cmd: cmd, exited: make(chan struct{}), logs: logs}
 	go func() {
-		_ = cmd.Wait()
+		werr := cmd.Wait()
 		close(r.exited)
 		m.mu.Lock()
+		crashed := false
 		if cur, ok := m.runners[model.ID]; ok && cur == r {
+			// Still listed as running, so nobody stopped it: it crashed.
 			delete(m.runners, model.ID)
+			crashed = true
 		}
 		m.mu.Unlock()
+		if crashed && m.OnCrash != nil {
+			m.OnCrash(model.Name, werr, logs.String())
+		}
 	}()
 	// Wait until the model is loaded and the server answers /health with 200.
 	deadline := time.Now().Add(15 * time.Minute)

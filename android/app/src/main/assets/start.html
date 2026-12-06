@@ -63,6 +63,38 @@
       </div>
     </section>
 
+    <section class="card small" id="reports">
+      <h2>🐞 Crash and bug reports</h2>
+      <p class="hint">Reports go to Kaffeprat’s developer so problems get fixed. They have the app version, your phone model, what went wrong and recent log lines, with addresses, keys and computer names taken out. Never your chats. Nothing is sent without your OK.</p>
+      <div id="report-pending" class="list"></div>
+      <div class="row">
+        <select id="report-mode" class="input" aria-label="Crash reports">
+          <option value="ask">Ask me before sending crash reports</option>
+          <option value="auto">Send crash reports by themselves</option>
+          <option value="off">Never send crash reports</option>
+        </select>
+        <button class="btn small" id="bug-open">Report a problem</button>
+      </div>
+      <form id="bug-form" hidden>
+        <label class="field"><span>What went wrong?</span><input class="input" name="summary" maxlength="120" placeholder="The answer stops halfway" required></label>
+        <label class="field"><span>What were you doing? What did you expect?</span><textarea class="input" name="details" rows="5" placeholder="I asked a question on my computer through the app, and…"></textarea></label>
+        <label class="field"><span>Your email, if you’d like a reply (optional)</span><input class="input" name="contact" type="email" autocapitalize="none" placeholder="you@example.com"></label>
+        <label class="switch"><input type="checkbox" name="log" checked> Include recent log lines (helps a lot)</label>
+        <div class="row">
+          <button class="btn primary">Review the report</button>
+          <button class="btn" type="button" id="bug-cancel">Cancel</button>
+        </div>
+      </form>
+      <div id="bug-review" hidden>
+        <p class="hint">This is exactly what will be sent:</p>
+        <pre id="bug-text"></pre>
+        <div class="row">
+          <button class="btn primary" id="bug-send">Send</button>
+          <button class="btn" id="bug-back">Back</button>
+        </div>
+      </div>
+    </section>
+
     <section class="card small">
       <label class="switch"><input type="checkbox" id="auto"> Open my last choice automatically</label>
       <p class="hint" id="about"></p>

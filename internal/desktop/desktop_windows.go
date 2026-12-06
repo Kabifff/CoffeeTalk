@@ -210,6 +210,7 @@ func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive
 		}
 		allowPermissions(w)
 		_ = w.Bind("kaffepratShow", func() { go s.show() })
+		bindFolderPicker(w)
 		if keepAlive {
 			hideOnClose(uintptr(w.Window()))
 		}

@@ -53,3 +53,7 @@ main { grid-template-columns: minmax(0, 1fr); }
 .list > *, .server { min-width: 0; }
 
 select.input { appearance: auto; min-height: 40px; flex: 1 1 220px; }
+
+textarea.input { resize: vertical; min-height: 6em; }
+#report-pending .url { white-space: normal; }
+.notice .row { margin-top: .6rem; }

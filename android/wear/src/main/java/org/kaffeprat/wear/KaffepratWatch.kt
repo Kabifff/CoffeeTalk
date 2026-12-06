@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+package org.kaffeprat.wear
+
+import android.app.Application
+import android.net.Uri
+import org.kaffeprat.reports.Reports
+
+/** Sets up crash reports before anything else runs on the watch. */
+class KaffepratWatch : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
+        Reports.install(this, "wear-os", version)
+        Reports.hide = {
+            Saved.servers(this).flatMap { listOfNotNull(runCatching { Uri.parse(it.url).host }.getOrNull(), it.name, it.token) }
+                .filter { it.length >= 3 }
+        }
+        Reports.sendPendingInBackground(this) // only if the person chose "always send"
+    }
+}

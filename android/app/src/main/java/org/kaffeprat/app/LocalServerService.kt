@@ -17,6 +17,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
+import org.kaffeprat.reports.Reports
 
 /**
  * Runs Kaffeprat's own server (and through it, the llama.cpp engine) on this phone.
@@ -132,6 +133,12 @@ class LocalServerService : Service() {
                 if (process === p) {
                     lastError = "The on-phone server stopped (code $code)."
                     process = null
+                    // 2 is a Go crash, which the server reports itself next time it starts; 128 and
+                    // up means Android stopped it (often to free memory), which isn't a bug.
+                    if (code in 1..127 && code != 2) {
+                        Reports.record(applicationContext, "The on-phone server stopped by itself (code $code)",
+                            "The Kaffeprat server running on this phone stopped without being asked to.", logText())
+                    }
                     stopSelf()
                 }
             }

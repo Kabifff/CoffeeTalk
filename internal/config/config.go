@@ -24,6 +24,9 @@ type Options struct {
 	LlamaServer   string // fixed llama-server path (Android bundles its own)
 	WhisperServer string // fixed whisper-server path (Android bundles its own)
 	Mobile        bool   // running inside the Android app
+	// DataFixed is true when the data folder was given on the command line or in KAFFEPRAT_HOME,
+	// or is the portable data folder: then it can't be moved from inside Kaffeprat.
+	DataFixed bool
 }
 
 // IsPortable reports whether a portable marker file sits next to the executable.
@@ -51,6 +54,14 @@ func DefaultDataDir(portable bool) string {
 	if v := os.Getenv("KAFFEPRAT_HOME"); v != "" {
 		return v
 	}
+	if v := SavedDataDir(); v != "" { // chosen in the installer or in Settings
+		return v
+	}
+	return StandardDataDir()
+}
+
+// StandardDataDir is the usual data folder when nobody has chosen another.
+func StandardDataDir() string {
 	switch runtime.GOOS {
 	case "windows":
 		if v := os.Getenv("LOCALAPPDATA"); v != "" {

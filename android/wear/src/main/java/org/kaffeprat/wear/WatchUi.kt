@@ -77,6 +77,8 @@ sealed interface Ui {
     data class Thinking(val viaPhone: Boolean) : Ui
     data class Answer(val question: String, val answer: String, val speaking: Boolean) : Ui
     data class Problem(val message: String) : Ui
+    /** Kaffeprat crashed last time: send the report? */
+    data class CrashAsk(val count: Int, val sending: Boolean = false) : Ui
 }
 
 /** What taps on the watch screen do. */
@@ -87,6 +89,8 @@ class WatchActions(
     val stopSpeaking: () -> Unit = {},
     val toggleVoice: () -> Unit = {},
     val newConversation: () -> Unit = {},
+    val sendCrash: (always: Boolean) -> Unit = {},
+    val skipCrash: () -> Unit = {},
 )
 
 @Composable
@@ -104,6 +108,7 @@ fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: W
                 )
                 is Ui.Answer -> AnswerScreen(ui, speakOn, listState, actions)
                 is Ui.Problem -> Message("Hmm…", ui.message, action = "Try again", onAction = actions.retry)
+                is Ui.CrashAsk -> CrashScreen(ui, actions)
                 else -> OrbScreen(ui, level, server, actions, update)
             }
         }
@@ -230,6 +235,41 @@ private fun AnswerScreen(u: Ui.Answer, speakOn: Boolean, listState: ScalingLazyL
                 colors = ChipDefaults.childChipColors(),
                 modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
             )
+        }
+    }
+}
+
+/** After a crash: asks before sending anything. */
+@Composable
+private fun CrashScreen(u: Ui.CrashAsk, actions: WatchActions) {
+    ScalingLazyColumn(
+        Modifier.fillMaxSize(),
+        autoCentering = null,
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 28.dp, bottom = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        item { Text("Kaffeprat ran into a problem", fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center) }
+        item {
+            Text(
+                "Send a report to its developer? It has the version, watch model and what went wrong. Never your questions or answers.",
+                color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 6.dp),
+            )
+        }
+        if (u.sending) {
+            item { CircularProgressIndicator(indicatorColor = Green, modifier = Modifier.size(28.dp)) }
+        } else {
+            item {
+                CompactChip(onClick = { actions.sendCrash(false) }, label = { Text("Send", fontSize = 13.sp) },
+                    colors = ChipDefaults.primaryChipColors(), modifier = Modifier.padding(top = 2.dp))
+            }
+            item {
+                CompactChip(onClick = { actions.sendCrash(true) }, label = { Text("Always send", fontSize = 12.sp) },
+                    colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.padding(top = 4.dp))
+            }
+            item {
+                CompactChip(onClick = actions.skipCrash, label = { Text("Don't send", fontSize = 12.sp) },
+                    colors = ChipDefaults.childChipColors(), modifier = Modifier.padding(top = 4.dp))
+            }
         }
     }
 }

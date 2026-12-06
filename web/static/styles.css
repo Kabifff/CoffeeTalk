@@ -402,3 +402,7 @@ dialog .dlg h2 { margin-bottom: .8rem; }
 .preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: .8rem; max-height: 55vh; overflow: auto; padding: 2px; }
 .preset-grid .card { margin: 0; display: flex; flex-direction: column; gap: .4rem; }
 .preset-grid .card p { flex: 1; margin: 0; }
+
+/* ---------- reports ---------- */
+.report-text { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: .8rem; margin: .5rem 0; }
+dialog details > summary { cursor: pointer; color: var(--muted); margin: .4rem 0; }

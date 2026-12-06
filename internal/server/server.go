@@ -24,6 +24,8 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/mcp"
 	"github.com/Kabifff/Kaffeprat/internal/models"
 	"github.com/Kabifff/Kaffeprat/internal/remote"
+	"github.com/Kabifff/Kaffeprat/internal/report"
+	"github.com/Kabifff/Kaffeprat/internal/storage"
 	"github.com/Kabifff/Kaffeprat/internal/store"
 	"github.com/Kabifff/Kaffeprat/internal/update"
 	"github.com/Kabifff/Kaffeprat/internal/voice"
@@ -39,7 +41,11 @@ type Server struct {
 	Voice   *voice.Manager
 	MCP     *mcp.Manager
 	Update  *update.Manager
+	Reports *report.Manager
+	// Restart quits Kaffeprat and starts it again (after the data folder moves).
+	Restart func()
 	limiter *auth.Limiter
+	mover   storage.Mover
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -69,7 +75,7 @@ func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models
 }
 
 // Handler is the full app with security headers and sign-in applied.
-func (s *Server) Handler() http.Handler { return s.secure(s.identify(s.mux)) }
+func (s *Server) Handler() http.Handler { return s.recoverPanics(s.secure(s.identify(s.mux))) }
 
 func (s *Server) routes() {
 	m := s.mux
@@ -153,6 +159,18 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/update", s.admin(s.handleUpdateMode))
 	m.HandleFunc("POST /api/update/check", s.admin(s.handleUpdateCheck))
 	m.HandleFunc("POST /api/update/install", s.admin(s.handleUpdateInstall))
+	// Crash and bug reports (sent only when someone says so)
+	m.HandleFunc("GET /api/reports", s.admin(s.reportsOn(s.handleReports)))
+	m.HandleFunc("PUT /api/reports/mode", s.admin(s.reportsOn(s.handleReportMode)))
+	m.HandleFunc("GET /api/reports/{id}", s.admin(s.reportsOn(s.handleReport)))
+	m.HandleFunc("POST /api/reports/{id}/send", s.admin(s.reportsOn(s.handleSendReport)))
+	m.HandleFunc("DELETE /api/reports/{id}", s.admin(s.reportsOn(s.handleDiscardReport)))
+	m.HandleFunc("POST /api/reports/page-error", s.user(s.reportsOn(s.handlePageCrash)))
+	m.HandleFunc("POST /api/reports/bug", s.user(s.reportsOn(s.handleBugReport)))
+	// Where the data folder is, and moving it
+	m.HandleFunc("GET /api/storage", s.admin(s.handleStorage))
+	m.HandleFunc("POST /api/storage/move", s.admin(s.handleMoveData))
+	m.HandleFunc("DELETE /api/storage/old", s.admin(s.handleDeleteOldData))
 	// Compatible APIs for other programs
 	m.HandleFunc("GET /v1/models", s.apiUser(s.handleOAIModels))
 	m.HandleFunc("POST /v1/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))

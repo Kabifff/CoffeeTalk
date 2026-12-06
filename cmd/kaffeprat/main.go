@@ -9,12 +9,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,7 +29,9 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/engine"
 	"github.com/Kabifff/Kaffeprat/internal/mcp"
 	"github.com/Kabifff/Kaffeprat/internal/models"
+	"github.com/Kabifff/Kaffeprat/internal/proc"
 	"github.com/Kabifff/Kaffeprat/internal/remote"
+	"github.com/Kabifff/Kaffeprat/internal/report"
 	"github.com/Kabifff/Kaffeprat/internal/server"
 	"github.com/Kabifff/Kaffeprat/internal/store"
 	"github.com/Kabifff/Kaffeprat/internal/update"
@@ -63,6 +67,7 @@ type app struct {
 	voice  *voice.Manager
 	mcp    *mcp.Manager
 	upd    *update.Manager
+	rep    *report.Manager
 	port   int
 	// trayOnly starts with just the tray icon (used when Kaffeprat starts with Windows).
 	trayOnly bool
@@ -92,6 +97,7 @@ func main() {
 	if !opts.Portable {
 		opts.Portable = config.IsPortable()
 	}
+	opts.DataFixed = opts.DataDir != "" || opts.Portable || opts.Mobile || os.Getenv("KAFFEPRAT_HOME") != ""
 	if opts.DataDir == "" {
 		opts.DataDir = config.DefaultDataDir(opts.Portable)
 	}
@@ -176,12 +182,23 @@ func open(opts config.Options) (*app, error) {
 		return "tray"
 	}
 	a.srv.Update = a.upd
+	a.rep = report.New(opts.DataDir, platformName(opts), st)
+	log.SetOutput(io.MultiWriter(os.Stderr, a.rep.Log))
+	a.srv.Reports = a.rep
+	a.eng.OnCrash = func(model string, err error, output string) {
+		why := "it stopped"
+		if err != nil {
+			why = err.Error()
+		}
+		a.rep.Crash("The engine stopped while running "+model+" ("+why+")", output)
+	}
 	a.quit = make(chan struct{}, 1)
 	return a, nil
 }
 
 // run starts the web server (and remote access, and the window on Windows).
 func (a *app) run(withWindow bool) error {
+	a.rep.CaptureCrashes() // last run's crash becomes a report; this run's would be saved
 	ln, err := net.Listen("tcp", a.opts.Listen)
 	if err != nil {
 		// Already running? Then just open a window onto it.
@@ -221,6 +238,18 @@ func (a *app) run(withWindow bool) error {
 		}
 	}
 	a.upd.Start()
+	a.srv.Restart = func() {
+		mode := "window"
+		if !withWindow || !desktop.Visible() {
+			mode = "tray"
+		}
+		a.upd.Exit(func() {
+			_ = a.st.Close()
+			if err := proc.StartAgain(restartArgs(os.Args[1:], withWindow, mode)); err != nil {
+				log.Println("couldn't start Kaffeprat again:", err)
+			}
+		})
+	}
 
 	shutdown := func() {
 		if a.remote != nil {
@@ -250,6 +279,22 @@ func (a *app) run(withWindow bool) error {
 		a.afterExit() // install an update and start the new version
 	}
 	return nil
+}
+
+// restartArgs repeats this run's command line for a restart, telling a
+// desktop run whether to show its window again.
+func restartArgs(args []string, withWindow bool, mode string) []string {
+	var out []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "--after-update") || strings.HasPrefix(a, "-after-update") || a == "--tray" || a == "-tray" {
+			continue
+		}
+		out = append(out, a)
+	}
+	if withWindow {
+		out = append([]string{"--after-update=" + mode}, out...)
+	}
+	return out
 }
 
 func alreadyRunning(addr string) bool {
@@ -369,4 +414,17 @@ func (a *app) resetPassword(username string) {
 	_ = a.st.SetPassword(u.ID, hash)
 	a.st.DeleteUserSessions(u.ID, "")
 	fmt.Printf("New password for %s: %s\nSign in and change it under Account.\n", u.Username, pw)
+}
+
+// platformName says which kind of Kaffeprat this is, for crash and bug reports.
+func platformName(opts config.Options) string {
+	switch update.DetectKind(opts) {
+	case update.KindInstaller:
+		return "windows-installer"
+	case update.KindPortable:
+		return "windows-portable"
+	case update.KindAndroid:
+		return "android-phone-server"
+	}
+	return runtime.GOOS
 }

@@ -42,6 +42,7 @@ android {
 }
 
 dependencies {
+    implementation(project(":reports"))
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.wear.compose:compose-material:1.4.1")
     implementation("androidx.wear.compose:compose-foundation:1.4.1")

@@ -135,6 +135,84 @@
   $('#update-install').addEventListener('click', () => { app.installUpdate(); setTimeout(drawUpdate, 300); });
   drawUpdate();
 
+  // Crash and bug reports. Crash reports wait for a yes; bug reports are read before sending.
+  let reportInfo = {};
+  function drawReports() {
+    try { reportInfo = JSON.parse(app.reportStatus()); } catch (_) { return; }
+    $('#report-mode').value = reportInfo.mode || 'ask';
+    const box = $('#report-pending');
+    box.replaceChildren();
+    (reportInfo.pending || []).forEach((r) => {
+      const row = el('div', 'server');
+      const info = el('div', 'grow');
+      info.append(el('b', '', r.kind === 'bug' ? 'Bug report' : 'Crash report'), el('div', 'url', r.summary));
+      const view = el('button', 'btn small', 'See');
+      view.addEventListener('click', () => {
+        const pre = row.querySelector('pre') || row.parentNode.insertBefore(el('pre'), row.nextSibling);
+        pre.textContent = app.reportText(r.id);
+      });
+      const send = el('button', 'btn primary small', 'Send');
+      send.addEventListener('click', () => { send.disabled = true; send.textContent = 'Sending…'; app.sendReport(r.id); });
+      const del = el('button', 'btn small danger', '✕');
+      del.setAttribute('aria-label', 'Don’t send this report');
+      del.addEventListener('click', () => { app.discardReport(r.id); drawReports(); });
+      row.append(info, view, send, del);
+      box.append(row);
+    });
+    box.hidden = !(reportInfo.pending || []).length;
+  }
+  function emailInstead(retry, email) {
+    notice('');
+    const n = el('div', 'notice err');
+    n.append(document.createTextNode('Kaffeprat’s report service couldn’t be reached. '));
+    const b = el('button', 'btn small', 'Send it by email instead');
+    b.addEventListener('click', email);
+    const again = el('button', 'btn small', 'Try again');
+    again.addEventListener('click', retry);
+    n.append(el('div', 'row'));
+    n.lastChild.append(b, again);
+    $('#notice').append(n);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  window.kaffepratReportSent = (id, ok) => {
+    if (ok) notice('Thanks! The report was sent.', 'good');
+    else emailInstead(() => app.sendReport(id), () => { app.emailReport(id); notice(''); drawReports(); });
+    drawReports();
+  };
+  $('#report-mode').addEventListener('change', (e) => { app.setReportMode(e.target.value); drawReports(); });
+  const bugForm = $('#bug-form');
+  let bugId = '';
+  $('#bug-open').addEventListener('click', () => { bugForm.hidden = false; $('#bug-review').hidden = true; bugForm.summary.focus(); });
+  $('#bug-cancel').addEventListener('click', () => { bugForm.hidden = true; });
+  bugForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    let r = {};
+    try { r = JSON.parse(app.bugReport(bugForm.summary.value, bugForm.details.value, bugForm.contact.value, bugForm.log.checked)); } catch (_) { return; }
+    bugId = r.id;
+    $('#bug-text').textContent = r.text;
+    bugForm.hidden = true;
+    $('#bug-review').hidden = false;
+  });
+  $('#bug-back').addEventListener('click', () => { $('#bug-review').hidden = true; bugForm.hidden = false; });
+  $('#bug-send').addEventListener('click', () => {
+    const b = $('#bug-send');
+    b.disabled = true; b.textContent = 'Sending…';
+    app.sendBug(bugId);
+  });
+  window.kaffepratBugSent = (id, ok) => {
+    const b = $('#bug-send');
+    b.disabled = false; b.textContent = 'Send';
+    if (ok) {
+      $('#bug-review').hidden = true;
+      bugForm.reset();
+      notice('Thanks! Your bug report was sent.', 'good');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      emailInstead(() => app.sendBug(id), () => { app.emailBug(id); notice(''); });
+    }
+  };
+  if (app.reportStatus) drawReports(); else $('#reports').hidden = true;
+
   drawServers();
   const st = drawLocal();
   if (st.running || params.get('local') === '1') {

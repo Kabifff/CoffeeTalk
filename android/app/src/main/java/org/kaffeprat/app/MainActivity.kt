@@ -5,6 +5,7 @@ package org.kaffeprat.app
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -20,7 +22,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +39,8 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import org.kaffeprat.reports.Reports
+import kotlin.concurrent.thread
 
 /**
  * The Kaffeprat app is a window onto a Kaffeprat server: the one on your computer (reached over
@@ -115,6 +124,7 @@ class MainActivity : ComponentActivity() {
 
         Updater.onAppOpen(this)
         WatchLink.refreshWatch(applicationContext)
+        if (savedInstanceState == null) askAboutCrashes()
         if (intent?.action == Updater.ACTION_INSTALL) installUpdate()
         if (!handleLink(intent)) {
             val last = prefs.getString("last", "") ?: ""
@@ -148,6 +158,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private var updateAfterPermission = false
+    @Volatile private var draftBug: JSONObject? = null
 
     /** Installs the update now (downloading it first if needed). */
     private fun installUpdate() {
@@ -184,6 +195,90 @@ class MainActivity : ComponentActivity() {
 
     private fun loadStart(query: String = "") = web.loadUrl(startUrl + query)
 
+    // ---- crash reports: nothing is sent without a yes ----
+
+    private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+
+    /** After a crash, asks once whether to send the report (unless the person chose always or never). */
+    private fun askAboutCrashes() {
+        if (askedThisRun || Reports.mode(this) != Reports.ASK) return
+        val waiting = Reports.pending(this).filter { it.optString("kind") == "crash" }
+        if (waiting.isEmpty()) return
+        askedThisRun = true
+        val always = CheckBox(this).apply { text = "Always send crash reports without asking" }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+            addView(always)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (waiting.size == 1) "Kaffeprat ran into a problem" else "Kaffeprat ran into ${waiting.size} problems")
+            .setMessage(
+                "Send a report to Kaffeprat's developer so it can be fixed?\n\n" +
+                    "It has the app version, your phone model, what went wrong and recent app log lines, with " +
+                    "addresses, keys and computer names taken out. Never your chats.",
+            )
+            .setView(box)
+            .setPositiveButton("Send") { _, _ ->
+                if (always.isChecked) Reports.setMode(this, Reports.AUTO)
+                sendReports(waiting.map { it.optString("id") })
+            }
+            .setNegativeButton("Don't send") { _, _ -> waiting.forEach { Reports.discard(this, it.optString("id")) } }
+            .setNeutralButton("See report") { _, _ -> showReport(waiting.last()) { sendReports(waiting.map { it.optString("id") }) } }
+            .show()
+    }
+
+    /** Shows exactly what would be sent. */
+    private fun showReport(r: JSONObject, send: () -> Unit) {
+        val text = TextView(this).apply {
+            this.text = Reports.text(r)
+            setTextIsSelectable(true)
+            textSize = 12f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("The report")
+            .setView(ScrollView(this).apply { addView(text) })
+            .setPositiveButton("Send") { _, _ -> send() }
+            .setNegativeButton("Don't send") { _, _ -> Reports.discard(this, r.optString("id")) }
+            .show()
+    }
+
+    private fun sendReports(ids: List<String>) {
+        thread(name = "kaffeprat-send-report") {
+            val failed = ids.filterNot { Reports.sendPending(this, it) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (failed.isEmpty()) {
+                    Toast.makeText(this, "Thanks! The report was sent.", Toast.LENGTH_SHORT).show()
+                } else {
+                    val r = Reports.pending(this).firstOrNull { it.optString("id") in failed } ?: return@runOnUiThread
+                    offerEmail(r) { failed.forEach { Reports.discard(this, it) } }
+                }
+            }
+        }
+    }
+
+    /** When the report service can't be reached: an email draft the person sends themselves. */
+    private fun offerEmail(r: JSONObject, after: () -> Unit = {}) {
+        AlertDialog.Builder(this)
+            .setTitle("Couldn't send the report")
+            .setMessage("Kaffeprat's report service couldn't be reached. Send it as an email to ${Reports.EMAIL} instead? You'll see the email before it goes.")
+            .setPositiveButton("Write email") { _, _ ->
+                runCatching { startActivity(Reports.emailIntent(r)) }
+                    .onFailure { Toast.makeText(this, "No email app found.", Toast.LENGTH_LONG).show() }
+                after()
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
+    companion object {
+        /** The crash question is asked once each time the app starts. */
+        @Volatile private var askedThisRun = false
+    }
+
     private fun servers(): JSONArray = runCatching { JSONArray(prefs.getString("servers", "[]")) }.getOrDefault(JSONArray())
 
     private fun addServer(name: String, url: String) {
@@ -214,6 +309,22 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             currentUrl = url
+        }
+
+        /** The page's renderer crashed or was stopped to free memory: note it, and start the screen again. */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            if (detail.didCrash()) {
+                val webview = WebView.getCurrentWebViewPackage()?.versionName ?: "?"
+                val page = runCatching { Uri.parse(currentUrl).path }.getOrNull() ?: ""
+                thread {
+                    Reports.record(applicationContext, "The app's page crashed (Android System WebView $webview)",
+                        "The WebView renderer crashed while showing $page.", Reports.appLog())
+                }
+            }
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+            recreate()
+            return true
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceErrorCompat) {
@@ -310,6 +421,60 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun setUpdateMode(mode: String) { if (allowed()) Updater.setMode(this@MainActivity, mode) }
         @JavascriptInterface fun checkUpdate() { if (allowed()) Updater.onAppOpen(this@MainActivity, force = true) }
         @JavascriptInterface fun installUpdate() { if (allowed()) runOnUiThread { this@MainActivity.installUpdate() } }
+
+        // Crash and bug reports (the start page's "Crash and bug reports" card).
+        @JavascriptInterface fun reportStatus(): String {
+            if (!allowed()) return "{}"
+            val list = JSONArray()
+            Reports.pending(this@MainActivity).forEach {
+                list.put(JSONObject().put("id", it.optString("id")).put("kind", it.optString("kind"))
+                    .put("summary", it.optString("summary")).put("time", it.optString("time")))
+            }
+            return JSONObject().put("mode", Reports.mode(this@MainActivity)).put("pending", list).put("email", Reports.EMAIL).toString()
+        }
+
+        @JavascriptInterface fun setReportMode(mode: String) { if (allowed()) Reports.setMode(this@MainActivity, mode) }
+
+        @JavascriptInterface fun reportText(id: String): String =
+            if (allowed()) Reports.pending(this@MainActivity).firstOrNull { it.optString("id") == id }?.let { Reports.text(it) } ?: "" else ""
+
+        @JavascriptInterface fun discardReport(id: String) { if (allowed()) Reports.discard(this@MainActivity, id) }
+
+        @JavascriptInterface fun sendReport(id: String) {
+            if (!allowed()) return
+            thread { done("kaffepratReportSent", id, Reports.sendPending(this@MainActivity, id)) }
+        }
+
+        @JavascriptInterface fun emailReport(id: String) {
+            if (!allowed()) return
+            val r = Reports.pending(this@MainActivity).firstOrNull { it.optString("id") == id } ?: return
+            runOnUiThread { runCatching { startActivity(Reports.emailIntent(r)) }; Reports.discard(this@MainActivity, id) }
+        }
+
+        /** Makes a bug report from the form, for the person to read before sending. */
+        @JavascriptInterface fun bugReport(summary: String, details: String, contact: String, withLog: Boolean): String {
+            if (!allowed()) return "{}"
+            val log = if (withLog) {
+                "--- App ---\n" + Reports.appLog(150) + "\n--- On-phone server ---\n" + LocalServerService.logText().takeLast(20_000)
+            } else ""
+            val r = Reports.bug(summary, details, contact, log)
+            draftBug = r
+            return JSONObject().put("id", r.optString("id")).put("text", Reports.text(r)).toString()
+        }
+
+        @JavascriptInterface fun sendBug(id: String) {
+            val r = draftBug?.takeIf { allowed() && it.optString("id") == id } ?: return
+            thread { done("kaffepratBugSent", id, Reports.send(r)) }
+        }
+
+        @JavascriptInterface fun emailBug(id: String) {
+            val r = draftBug?.takeIf { allowed() && it.optString("id") == id } ?: return
+            runOnUiThread { runCatching { startActivity(Reports.emailIntent(r)) } }
+        }
+
+        private fun done(fn: String, id: String, ok: Boolean) = runOnUiThread {
+            if (!isDestroyed) web.evaluateJavascript("window.$fn && $fn(${JSONObject.quote(id)}, $ok)", null)
+        }
 
         @JavascriptInterface fun openExternal(url: String) {
             if (url.startsWith("https://")) runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }

@@ -56,4 +56,5 @@ class ScreensTest {
     )
     @Test fun setup() = shot("5-setup", Ui.NeedsPhone)
     @Test fun problem() = shot("6-problem", Ui.Problem("Couldn't reach Desktop PC. Is the computer on, and is your phone nearby or the watch on Wi-Fi?"))
+    @Test fun crash() = shot("7-crash", Ui.CrashAsk(1))
 }

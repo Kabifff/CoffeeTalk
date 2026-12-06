@@ -171,6 +171,8 @@ func (m *Manager) Status() Status {
 	defer m.mu.Unlock()
 	s := m.status
 	s.Mode = m.Mode()
+	s.Kind = m.Kind
+	s.CanInstall = m.Kind == KindInstaller || m.Kind == KindPortable
 	return s
 }
 

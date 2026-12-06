@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/mcp"
 	"github.com/Kabifff/Kaffeprat/internal/mcp/mcptest"
 	"github.com/Kabifff/Kaffeprat/internal/models"
+	"github.com/Kabifff/Kaffeprat/internal/report"
 	"github.com/Kabifff/Kaffeprat/internal/store"
 	"github.com/Kabifff/Kaffeprat/internal/voice"
 	"github.com/Kabifff/Kaffeprat/web"
@@ -128,6 +130,7 @@ type harness struct {
 	ts  *httptest.Server
 	st  *store.Store
 	dir string
+	srv *Server
 }
 
 func newHarness(t *testing.T) *harness {
@@ -149,9 +152,10 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(srv.Voice.Stop)
 	srv.MCP = mcp.New(dir, false, st)
 	t.Cleanup(srv.MCP.StopAll)
+	srv.Reports = report.New(dir, "test", st)
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return &harness{t: t, ts: ts, st: st, dir: dir}
+	return &harness{t: t, ts: ts, st: st, dir: dir, srv: srv}
 }
 
 // client is one signed-in person (cookies kept in a jar, like a browser).
@@ -573,5 +577,172 @@ func TestToolsInChat(t *testing.T) {
 	}
 	if code := other.do("PUT", "/api/mcp", map[string]any{"servers": []mcp.Config{}}, nil); code != 403 {
 		t.Fatalf("non-admin changed tool servers: %d", code)
+	}
+}
+
+func TestReports(t *testing.T) {
+	var got []report.Report
+	var mu sync.Mutex
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var rep report.Report
+		json.NewDecoder(r.Body).Decode(&rep)
+		mu.Lock()
+		got = append(got, rep)
+		mu.Unlock()
+		w.Write([]byte(`{"ok":true}`))
+	}))
+	defer relay.Close()
+	h := newHarness(t)
+	h.st.SetSetting("reports.relay", relay.URL)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+
+	// A broken request is caught and becomes a waiting crash report.
+	boom := h.srv.recoverPanics(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { panic("boom") }))
+	rec := httptest.NewRecorder()
+	boom.ServeHTTP(rec, httptest.NewRequest("GET", "/api/chats/0123456789abcdef", nil))
+	if rec.Code != 500 {
+		t.Fatalf("panic answered %d", rec.Code)
+	}
+	admin.do("POST", "/api/reports/page-error", map[string]string{"summary": "TypeError: x is undefined", "details": "at app.js:1"}, nil)
+	var list struct {
+		Mode    string `json:"mode"`
+		Pending []struct {
+			ID      string `json:"id"`
+			Summary string `json:"summary"`
+		} `json:"pending"`
+	}
+	admin.do("GET", "/api/reports", nil, &list)
+	if list.Mode != "ask" || len(list.Pending) != 2 {
+		t.Fatalf("pending: %+v", list)
+	}
+	for _, p := range list.Pending {
+		if strings.Contains(p.Summary, "0123456789abcdef") {
+			t.Fatalf("ID leaked into report: %s", p.Summary)
+		}
+	}
+	// Nothing was sent without a yes.
+	mu.Lock()
+	if len(got) != 0 {
+		t.Fatal("a report was sent without asking")
+	}
+	mu.Unlock()
+	var sent struct {
+		Sent bool `json:"sent"`
+	}
+	admin.do("POST", "/api/reports/"+list.Pending[0].ID+"/send", nil, &sent)
+	admin.do("DELETE", "/api/reports/"+list.Pending[1].ID, nil, nil)
+	admin.do("GET", "/api/reports", nil, &list)
+	if !sent.Sent || len(list.Pending) != 0 || len(got) != 1 {
+		t.Fatalf("after send/discard: %v %+v %d", sent.Sent, list, len(got))
+	}
+
+	// Bug reports: preview, then send.
+	var pv struct {
+		Text string `json:"text"`
+	}
+	admin.do("POST", "/api/reports/bug", map[string]any{"what": "Voice button does nothing", "contact": "me@example.com", "includeLog": true, "preview": true}, &pv)
+	if !strings.Contains(pv.Text, "Voice button does nothing") || len(got) != 1 {
+		t.Fatalf("preview: %q", pv.Text)
+	}
+	admin.do("POST", "/api/reports/bug", map[string]any{"what": "Voice button does nothing", "contact": "me@example.com"}, &sent)
+	mu.Lock()
+	if !sent.Sent || len(got) != 2 || got[1].Kind != "bug" || got[1].Contact != "me@example.com" {
+		t.Fatalf("bug: %v %+v", sent.Sent, got)
+	}
+	mu.Unlock()
+
+	// When the relay is down, the answer offers an email draft.
+	relay.Close()
+	var failed struct {
+		Sent   bool   `json:"sent"`
+		Mailto string `json:"mailto"`
+	}
+	admin.do("POST", "/api/reports/bug", map[string]any{"what": "Another thing"}, &failed)
+	if failed.Sent || !strings.HasPrefix(failed.Mailto, "mailto:kabifff@gmail.com") {
+		t.Fatalf("fallback: %+v", failed)
+	}
+
+	// Other accounts can report bugs but not see or change crash reports.
+	admin.do("POST", "/api/admin/users", map[string]any{"username": "courtney", "password": "pollinators-2026"}, nil)
+	other := h.client()
+	other.do("POST", "/api/login", map[string]string{"username": "courtney", "password": "pollinators-2026"}, nil)
+	if code := other.do("GET", "/api/reports", nil, nil); code != 403 {
+		t.Fatalf("non-admin saw reports: %d", code)
+	}
+}
+
+func TestMoveData(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	h := newHarness(t)
+	restarted := make(chan struct{}, 1)
+	h.srv.Restart = func() { restarted <- struct{}{} }
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	os.MkdirAll(filepath.Join(h.dir, "models", "some-repo"), 0o755)
+	os.WriteFile(filepath.Join(h.dir, "models", "some-repo", "m.gguf"), []byte("weights"), 0o644)
+
+	var info struct {
+		Dir   string `json:"dir"`
+		Fixed bool   `json:"fixed"`
+		Size  int64  `json:"size"`
+		Free  uint64 `json:"free"`
+	}
+	admin.do("GET", "/api/storage", nil, &info)
+	if info.Dir != h.dir || info.Fixed || info.Size == 0 || info.Free == 0 {
+		t.Fatalf("storage info: %+v", info)
+	}
+	// Inside the current folder isn't allowed.
+	if code := admin.do("POST", "/api/storage/move", map[string]string{"path": filepath.Join(h.dir, "inner")}, nil); code != 400 {
+		t.Fatalf("move inside answered %d", code)
+	}
+	dest := filepath.Join(t.TempDir(), "Big drive")
+	if code := admin.do("POST", "/api/storage/move", map[string]string{"path": dest}, nil); code != 202 {
+		t.Fatalf("move answered %d", code)
+	}
+	select {
+	case <-restarted:
+	case <-time.After(20 * time.Second):
+		t.Fatalf("no restart; status %+v", h.srv.mover.Status())
+	}
+	if b, _ := os.ReadFile(filepath.Join(dest, "models", "some-repo", "m.gguf")); string(b) != "weights" {
+		t.Fatal("model file not copied")
+	}
+	moved, err := store.Open(filepath.Join(dest, "kaffeprat.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer moved.Close()
+	if n := moved.CountUsers(); n != 1 {
+		t.Fatalf("moved database has %d users", n)
+	}
+	if got := moved.GetSetting("storage.oldDir", ""); got != h.dir {
+		t.Fatalf("old folder not remembered: %q", got)
+	}
+	if got := config.SavedDataDir(); got != dest {
+		t.Fatalf("saved data folder %q", got)
+	}
+
+	// Deleting the old copy removes only Kaffeprat's own files.
+	old := t.TempDir()
+	os.WriteFile(filepath.Join(old, "kaffeprat.db"), []byte("x"), 0o644)
+	os.MkdirAll(filepath.Join(old, "models"), 0o755)
+	os.WriteFile(filepath.Join(old, "my notes.txt"), []byte("mine"), 0o644)
+	h.st.SetSetting("storage.oldDir", old)
+	if code := admin.do("DELETE", "/api/storage/old", nil, nil); code != 200 {
+		t.Fatalf("delete old answered %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(old, "kaffeprat.db")); err == nil {
+		t.Fatal("old database still there")
+	}
+	if _, err := os.Stat(filepath.Join(old, "my notes.txt")); err != nil {
+		t.Fatal("a file Kaffeprat didn't make was deleted")
+	}
+
+	// A fixed data folder (portable, --data) can't be moved from here.
+	h.srv.Opts.DataFixed = true
+	if code := admin.do("POST", "/api/storage/move", map[string]string{"path": t.TempDir()}, nil); code != 400 {
+		t.Fatalf("fixed move answered %d", code)
 	}
 }

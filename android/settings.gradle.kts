@@ -10,3 +10,4 @@ dependencyResolutionManagement {
 rootProject.name = "Kaffeprat"
 include(":app")
 include(":wear")
+include(":reports")

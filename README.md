@@ -37,7 +37,7 @@ Go to **[Releases](https://github.com/Kabifff/Kaffeprat/releases)** and pick:
 
 | You have | Download |
 | --- | --- |
-| Windows 10 or 11 | `Kaffeprat-Setup-….exe` (installs for you only; no admin password needed) |
+| Windows 10 or 11 | `Kaffeprat-Setup-….exe` (installs for you only by default, so no admin password is needed; you pick the program folder and where your data goes) |
 | Windows, no install | `Kaffeprat-Portable-…-win-x64.zip` (unzip anywhere, even a USB stick; data stays in the folder) |
 | Android 9 or newer (64-bit) | `Kaffeprat-…-android.apk` |
 | Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | `Kaffeprat-…-wear-os.apk`, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch)) |
@@ -48,6 +48,13 @@ Test builds from every change are under the **Actions** tab → newest **Build**
 > **Android says it's from an unknown source?** Allow your browser or Files app to install apps when it asks.
 
 ## First run (Windows)
+
+The installer asks two things you can leave as they are:
+
+- **Where to install Kaffeprat** (the program, about 200 MB). It goes in your own `AppData\Local\Programs` folder unless you choose **Install for all users** at the start, which puts it in `Program Files` (updates then show a Windows admin prompt).
+- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. Pick a roomy drive if you like, such as `D:\Kaffeprat`. You can move it later under **Settings → Where your data is kept**; Kaffeprat copies everything, restarts from the new place, and keeps the old copy until you delete it.
+
+Then:
 
 1. Open Kaffeprat and make your account. You're the admin.
 2. The engine comes with the app (Vulkan build, which works on AMD Radeon, NVIDIA and Intel graphics). You can switch to ROCm or CUDA under **Settings → Engine**.
@@ -136,13 +143,23 @@ Kaffeprat checks this page's [Releases](https://github.com/Kabifff/Kaffeprat/rel
 
 Only official releases are offered, never test builds. Android also checks that every update is signed with the same key as the app you have.
 
+## Crash and bug reports
+
+Kaffeprat can send crash and bug reports to its developer ([kabifff@gmail.com](mailto:kabifff@gmail.com)) so problems get fixed. Nothing is ever sent without your OK:
+
+- **Crashes** are saved on your device. Next time, Kaffeprat asks whether to send the report: **Send**, **Don't send**, or **Always send** from now on. Admins can change this under **Settings → Crash and bug reports** (on the phone: the **Crash and bug reports** card on the start screen): ask each time (the default), send by themselves, or never.
+- **Bug reports** are written by you (**Settings → Crash and bug reports → Report a bug**, or **Report a problem** on the phone's start screen) and shown in full before you press **Send**.
+- A report has the Kaffeprat version, the kind of device and system, what went wrong and recent log lines. Keys, passwords, email and network addresses, Tailscale and Cloudflare names, saved computer names and your user name in folder paths are taken out first. **Never your chats, questions or answers.** You can read every report before it goes.
+- Reports go over HTTPS to a tiny relay (`tools/report-relay`, a Cloudflare Worker) that emails them and keeps nothing. If it can't be reached, Kaffeprat offers an email draft you send yourself.
+- No analytics or tracking libraries are used (no Firebase, Crashlytics or Google Play services for reports). It's all Kaffeprat's own open-source code.
+
 ## Accounts and privacy
 
 - Chats, assistants and API keys belong to one account. Nobody else can see them, including admins.
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
 - Kaffeprat only listens on the computer itself unless you turn on one of the remote options.
-- Your data lives in `%LOCALAPPDATA%\Kaffeprat` (or the portable `data` folder): `kaffeprat.db` for chats and accounts, `models` for model files.
+- Your data lives in `%LOCALAPPDATA%\Kaffeprat` unless you chose another folder (see **Settings → Where your data is kept**), or in the portable `data` folder: `kaffeprat.db` for chats and accounts, `models` for model files.
 
 ## Connect other apps
 
@@ -193,11 +210,15 @@ The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (se
 | `internal/voice` | Speech recognition with whisper.cpp |
 | `internal/mcp` | MCP tool servers (programs and web addresses) |
 | `internal/update` | Checking for, downloading and installing updates |
+| `internal/report` | Crash and bug reports |
+| `internal/storage` | Moving the data folder |
 | `internal/desktop` | Windows window and tray |
 | `web/static` | The interface (shared by Windows, Android and browsers) |
 | `android/app` | The Android phone app |
 | `android/wear` | The Wear OS watch app |
+| `android/reports` | Crash and bug reports for both Android apps |
 | `tools/wakeword` | How the wake word model is trained |
+| `tools/report-relay` | The small service that emails crash and bug reports |
 | `windows` | Installer and portable files |
 
 ## Coming next
