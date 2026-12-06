@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+// Package server is Kaffeprat's web server: the app's own API, the interface, and
+// OpenAI-, Anthropic- and Ollama-compatible endpoints for other programs.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/Kabifff/Kaffeprat/internal/auth"
+	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/models"
+	"github.com/Kabifff/Kaffeprat/internal/remote"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+)
+
+// Server holds everything the handlers need.
+type Server struct {
+	Opts    config.Options
+	St      *store.Store
+	Eng     *engine.Manager
+	Models  *models.Manager
+	Remote  *remote.Manager
+	limiter *auth.Limiter
+	mux     *http.ServeMux
+	static  fs.FS
+}
+
+type ctxKey int
+
+const (
+	userKey ctxKey = iota
+	sessKey
+)
+
+const sessionCookie = "kp_session"
+const sessionTTL = 60 * 24 * time.Hour
+
+// New builds the server. static is the web interface files.
+func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models.Manager, static fs.FS) *Server {
+	s := &Server{Opts: opts, St: st, Eng: eng, Models: mods, static: static,
+		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+// Handler is the full app with security headers and sign-in applied.
+func (s *Server) Handler() http.Handler { return s.secure(s.identify(s.mux)) }
+
+func (s *Server) routes() {
+	m := s.mux
+	// Accounts
+	m.HandleFunc("GET /api/status", s.handleStatus)
+	m.HandleFunc("POST /api/setup", s.handleSetup)
+	m.HandleFunc("POST /api/login", s.handleLogin)
+	m.HandleFunc("POST /api/signup", s.handleSignup)
+	m.HandleFunc("POST /api/logout", s.handleLogout)
+	m.HandleFunc("GET /api/me", s.user(s.handleMe))
+	m.HandleFunc("PUT /api/me", s.user(s.handleUpdateMe))
+	m.HandleFunc("POST /api/me/password", s.user(s.handleChangePassword))
+	m.HandleFunc("GET /api/me/sessions", s.user(s.handleSessions))
+	m.HandleFunc("DELETE /api/me/sessions/{id}", s.user(s.handleDeleteSession))
+	m.HandleFunc("GET /api/me/keys", s.user(s.handleKeys))
+	m.HandleFunc("POST /api/me/keys", s.user(s.handleCreateKey))
+	m.HandleFunc("DELETE /api/me/keys/{id}", s.user(s.handleDeleteKey))
+	m.HandleFunc("GET /api/people", s.user(s.handlePeople))
+	m.HandleFunc("GET /api/me/history-sharing", s.user(s.handleHistorySharing))
+	m.HandleFunc("PUT /api/me/history-sharing", s.user(s.handleSetHistorySharing))
+	// Chats
+	m.HandleFunc("GET /api/chats", s.user(s.handleListChats))
+	m.HandleFunc("POST /api/chats", s.user(s.handleCreateChat))
+	m.HandleFunc("GET /api/chats/{id}", s.user(s.handleGetChat))
+	m.HandleFunc("PATCH /api/chats/{id}", s.user(s.handleUpdateChat))
+	m.HandleFunc("DELETE /api/chats/{id}", s.user(s.handleDeleteChat))
+	m.HandleFunc("POST /api/chats/{id}/messages", s.user(s.handleSend))
+	m.HandleFunc("POST /api/chats/{id}/truncate", s.user(s.handleTruncate))
+	m.HandleFunc("GET /api/chats/{id}/shares", s.user(s.handleGetShares))
+	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
+	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))
+	m.HandleFunc("GET /api/search", s.user(s.handleSearch))
+	// Assistants
+	m.HandleFunc("GET /api/assistants", s.user(s.handleListAssistants))
+	m.HandleFunc("POST /api/assistants", s.user(s.handleSaveAssistant))
+	m.HandleFunc("PUT /api/assistants/{id}", s.user(s.handleSaveAssistant))
+	m.HandleFunc("DELETE /api/assistants/{id}", s.user(s.handleDeleteAssistant))
+	// Models (everyone can see and use; admins install and remove)
+	m.HandleFunc("GET /api/models", s.user(s.handleListModels))
+	m.HandleFunc("GET /api/catalog", s.user(s.handleCatalog))
+	m.HandleFunc("POST /api/models/download", s.admin(s.handleDownload))
+	m.HandleFunc("GET /api/downloads", s.user(s.handleDownloads))
+	m.HandleFunc("DELETE /api/downloads/{id}", s.admin(s.handleCancelDownload))
+	m.HandleFunc("PATCH /api/models/{id}", s.admin(s.handleUpdateModel))
+	m.HandleFunc("DELETE /api/models/{id}", s.admin(s.handleDeleteModel))
+	m.HandleFunc("POST /api/models/{id}/load", s.user(s.handleLoadModel))
+	m.HandleFunc("POST /api/models/{id}/unload", s.admin(s.handleUnloadModel))
+	m.HandleFunc("GET /api/models/{id}/logs", s.admin(s.handleModelLogs))
+	m.HandleFunc("POST /api/models/import-ollama", s.admin(s.handleImportOllama))
+	m.HandleFunc("POST /api/models/import-file", s.admin(s.handleImportFile))
+	m.HandleFunc("GET /api/hub/search", s.user(s.handleHubSearch))
+	m.HandleFunc("GET /api/hub/files", s.user(s.handleHubFiles))
+	// Engine, settings, accounts, remote access (admins)
+	m.HandleFunc("GET /api/engine", s.user(s.handleEngine))
+	m.HandleFunc("POST /api/engine/install", s.admin(s.handleEngineInstall))
+	m.HandleFunc("PUT /api/engine/limits", s.admin(s.handleEngineLimits))
+	m.HandleFunc("GET /api/admin/settings", s.admin(s.handleGetSettings))
+	m.HandleFunc("PUT /api/admin/settings", s.admin(s.handlePutSettings))
+	m.HandleFunc("GET /api/admin/users", s.admin(s.handleListUsers))
+	m.HandleFunc("POST /api/admin/users", s.admin(s.handleCreateUser))
+	m.HandleFunc("PATCH /api/admin/users/{id}", s.admin(s.handleUpdateUser))
+	m.HandleFunc("DELETE /api/admin/users/{id}", s.admin(s.handleDeleteUser))
+	m.HandleFunc("GET /api/remote", s.admin(s.handleRemoteStatus))
+	m.HandleFunc("PUT /api/remote", s.admin(s.handleRemoteSave))
+	m.HandleFunc("POST /api/remote/tailscale/logout", s.admin(s.handleTailscaleLogout))
+	// Compatible APIs for other programs
+	m.HandleFunc("GET /v1/models", s.apiUser(s.handleOAIModels))
+	m.HandleFunc("POST /v1/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))
+	m.HandleFunc("POST /v1/completions", s.apiUser(s.proxyByModel("/v1/completions", false)))
+	m.HandleFunc("POST /v1/embeddings", s.apiUser(s.proxyByModel("/v1/embeddings", false)))
+	m.HandleFunc("POST /v1/responses", s.apiUser(s.proxyByModel("/v1/responses", true)))
+	m.HandleFunc("POST /v1/messages", s.apiUser(s.proxyByModel("/v1/messages", true)))
+	m.HandleFunc("POST /v1/messages/count_tokens", s.apiUser(s.proxyByModel("/v1/messages/count_tokens", true)))
+	m.HandleFunc("GET /api/version", s.ollamaGate(s.handleOllamaVersion))
+	m.HandleFunc("GET /api/tags", s.ollamaGate(s.handleOllamaTags))
+	m.HandleFunc("GET /api/ps", s.ollamaGate(s.handleOllamaPs))
+	m.HandleFunc("POST /api/show", s.ollamaGate(s.handleOllamaShow))
+	m.HandleFunc("POST /api/chat", s.ollamaGate(s.handleOllamaChat))
+	m.HandleFunc("POST /api/generate", s.ollamaGate(s.handleOllamaGenerate))
+	// The interface
+	m.HandleFunc("GET /", s.handleStatic)
+}
+
+// --- middleware ---
+
+func (s *Server) secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
+		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// IsLocal reports whether a request came from this same computer (not through a tunnel).
+func IsLocal(r *http.Request) bool {
+	if r.Header.Get("Cf-Connecting-Ip") != "" || r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Cf-Ray") != "" {
+		return false
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func clientIP(r *http.Request) string {
+	if v := r.Header.Get("Cf-Connecting-Ip"); v != "" {
+		return v
+	}
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	return host
+}
+
+func isSecure(r *http.Request) bool {
+	return r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" || r.Header.Get("Cf-Visitor") != ""
+}
+
+// identify works out who is asking, from the session cookie or a bearer token / API key.
+func (s *Server) identify(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var u *store.User
+		var sess string
+		viaCookie := false
+		if tok := bearer(r); tok != "" {
+			h := auth.HashToken(tok)
+			if strings.HasPrefix(tok, "kps_") {
+				u, _ = s.St.SessionUser(h)
+				sess = h
+			} else {
+				u, _ = s.St.APIKeyUser(h)
+			}
+		} else if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
+			h := auth.HashToken(c.Value)
+			u, _ = s.St.SessionUser(h)
+			sess = h
+			viaCookie = true
+		}
+		if u != nil && u.Disabled {
+			u = nil
+		}
+		// Cookie sign-ins must send our custom header on changes, which other websites can't do (CSRF guard).
+		if viaCookie && u != nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-Kaffeprat") != "1" {
+			writeErr(w, http.StatusForbidden, "missing request header")
+			return
+		}
+		ctx := context.WithValue(r.Context(), userKey, u)
+		ctx = context.WithValue(ctx, sessKey, sess)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func bearer(r *http.Request) string {
+	if a := r.Header.Get("Authorization"); len(a) > 7 && strings.EqualFold(a[:7], "bearer ") {
+		return strings.TrimSpace(a[7:])
+	}
+	if k := r.Header.Get("X-Api-Key"); k != "" {
+		return strings.TrimSpace(k)
+	}
+	return ""
+}
+
+func currentUser(r *http.Request) *store.User {
+	u, _ := r.Context().Value(userKey).(*store.User)
+	return u
+}
+
+func currentSession(r *http.Request) string {
+	s, _ := r.Context().Value(sessKey).(string)
+	return s
+}
+
+type userHandler func(w http.ResponseWriter, r *http.Request, u *store.User)
+
+func (s *Server) user(h userHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := currentUser(r)
+		if u == nil {
+			writeErr(w, http.StatusUnauthorized, "please sign in")
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+func (s *Server) admin(h userHandler) http.HandlerFunc {
+	return s.user(func(w http.ResponseWriter, r *http.Request, u *store.User) {
+		if !u.IsAdmin {
+			writeErr(w, http.StatusForbidden, "only admins can do that")
+			return
+		}
+		h(w, r, u)
+	})
+}
+
+// apiUser is like user but answers in OpenAI's error format.
+func (s *Server) apiUser(h userHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		u := currentUser(r)
+		if u == nil {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":{"message":"Missing or wrong API key. Make one in Kaffeprat under Account → API keys.","type":"authentication_error"}}`))
+			return
+		}
+		h(w, r, u)
+	}
+}
+
+// --- helpers ---
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func readJSON(r *http.Request, v any) error {
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(v); err != nil {
+		return errors.New("couldn't read the request")
+	}
+	return nil
+}
+
+func ok(w http.ResponseWriter) { writeJSON(w, http.StatusOK, map[string]bool{"ok": true}) }
+
+func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
+	p := strings.TrimPrefix(r.URL.Path, "/")
+	if strings.HasPrefix(p, "api/") || strings.HasPrefix(p, "v1/") {
+		writeErr(w, http.StatusNotFound, "not found")
+		return
+	}
+	if p == "" {
+		p = "index.html"
+	}
+	if _, err := fs.Stat(s.static, p); err != nil {
+		p = "index.html" // the app handles its own pages
+	}
+	if p == "index.html" || strings.HasSuffix(p, ".webmanifest") {
+		w.Header().Set("Cache-Control", "no-cache")
+	}
+	http.ServeFileFS(w, r, s.static, p)
+}
+
+// Logf prints a log line.
+func Logf(format string, a ...any) { log.Printf(format, a...) }

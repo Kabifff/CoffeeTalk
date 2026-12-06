@@ -1,0 +1,468 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+// Package remote lets the phone app reach the desktop from anywhere, two ways:
+//
+//   - Tailscale: Kaffeprat joins your private Tailscale network by itself. Nothing is opened to
+//     the public internet; your phone needs the free Tailscale app.
+//   - Cloudflare Tunnel: cloudflared gives Kaffeprat a public https address (yours, like
+//     ai.stpaulmesh.com, or a temporary trycloudflare.com one). Works on any phone with no VPN,
+//     but the sign-in page is on the internet, so it relies on Kaffeprat's passwords.
+package remote
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Kabifff/Kaffeprat/internal/download"
+	"github.com/Kabifff/Kaffeprat/internal/proc"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+)
+
+// Status is shown on the Remote access screen.
+type Status struct {
+	Tailscale          TSStatus  `json:"tailscale"`
+	Cloudflare         CFStatus  `json:"cloudflare"`
+	TailscaleAvailable bool      `json:"tailscaleAvailable"`
+	LocalPort          int       `json:"localPort"`
+	LAN                LANStatus `json:"lan"`
+}
+
+// LANStatus describes access from other devices on the same home network (Wi-Fi).
+type LANStatus struct {
+	Enabled bool     `json:"enabled"`
+	URLs    []string `json:"urls"`
+	Error   string   `json:"error"`
+}
+
+// TSStatus describes the Tailscale connection.
+type TSStatus struct {
+	Enabled  bool   `json:"enabled"`
+	Hostname string `json:"hostname"`
+	State    string `json:"state"` // Starting, NeedsLogin, Running, Stopped, Error
+	LoginURL string `json:"loginUrl"`
+	URL      string `json:"url"` // http://kaffeprat.your-tailnet.ts.net
+	IP       string `json:"ip"`
+	Error    string `json:"error"`
+}
+
+// CFStatus describes the Cloudflare tunnel.
+type CFStatus struct {
+	Enabled   bool   `json:"enabled"`
+	Mode      string `json:"mode"` // quick or token
+	HasToken  bool   `json:"hasToken"`
+	PublicURL string `json:"publicUrl"`
+	State     string `json:"state"`
+	Installed bool   `json:"installed"`
+	Error     string `json:"error"`
+	Log       string `json:"log"`
+}
+
+// Manager starts and stops both methods according to saved settings.
+type Manager struct {
+	st        *store.Store
+	dataDir   string
+	toolsDir  string
+	handler   http.Handler
+	localPort int
+
+	mu       sync.Mutex
+	ts       tsRunner
+	tsStatus TSStatus
+	cf       *exec.Cmd
+	cfStatus CFStatus
+	cfLog    []string
+	lan      []*lanListener
+	lanErr   string
+}
+
+type lanListener struct {
+	ip  string
+	srv *http.Server
+}
+
+// New makes a remote-access manager. handler is the Kaffeprat web app.
+func New(st *store.Store, dataDir, toolsDir string, handler http.Handler, localPort int) *Manager {
+	return &Manager{st: st, dataDir: dataDir, toolsDir: toolsDir, handler: handler, localPort: localPort}
+}
+
+// Apply starts or stops each method to match the settings.
+func (m *Manager) Apply() {
+	m.ApplyLAN()
+	m.ApplyTailscale()
+	m.ApplyCloudflare()
+}
+
+// Stop shuts everything down.
+func (m *Manager) Stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ts != nil {
+		m.ts.Close()
+		m.ts = nil
+	}
+	m.stopCFLocked()
+	m.stopLANLocked()
+}
+
+// Status reports both methods.
+func (m *Manager) Status() Status {
+	m.applyTSStatus()
+	m.refreshLAN()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s0 := LANStatus{Enabled: m.st.GetSetting("remote.lan.enabled", "") == "1", Error: m.lanErr, URLs: []string{}}
+	for _, l := range m.lan {
+		s0.URLs = append(s0.URLs, "http://"+net.JoinHostPort(l.ip, strconv.Itoa(m.localPort)))
+	}
+	s := Status{Tailscale: m.tsStatus, Cloudflare: m.cfStatus, TailscaleAvailable: tailscaleAvailable, LocalPort: m.localPort, LAN: s0}
+	s.Tailscale.Enabled = m.st.GetSetting("remote.tailscale.enabled", "") == "1"
+	s.Tailscale.Hostname = m.hostname()
+	s.Cloudflare.Enabled = m.st.GetSetting("remote.cloudflare.enabled", "") == "1"
+	s.Cloudflare.Mode = m.st.GetSetting("remote.cloudflare.mode", "quick")
+	s.Cloudflare.HasToken = m.st.GetSetting("remote.cloudflare.token", "") != ""
+	if s.Cloudflare.Mode == "token" {
+		s.Cloudflare.PublicURL = m.st.GetSetting("remote.cloudflare.url", "")
+	}
+	s.Cloudflare.Installed = m.cloudflaredPath() != ""
+	if n := len(m.cfLog); n > 0 {
+		start := n - 8
+		if start < 0 {
+			start = 0
+		}
+		for _, l := range m.cfLog[start:] {
+			s.Cloudflare.Log += l + "\n"
+		}
+	}
+	return s
+}
+
+func (m *Manager) hostname() string {
+	h := m.st.GetSetting("remote.tailscale.hostname", "")
+	if h == "" {
+		h = "kaffeprat"
+	}
+	return h
+}
+
+// --- Tailscale ---
+
+// tsRunner is implemented in tailscale.go (or a stub when built without Tailscale).
+type tsRunner interface {
+	Close()
+	Status(ctx context.Context) (TSStatus, error)
+}
+
+// ApplyTailscale starts or stops Tailscale to match the settings.
+func (m *Manager) ApplyTailscale() {
+	want := m.st.GetSetting("remote.tailscale.enabled", "") == "1"
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !want {
+		if m.ts != nil {
+			m.ts.Close()
+			m.ts = nil
+		}
+		m.tsStatus = TSStatus{State: "Stopped"}
+		return
+	}
+	if m.ts != nil {
+		return
+	}
+	if !tailscaleAvailable {
+		m.tsStatus = TSStatus{State: "Error", Error: "this build doesn't include Tailscale"}
+		return
+	}
+	r, err := startTailscale(filepath.Join(m.dataDir, "tailscale"), m.hostname(), m.st.GetSetting("remote.tailscale.authkey", ""), m.handler)
+	if err != nil {
+		m.tsStatus = TSStatus{State: "Error", Error: err.Error()}
+		return
+	}
+	m.ts = r
+	m.tsStatus = TSStatus{State: "Starting"}
+	// An auth key is only needed once; don't keep it around.
+	_ = m.st.SetSetting("remote.tailscale.authkey", "")
+}
+
+func (m *Manager) applyTSStatus() {
+	m.mu.Lock()
+	r := m.ts
+	m.mu.Unlock()
+	if r == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	s, err := r.Status(ctx)
+	m.mu.Lock()
+	if err != nil {
+		m.tsStatus.Error = err.Error()
+	} else {
+		m.tsStatus = s
+	}
+	m.mu.Unlock()
+}
+
+// LogoutTailscale forgets this computer's Tailscale identity.
+func (m *Manager) LogoutTailscale() error {
+	m.mu.Lock()
+	if m.ts != nil {
+		m.ts.Close()
+		m.ts = nil
+	}
+	m.mu.Unlock()
+	_ = m.st.SetSetting("remote.tailscale.enabled", "0")
+	return os.RemoveAll(filepath.Join(m.dataDir, "tailscale"))
+}
+
+// --- Cloudflare ---
+
+func (m *Manager) cloudflaredName() string {
+	if runtime.GOOS == "windows" {
+		return "cloudflared.exe"
+	}
+	return "cloudflared"
+}
+
+func (m *Manager) cloudflaredPath() string {
+	// A copy shipped next to Kaffeprat wins (the Windows build bundles one).
+	if exe, err := os.Executable(); err == nil {
+		p := filepath.Join(filepath.Dir(exe), m.cloudflaredName())
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	p := filepath.Join(m.toolsDir, m.cloudflaredName())
+	if _, err := os.Stat(p); err == nil {
+		return p
+	}
+	if p, err := exec.LookPath("cloudflared"); err == nil {
+		return p
+	}
+	return ""
+}
+
+// cloudflaredURL is the official download for this computer.
+func cloudflaredURL() (string, error) {
+	base := "https://github.com/cloudflare/cloudflared/releases/latest/download/"
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "windows/amd64":
+		return base + "cloudflared-windows-amd64.exe", nil
+	case "windows/arm64":
+		return base + "cloudflared-windows-arm64.exe", nil
+	case "linux/amd64":
+		return base + "cloudflared-linux-amd64", nil
+	case "linux/arm64":
+		return base + "cloudflared-linux-arm64", nil
+	}
+	return "", errors.New("download cloudflared yourself for this system and put it next to Kaffeprat")
+}
+
+func (m *Manager) ensureCloudflared(ctx context.Context) (string, error) {
+	if p := m.cloudflaredPath(); p != "" {
+		return p, nil
+	}
+	u, err := cloudflaredURL()
+	if err != nil {
+		return "", err
+	}
+	dest := filepath.Join(m.toolsDir, m.cloudflaredName())
+	m.setCF(func(s *CFStatus) { s.State = "Downloading cloudflared" })
+	if err := download.File(ctx, u, dest, nil, nil); err != nil {
+		return "", fmt.Errorf("couldn't download cloudflared: %w", err)
+	}
+	_ = os.Chmod(dest, 0o755)
+	return dest, nil
+}
+
+func (m *Manager) setCF(f func(*CFStatus)) {
+	m.mu.Lock()
+	f(&m.cfStatus)
+	m.mu.Unlock()
+}
+
+func (m *Manager) stopCFLocked() {
+	if m.cf != nil && m.cf.Process != nil {
+		_ = m.cf.Process.Kill()
+	}
+	m.cf = nil
+	m.cfStatus.State = "Stopped"
+	m.cfStatus.PublicURL = ""
+}
+
+var quickURL = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
+
+// ApplyCloudflare (re)starts or stops the Cloudflare tunnel to match the settings.
+func (m *Manager) ApplyCloudflare() {
+	want := m.st.GetSetting("remote.cloudflare.enabled", "") == "1"
+	mode := m.st.GetSetting("remote.cloudflare.mode", "quick")
+	token := m.st.GetSetting("remote.cloudflare.token", "")
+	m.mu.Lock()
+	m.stopCFLocked()
+	m.cfLog = nil
+	if !want {
+		m.mu.Unlock()
+		return
+	}
+	if mode == "token" && token == "" {
+		m.cfStatus = CFStatus{State: "Error", Error: "paste your tunnel token first"}
+		m.mu.Unlock()
+		return
+	}
+	m.cfStatus = CFStatus{State: "Starting"}
+	m.mu.Unlock()
+
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+		bin, err := m.ensureCloudflared(ctx)
+		cancel()
+		if err != nil {
+			m.setCF(func(s *CFStatus) { s.State, s.Error = "Error", err.Error() })
+			return
+		}
+		args := []string{"tunnel", "--no-autoupdate"}
+		if mode == "token" {
+			args = append(args, "run", "--token", token)
+		} else {
+			args = append(args, "--url", "http://127.0.0.1:"+strconv.Itoa(m.localPort))
+		}
+		cmd := exec.Command(bin, args...)
+		proc.HideWindow(cmd)
+		pr, pw, _ := os.Pipe()
+		cmd.Stdout, cmd.Stderr = pw, pw
+		if err := cmd.Start(); err != nil {
+			pw.Close()
+			m.setCF(func(s *CFStatus) { s.State, s.Error = "Error", err.Error() })
+			return
+		}
+		pw.Close()
+		m.mu.Lock()
+		m.cf = cmd
+		m.cfStatus.State = "Connecting"
+		m.mu.Unlock()
+		go func() {
+			sc := bufio.NewScanner(pr)
+			for sc.Scan() {
+				line := sc.Text()
+				m.mu.Lock()
+				if m.cf == cmd {
+					m.cfLog = append(m.cfLog, redact(line, token))
+					if len(m.cfLog) > 200 {
+						m.cfLog = m.cfLog[100:]
+					}
+					if u := quickURL.FindString(line); u != "" && mode == "quick" {
+						m.cfStatus.PublicURL = u
+					}
+					if regexp.MustCompile(`(?i)registered tunnel connection`).MatchString(line) {
+						m.cfStatus.State = "Running"
+					}
+				}
+				m.mu.Unlock()
+			}
+		}()
+		_ = cmd.Wait()
+		m.mu.Lock()
+		if m.cf == cmd {
+			m.cf = nil
+			m.cfStatus.State = "Stopped"
+			m.cfStatus.Error = "cloudflared stopped; check the log below"
+		}
+		m.mu.Unlock()
+	}()
+}
+
+func redact(line, token string) string {
+	if token != "" && len(token) > 8 {
+		return regexp.MustCompile(regexp.QuoteMeta(token)).ReplaceAllString(line, "[token]")
+	}
+	return line
+}
+
+// --- home network ---
+
+// privateIPs lists this computer's home-network IPv4 addresses (like 192.168.1.20).
+func privateIPs() []string {
+	var out []string
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	for _, a := range addrs {
+		ipn, ok := a.(*net.IPNet)
+		if !ok {
+			continue
+		}
+		ip := ipn.IP.To4()
+		if ip == nil || ip.IsLoopback() || !ip.IsPrivate() {
+			continue
+		}
+		out = append(out, ip.String())
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (m *Manager) stopLANLocked() {
+	for _, l := range m.lan {
+		_ = l.srv.Close()
+	}
+	m.lan = nil
+}
+
+// ApplyLAN listens on the home-network addresses when that's turned on.
+// It listens on each address separately so the local-only address keeps working as it is.
+func (m *Manager) ApplyLAN() {
+	want := m.st.GetSetting("remote.lan.enabled", "") == "1"
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLANLocked()
+	m.lanErr = ""
+	if !want {
+		return
+	}
+	ips := privateIPs()
+	if len(ips) == 0 {
+		m.lanErr = "this computer doesn't seem to be on a home network"
+		return
+	}
+	for _, ip := range ips {
+		ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(m.localPort)))
+		if err != nil {
+			m.lanErr = err.Error()
+			continue
+		}
+		srv := &http.Server{Handler: m.handler, ReadHeaderTimeout: 20 * time.Second}
+		go func() { _ = srv.Serve(ln) }()
+		m.lan = append(m.lan, &lanListener{ip: ip, srv: srv})
+	}
+}
+
+// refreshLAN re-listens if the computer's home-network address changed.
+func (m *Manager) refreshLAN() {
+	if m.st.GetSetting("remote.lan.enabled", "") != "1" {
+		return
+	}
+	m.mu.Lock()
+	var have []string
+	for _, l := range m.lan {
+		have = append(have, l.ip)
+	}
+	m.mu.Unlock()
+	if strings.Join(have, ",") != strings.Join(privateIPs(), ",") {
+		m.ApplyLAN()
+	}
+}

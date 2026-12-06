@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Kaffeprat</title>
+  <link rel="stylesheet" href="start.css">
+</head>
+<body>
+  <header class="hero">
+    <img src="icon.svg" alt="" width="84" height="84">
+    <h1>Kaffeprat</h1>
+    <p>Free, private AI chat. No accounts with big companies, no limits, no cost.</p>
+    <svg class="wave" viewBox="0 0 300 18" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 9 Q 37.5 1 75 9 T 150 9 T 225 9 T 300 9" stroke="rgba(255,255,255,.95)" />
+      <path d="M0 11 Q 37.5 4 75 11 T 150 11 T 225 11 T 300 11" stroke="#FFB300" />
+      <path d="M0 13 Q 37.5 7 75 13 T 150 13 T 225 13 T 300 13" stroke="#FF9A3C" />
+    </svg>
+  </header>
+
+  <main>
+    <div id="notice"></div>
+
+    <section class="card">
+      <h2>🖥️ My computers</h2>
+      <p class="hint">Chat with the AI models on your desktop, from anywhere. On the computer, open Kaffeprat → Settings → <b>Reach this computer from anywhere</b>, then scan the QR code with this phone’s camera.</p>
+      <div id="servers" class="list"></div>
+      <details id="add">
+        <summary class="btn">＋ Add a computer by address</summary>
+        <form id="add-form">
+          <label class="field"><span>Name</span><input class="input" name="name" placeholder="Office desktop"></label>
+          <label class="field"><span>Address</span><input class="input" name="url" placeholder="http://kaffeprat.tail1234.ts.net" inputmode="url" autocapitalize="none" required></label>
+          <p class="hint">Tailscale: http://kaffeprat.<i>your-tailnet</i>.ts.net · Home Wi-Fi: http://192.168.x.x:11500 · Cloudflare: https://ai.yourdomain.com</p>
+          <button class="btn primary">Save and connect</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>📱 On this phone</h2>
+      <p class="hint" id="local-about">Runs small models right here, even with no internet once they’re downloaded. Uses more battery while it’s thinking.</p>
+      <div id="local-status"></div>
+      <div class="row">
+        <button class="btn warm" id="local-start">Run on this phone</button>
+        <button class="btn" id="local-stop" hidden>Stop</button>
+      </div>
+      <details><summary class="hint">Show technical log</summary><pre id="local-log"></pre></details>
+    </section>
+
+    <section class="card small">
+      <label class="switch"><input type="checkbox" id="auto"> Open my last choice automatically</label>
+      <p class="hint" id="about"></p>
+    </section>
+  </main>
+  <script src="start.js"></script>
+</body>
+</html>

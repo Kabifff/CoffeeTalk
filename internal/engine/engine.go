@@ -1,0 +1,629 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+// Package engine installs llama.cpp (the same inference engine Jan uses) and runs one
+// llama-server process per loaded model, each listening only on 127.0.0.1.
+package engine
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Kabifff/Kaffeprat/internal/download"
+	"github.com/Kabifff/Kaffeprat/internal/proc"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+)
+
+// Variant is one llama.cpp build (CPU, Vulkan, CUDA...).
+type Variant struct {
+	ID      string `json:"id"`
+	Label   string `json:"label"`
+	Note    string `json:"note"`
+	pattern string // regexp for the release file name
+	cudart  string // regexp for the extra CUDA runtime file, if any
+}
+
+// Variants returns the builds that fit this computer, best general choice first.
+func Variants() []Variant {
+	switch runtime.GOOS + "/" + runtime.GOARCH {
+	case "windows/amd64":
+		return []Variant{
+			{ID: "win-vulkan-x64", Label: "Vulkan (AMD, NVIDIA, Intel graphics)", Note: "Works on almost any graphics card. Best first choice for Radeon cards.", pattern: `bin-win-vulkan-x64\.zip$`},
+			{ID: "win-rocm-x64", Label: "ROCm (AMD Radeon)", Note: "AMD's own toolkit. Can be faster on newer Radeon cards.", pattern: `bin-win-rocm-[\d.]+-x64\.zip$`},
+			{ID: "win-cuda12-x64", Label: "CUDA 12 (NVIDIA)", Note: "For NVIDIA cards with recent drivers.", pattern: `bin-win-cuda-12[\d.]*-x64\.zip$`, cudart: `^cudart-llama-bin-win-cuda-12[\d.]*-x64\.zip$`},
+			{ID: "win-cuda13-x64", Label: "CUDA 13 (NVIDIA)", Note: "For the newest NVIDIA cards and drivers.", pattern: `bin-win-cuda-13[\d.]*-x64\.zip$`, cudart: `^cudart-llama-bin-win-cuda-13[\d.]*-x64\.zip$`},
+			{ID: "win-cpu-x64", Label: "CPU only", Note: "No graphics card needed. Slowest.", pattern: `bin-win-cpu-x64\.zip$`},
+		}
+	case "windows/arm64":
+		return []Variant{
+			{ID: "win-vulkan-arm64", Label: "Vulkan", pattern: `bin-win-vulkan-arm64\.zip$`},
+			{ID: "win-cpu-arm64", Label: "CPU only", pattern: `bin-win-cpu-arm64\.zip$`},
+		}
+	case "linux/amd64":
+		return []Variant{
+			{ID: "ubuntu-vulkan-x64", Label: "Vulkan", pattern: `bin-ubuntu-vulkan-x64\.tar\.gz$`},
+			{ID: "ubuntu-x64", Label: "CPU only", pattern: `bin-ubuntu-x64\.tar\.gz$`},
+		}
+	case "linux/arm64":
+		return []Variant{
+			{ID: "ubuntu-arm64", Label: "CPU only", pattern: `bin-ubuntu-arm64\.tar\.gz$`},
+			{ID: "ubuntu-vulkan-arm64", Label: "Vulkan", pattern: `bin-ubuntu-vulkan-arm64\.tar\.gz$`},
+		}
+	case "darwin/arm64":
+		return []Variant{{ID: "macos-arm64", Label: "Apple Silicon (Metal)", pattern: `bin-macos-arm64\.tar\.gz$`}}
+	case "darwin/amd64":
+		return []Variant{{ID: "macos-x64", Label: "Intel Mac", pattern: `bin-macos-x64\.tar\.gz$`}}
+	}
+	return nil
+}
+
+// InstallState reports an engine install in progress.
+type InstallState struct {
+	Active  bool   `json:"active"`
+	Variant string `json:"variant"`
+	Stage   string `json:"stage"`
+	Done    int64  `json:"done"`
+	Total   int64  `json:"total"`
+	Error   string `json:"error"`
+}
+
+// Runner is one llama-server process serving one model.
+type Runner struct {
+	ModelID  string    `json:"modelId"`
+	Port     int       `json:"port"`
+	Started  time.Time `json:"started"`
+	LastUsed time.Time `json:"lastUsed"`
+	cmd      *exec.Cmd
+	exited   chan struct{}
+	logs     *tail
+}
+
+// Base is the runner's local URL.
+func (r *Runner) Base() string { return "http://127.0.0.1:" + strconv.Itoa(r.Port) }
+
+// Manager owns the engine install and running models.
+type Manager struct {
+	Dir         string        // where builds are unpacked
+	FixedBinary string        // set on Android, where the engine ships inside the app
+	MaxLoaded   int           // how many models may stay loaded at once
+	IdleTimeout time.Duration // unload a model after this long unused
+	st          *store.Store
+
+	mu      sync.Mutex
+	runners map[string]*Runner
+	loading map[string]*loadCall
+	install InstallState
+}
+
+type loadCall struct {
+	done chan struct{}
+	r    *Runner
+	err  error
+}
+
+// New makes a manager and starts the idle unloader.
+func New(dir, fixed string, st *store.Store) *Manager {
+	m := &Manager{Dir: dir, FixedBinary: fixed, MaxLoaded: 1, IdleTimeout: 15 * time.Minute, st: st,
+		runners: map[string]*Runner{}, loading: map[string]*loadCall{}}
+	if n, err := strconv.Atoi(st.GetSetting("engine.maxLoaded", "1")); err == nil && n > 0 {
+		m.MaxLoaded = n
+	}
+	if n, err := strconv.Atoi(st.GetSetting("engine.idleMinutes", "15")); err == nil && n > 0 {
+		m.IdleTimeout = time.Duration(n) * time.Minute
+	}
+	go m.reaper()
+	return m
+}
+
+// Binary returns the llama-server path, or "" if no engine is installed.
+// Order: a fixed path (Android), one installed from Settings, then one shipped next to the program
+// (the Windows installer and portable zip include the Vulkan build in an "engine" folder).
+func (m *Manager) Binary() string {
+	if m.FixedBinary != "" {
+		return m.FixedBinary
+	}
+	if p := m.st.GetSetting("engine.path", ""); p != "" {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if p, _ := shippedEngine(); p != "" {
+		return p
+	}
+	return ""
+}
+
+// shippedEngine finds an engine folder next to the Kaffeprat program, and its version label.
+func shippedEngine() (path, version string) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", ""
+	}
+	dir := filepath.Join(filepath.Dir(exe), "engine")
+	if _, err := os.Stat(dir); err != nil {
+		return "", ""
+	}
+	p, err := findServer(dir)
+	if err != nil {
+		return "", ""
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "version.txt")); err == nil {
+		version = strings.TrimSpace(string(b))
+	}
+	return p, version
+}
+
+// Status describes the engine for the Settings screen.
+type Status struct {
+	Installed bool         `json:"installed"`
+	Bundled   bool         `json:"bundled"`
+	Version   string       `json:"version"`
+	Variant   string       `json:"variant"`
+	Variants  []Variant    `json:"variants"`
+	Install   InstallState `json:"install"`
+	Running   []Runner     `json:"running"`
+	MaxLoaded int          `json:"maxLoaded"`
+	IdleMins  int          `json:"idleMinutes"`
+}
+
+// Status returns the current engine status.
+func (m *Manager) Status() Status {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := Status{Installed: m.Binary() != "", Bundled: m.FixedBinary != "", Version: m.st.GetSetting("engine.version", ""),
+		Variant: m.st.GetSetting("engine.variant", ""), Variants: Variants(), Install: m.install,
+		MaxLoaded: m.MaxLoaded, IdleMins: int(m.IdleTimeout / time.Minute)}
+	if s.Bundled {
+		s.Version = "bundled"
+	} else if s.Installed && m.st.GetSetting("engine.path", "") == "" {
+		// Using the copy that came with the installer.
+		_, v := shippedEngine()
+		s.Version = strings.TrimSpace(v + " (included)")
+		if s.Variant == "" && len(s.Variants) > 0 {
+			s.Variant = s.Variants[0].ID
+		}
+	}
+	for _, r := range m.runners {
+		s.Running = append(s.Running, *r)
+	}
+	sort.Slice(s.Running, func(i, j int) bool { return s.Running[i].ModelID < s.Running[j].ModelID })
+	return s
+}
+
+// SetLimits changes how many models stay loaded and the idle timeout.
+func (m *Manager) SetLimits(maxLoaded, idleMinutes int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if maxLoaded > 0 {
+		m.MaxLoaded = maxLoaded
+		_ = m.st.SetSetting("engine.maxLoaded", strconv.Itoa(maxLoaded))
+	}
+	if idleMinutes > 0 {
+		m.IdleTimeout = time.Duration(idleMinutes) * time.Minute
+		_ = m.st.SetSetting("engine.idleMinutes", strconv.Itoa(idleMinutes))
+	}
+}
+
+// --- installing ---
+
+type ghRelease struct {
+	TagName string `json:"tag_name"`
+	Assets  []struct {
+		Name string `json:"name"`
+		URL  string `json:"browser_download_url"`
+		Size int64  `json:"size"`
+	} `json:"assets"`
+}
+
+// ReleaseAPI is the GitHub API address for llama.cpp releases (a variable so tests can swap it).
+var ReleaseAPI = "https://api.github.com/repos/ggml-org/llama.cpp/releases/latest"
+
+// Install downloads and unpacks the latest llama.cpp build for the chosen variant, in the background.
+func (m *Manager) Install(variantID string) error {
+	if m.FixedBinary != "" {
+		return errors.New("this version of Kaffeprat comes with its engine built in")
+	}
+	var v *Variant
+	for _, x := range Variants() {
+		if x.ID == variantID {
+			x := x
+			v = &x
+		}
+	}
+	if v == nil {
+		return fmt.Errorf("unknown engine type %q for this computer", variantID)
+	}
+	m.mu.Lock()
+	if m.install.Active {
+		m.mu.Unlock()
+		return errors.New("an engine install is already running")
+	}
+	m.install = InstallState{Active: true, Variant: variantID, Stage: "Checking for the newest llama.cpp"}
+	m.mu.Unlock()
+	go func() {
+		err := m.doInstall(*v)
+		m.mu.Lock()
+		m.install.Active = false
+		if err != nil {
+			m.install.Error = err.Error()
+			m.install.Stage = "Failed"
+		} else {
+			m.install.Stage = "Installed"
+		}
+		m.mu.Unlock()
+	}()
+	return nil
+}
+
+func (m *Manager) setStage(stage string, done, total int64) {
+	m.mu.Lock()
+	m.install.Stage, m.install.Done, m.install.Total = stage, done, total
+	m.mu.Unlock()
+}
+
+func (m *Manager) doInstall(v Variant) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ReleaseAPI, nil)
+	req.Header.Set("User-Agent", download.UserAgent)
+	req.Header.Set("Accept", "application/vnd.github+json")
+	resp, err := download.Client.Do(req)
+	if err != nil {
+		return fmt.Errorf("couldn't reach GitHub: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("GitHub answered %s; try again in a few minutes", resp.Status)
+	}
+	var rel ghRelease
+	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {
+		return err
+	}
+	find := func(pattern string) (name, url string) {
+		re := regexp.MustCompile(pattern)
+		for _, a := range rel.Assets {
+			if re.MatchString(a.Name) {
+				return a.Name, a.URL
+			}
+		}
+		return "", ""
+	}
+	name, url := find(v.pattern)
+	if url == "" {
+		return fmt.Errorf("llama.cpp %s has no %s build", rel.TagName, v.Label)
+	}
+	target := filepath.Join(m.Dir, rel.TagName+"-"+v.ID)
+	tmp := filepath.Join(m.Dir, "downloads")
+	archive := filepath.Join(tmp, name)
+	m.setStage("Downloading "+name, 0, 0)
+	if err := download.File(ctx, url, archive, nil, func(d, t int64) { m.setStage("Downloading "+name, d, t) }); err != nil {
+		return err
+	}
+	m.setStage("Unpacking", 0, 0)
+	_ = os.RemoveAll(target)
+	if err := download.Extract(archive, target); err != nil {
+		return err
+	}
+	_ = os.Remove(archive)
+	if v.cudart != "" {
+		if cname, curl := find(v.cudart); curl != "" {
+			carch := filepath.Join(tmp, cname)
+			m.setStage("Downloading NVIDIA runtime", 0, 0)
+			if err := download.File(ctx, curl, carch, nil, func(d, t int64) { m.setStage("Downloading NVIDIA runtime", d, t) }); err != nil {
+				return err
+			}
+			bin, _ := findServer(target)
+			if err := download.Extract(carch, filepath.Dir(bin)); err != nil {
+				return err
+			}
+			_ = os.Remove(carch)
+		}
+	}
+	bin, err := findServer(target)
+	if err != nil {
+		return err
+	}
+	_ = os.Chmod(bin, 0o755)
+	m.StopAll()
+	old := m.st.GetSetting("engine.dir", "")
+	_ = m.st.SetSetting("engine.path", bin)
+	_ = m.st.SetSetting("engine.dir", target)
+	_ = m.st.SetSetting("engine.version", rel.TagName)
+	_ = m.st.SetSetting("engine.variant", v.ID)
+	if old != "" && old != target && strings.HasPrefix(old, m.Dir) {
+		_ = os.RemoveAll(old)
+	}
+	return nil
+}
+
+func findServer(dir string) (string, error) {
+	want := "llama-server"
+	if runtime.GOOS == "windows" {
+		want += ".exe"
+	}
+	var found string
+	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && d.Name() == want && found == "" {
+			found = p
+		}
+		return nil
+	})
+	if found == "" {
+		return "", errors.New("the download didn't contain llama-server")
+	}
+	return found, nil
+}
+
+// --- running models ---
+
+// ModelSettings are per-model engine options.
+type ModelSettings struct {
+	Context   int    `json:"ctx"`       // 0 = let llama.cpp fit it to memory
+	GPULayers string `json:"gpuLayers"` // "", "auto", "all" or a number
+	Parallel  int    `json:"parallel"`
+	ExtraArgs string `json:"extraArgs"`
+}
+
+// ParseSettings reads a model's settings JSON.
+func ParseSettings(js string) ModelSettings {
+	var s ModelSettings
+	_ = json.Unmarshal([]byte(js), &s)
+	return s
+}
+
+// Ensure makes sure the model is loaded and returns its runner.
+func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, error) {
+	m.mu.Lock()
+	if r, ok := m.runners[model.ID]; ok {
+		r.LastUsed = time.Now()
+		m.mu.Unlock()
+		return r, nil
+	}
+	if lc, ok := m.loading[model.ID]; ok {
+		m.mu.Unlock()
+		select {
+		case <-lc.done:
+			return lc.r, lc.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	lc := &loadCall{done: make(chan struct{})}
+	m.loading[model.ID] = lc
+	// Make room: unload the least recently used models.
+	for len(m.runners) >= m.MaxLoaded {
+		var oldest *Runner
+		for _, r := range m.runners {
+			if oldest == nil || r.LastUsed.Before(oldest.LastUsed) {
+				oldest = r
+			}
+		}
+		m.stopLocked(oldest.ModelID)
+	}
+	m.mu.Unlock()
+
+	r, err := m.start(model)
+	m.mu.Lock()
+	delete(m.loading, model.ID)
+	if err == nil {
+		m.runners[model.ID] = r
+	}
+	m.mu.Unlock()
+	lc.r, lc.err = r, err
+	close(lc.done)
+	return r, err
+}
+
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+func (m *Manager) start(model *store.Model) (*Runner, error) {
+	bin := m.Binary()
+	if bin == "" {
+		return nil, errors.New("no engine installed yet: open Settings → Engine and install one")
+	}
+	if _, err := os.Stat(model.Path); err != nil {
+		return nil, fmt.Errorf("the model file is missing: %s", model.Path)
+	}
+	port, err := freePort()
+	if err != nil {
+		return nil, err
+	}
+	set := ParseSettings(model.Settings)
+	args := []string{"-m", model.Path, "--host", "127.0.0.1", "--port", strconv.Itoa(port), "--alias", model.ID, "--no-webui"}
+	if model.MMProj != "" {
+		args = append(args, "--mmproj", model.MMProj)
+	}
+	if set.Context > 0 {
+		args = append(args, "-c", strconv.Itoa(set.Context))
+	}
+	if set.GPULayers != "" {
+		args = append(args, "-ngl", set.GPULayers)
+	}
+	if set.Parallel > 0 {
+		args = append(args, "-np", strconv.Itoa(set.Parallel))
+	}
+	args = append(args, SplitArgs(set.ExtraArgs)...)
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = filepath.Dir(bin)
+	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(bin))
+	proc.HideWindow(cmd)
+	logs := newTail(60)
+	cmd.Stdout = logs
+	cmd.Stderr = logs
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("couldn't start the engine: %w", err)
+	}
+	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), cmd: cmd, exited: make(chan struct{}), logs: logs}
+	go func() {
+		_ = cmd.Wait()
+		close(r.exited)
+		m.mu.Lock()
+		if cur, ok := m.runners[model.ID]; ok && cur == r {
+			delete(m.runners, model.ID)
+		}
+		m.mu.Unlock()
+	}()
+	// Wait until the model is loaded and the server answers /health with 200.
+	deadline := time.Now().Add(15 * time.Minute)
+	client := &http.Client{Timeout: 3 * time.Second}
+	for time.Now().Before(deadline) {
+		select {
+		case <-r.exited:
+			return nil, fmt.Errorf("the engine stopped while loading %s. Last output:\n%s", model.Name, logs.String())
+		case <-time.After(400 * time.Millisecond):
+		}
+		resp, err := client.Get(r.Base() + "/health")
+		if err == nil {
+			io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				return r, nil
+			}
+		}
+	}
+	_ = cmd.Process.Kill()
+	return nil, errors.New("the model took too long to load")
+}
+
+// Touch marks a model as just used.
+func (m *Manager) Touch(id string) {
+	m.mu.Lock()
+	if r, ok := m.runners[id]; ok {
+		r.LastUsed = time.Now()
+	}
+	m.mu.Unlock()
+}
+
+// Stop unloads one model.
+func (m *Manager) Stop(id string) {
+	m.mu.Lock()
+	m.stopLocked(id)
+	m.mu.Unlock()
+}
+
+func (m *Manager) stopLocked(id string) {
+	r, ok := m.runners[id]
+	if !ok {
+		return
+	}
+	delete(m.runners, id)
+	if r.cmd.Process != nil {
+		_ = r.cmd.Process.Kill()
+	}
+}
+
+// StopAll unloads every model (used on exit and engine changes).
+func (m *Manager) StopAll() {
+	m.mu.Lock()
+	for id := range m.runners {
+		m.stopLocked(id)
+	}
+	m.mu.Unlock()
+}
+
+// Logs returns recent engine output for a loaded model.
+func (m *Manager) Logs(id string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.runners[id]; ok {
+		return r.logs.String()
+	}
+	return ""
+}
+
+func (m *Manager) reaper() {
+	for range time.Tick(30 * time.Second) {
+		m.mu.Lock()
+		for id, r := range m.runners {
+			if time.Since(r.LastUsed) > m.IdleTimeout {
+				m.stopLocked(id)
+			}
+		}
+		m.mu.Unlock()
+	}
+}
+
+// SplitArgs splits a command line on spaces, keeping "quoted parts" together.
+func SplitArgs(s string) []string {
+	var out []string
+	var cur strings.Builder
+	inQ := rune(0)
+	for _, r := range s {
+		switch {
+		case inQ != 0 && r == inQ:
+			inQ = 0
+		case inQ == 0 && (r == '"' || r == '\''):
+			inQ = r
+		case inQ == 0 && (r == ' ' || r == '\t' || r == '\n'):
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// tail keeps the last n lines of output.
+type tail struct {
+	mu    sync.Mutex
+	lines []string
+	n     int
+	part  string
+}
+
+func newTail(n int) *tail { return &tail{n: n} }
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	sc := bufio.NewScanner(strings.NewReader(t.part + string(p)))
+	t.part = ""
+	var lines []string
+	for sc.Scan() {
+		lines = append(lines, sc.Text())
+	}
+	if len(p) > 0 && p[len(p)-1] != '\n' && len(lines) > 0 {
+		t.part = lines[len(lines)-1]
+		lines = lines[:len(lines)-1]
+	}
+	t.lines = append(t.lines, lines...)
+	if len(t.lines) > t.n {
+		t.lines = t.lines[len(t.lines)-t.n:]
+	}
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.Join(append(append([]string{}, t.lines...), t.part), "\n")
+}

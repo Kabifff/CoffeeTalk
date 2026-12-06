@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kp_green">#10A250</color>
+    <color name="kp_river">#0091D5</color>
+    <color name="kp_lilac">#5B4BFF</color>
+    <color name="kp_cream">#FFF7EA</color>
+    <style name="Theme.Kaffeprat" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/kp_green</item>
+        <item name="android:colorAccent">@color/kp_green</item>
+        <item name="android:colorPrimary">@color/kp_green</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

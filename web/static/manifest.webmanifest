@@ -1,0 +1,26 @@
+{
+  "name": "Kaffeprat",
+  "short_name": "Kaffeprat",
+  "description": "Free, private AI chat that runs on your own computer.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FFF7EA",
+  "theme_color": "#10A250",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

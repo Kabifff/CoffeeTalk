@@ -1,0 +1,351 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+package server
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/models"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/web"
+)
+
+// When KP_FAKE_LLAMA is set, the test binary pretends to be llama-server, so the engine
+// manager can start it like the real thing.
+func TestMain(m *testing.M) {
+	if os.Getenv("KP_FAKE_LLAMA") == "1" {
+		fakeLlama()
+		return
+	}
+	os.Exit(m.Run())
+}
+
+func fakeLlama() {
+	fs := flag.NewFlagSet("llama", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	port := fs.String("port", "0", "")
+	fs.String("m", "", "")
+	fs.String("host", "", "")
+	fs.String("alias", "", "")
+	fs.Bool("no-webui", false, "")
+	_ = fs.Parse(os.Args[1:])
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"ok"}`)) })
+	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Messages []map[string]any `json:"messages"`
+			Stream   bool             `json:"stream"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		last := fmt.Sprint(req.Messages[len(req.Messages)-1]["content"])
+		reply := "You said: " + last
+		if !req.Stream {
+			json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"role": "assistant", "content": reply}}}})
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"reasoning_content":"hmm"}}]}`)
+		for _, word := range strings.SplitAfter(reply, " ") {
+			b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": word}}}})
+			fmt.Fprintf(w, "data: %s\n\n", b)
+		}
+		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[],"timings":{"predicted_n":5,"predicted_per_second":42.5}}`)
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	_ = http.ListenAndServe("127.0.0.1:"+*port, mux)
+}
+
+type harness struct {
+	t   *testing.T
+	ts  *httptest.Server
+	st  *store.Store
+	dir string
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "kp.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	self, _ := os.Executable()
+	t.Setenv("KP_FAKE_LLAMA", "1")
+	eng := engine.New(filepath.Join(dir, "engine"), self, st)
+	t.Cleanup(eng.StopAll)
+	mods := models.NewManager(filepath.Join(dir, "models"), st)
+	opts := config.Options{DataDir: dir, Listen: "127.0.0.1:0"}
+	srv := New(opts, st, eng, mods, web.Static())
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return &harness{t: t, ts: ts, st: st, dir: dir}
+}
+
+// client is one signed-in person (cookies kept in a jar, like a browser).
+type client struct {
+	h   *harness
+	c   *http.Client
+	key string
+}
+
+func (h *harness) client() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{h: h, c: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
+}
+
+func (c *client) do(method, path string, body any, out any) int {
+	c.h.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, c.h.ts.URL+path, rd)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Kaffeprat", "1")
+	if c.key != "" {
+		req.Header.Set("Authorization", "Bearer "+c.key)
+	}
+	resp, err := c.c.Do(req)
+	if err != nil {
+		c.h.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if out != nil {
+		if err := json.Unmarshal(data, out); err != nil {
+			c.h.t.Fatalf("%s %s: bad JSON %q", method, path, data)
+		}
+	}
+	return resp.StatusCode
+}
+
+func (h *harness) addModel(t *testing.T) string {
+	p := filepath.Join(h.dir, "tiny.gguf")
+	os.WriteFile(p, []byte("GGUF fake model"), 0o644)
+	if err := h.st.SaveModel(&store.Model{ID: "tiny", Name: "Tiny", Source: "file", Path: p}); err != nil {
+		t.Fatal(err)
+	}
+	return "tiny"
+}
+
+func TestAccountsPrivacyAndSharing(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	if code := admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio", "displayName": "Chris"}, nil); code != 200 {
+		t.Fatalf("setup: %d", code)
+	}
+	if code := admin.do("POST", "/api/setup", map[string]string{"username": "x", "password": "coffee-and-radio"}, nil); code != http.StatusConflict {
+		t.Fatalf("second setup should be refused, got %d", code)
+	}
+	// Admin makes an account for someone else.
+	if code := admin.do("POST", "/api/admin/users", map[string]any{"username": "courtney", "password": "pollinators-2026", "displayName": "Courtney"}, nil); code != 200 {
+		t.Fatalf("create user: %d", code)
+	}
+	if code := admin.do("POST", "/api/admin/users", map[string]any{"username": "short", "password": "123"}, nil); code != 400 {
+		t.Fatalf("short password should be refused, got %d", code)
+	}
+	other := h.client()
+	if code := other.do("POST", "/api/login", map[string]string{"username": "courtney", "password": "wrong-password!"}, nil); code != 401 {
+		t.Fatalf("wrong password: %d", code)
+	}
+	if code := other.do("POST", "/api/login", map[string]string{"username": "Courtney", "password": "pollinators-2026"}, nil); code != 200 {
+		t.Fatalf("login: %d", code)
+	}
+	// Regular users can't use admin pages.
+	if code := other.do("GET", "/api/admin/users", nil, nil); code != 403 {
+		t.Fatalf("non-admin got admin page: %d", code)
+	}
+	// Each person's chats are private.
+	var chat store.Chat
+	admin.do("POST", "/api/chats", map[string]string{"title": "Antenna plans"}, &chat)
+	if code := other.do("GET", "/api/chats/"+chat.ID, nil, nil); code != 404 {
+		t.Fatalf("other user could open a private chat: %d", code)
+	}
+	var list []store.Chat
+	other.do("GET", "/api/chats", nil, &list)
+	if len(list) != 0 {
+		t.Fatalf("other user sees %d chats", len(list))
+	}
+	var hits []store.SearchHit
+	other.do("GET", "/api/search?q=Antenna", nil, &hits)
+	if len(hits) != 0 {
+		t.Fatal("search leaked a private chat")
+	}
+	// Share read-only.
+	var people []map[string]any
+	admin.do("GET", "/api/people", nil, &people)
+	if len(people) != 1 {
+		t.Fatalf("people: %v", people)
+	}
+	oid := int64(people[0]["id"].(float64))
+	admin.do("PUT", "/api/chats/"+chat.ID+"/shares", []store.Share{{UserID: oid, CanWrite: false}}, nil)
+	var got map[string]json.RawMessage
+	if code := other.do("GET", "/api/chats/"+chat.ID, nil, &got); code != 200 {
+		t.Fatalf("shared chat not readable: %d", code)
+	}
+	if code := other.do("PATCH", "/api/chats/"+chat.ID, map[string]string{"title": "hacked"}, nil); code != 403 {
+		t.Fatalf("read-only share allowed a change: %d", code)
+	}
+	if code := other.do("DELETE", "/api/chats/"+chat.ID, nil, nil); code != 403 {
+		t.Fatalf("non-owner deleted a chat: %d", code)
+	}
+	// Unshare, then share whole history.
+	admin.do("PUT", "/api/chats/"+chat.ID+"/shares", []store.Share{}, nil)
+	if code := other.do("GET", "/api/chats/"+chat.ID, nil, nil); code != 404 {
+		t.Fatal("unsharing didn't work")
+	}
+	admin.do("PUT", "/api/me/history-sharing", map[string]any{"viewers": []int64{oid}}, nil)
+	if code := other.do("GET", "/api/chats/"+chat.ID, nil, nil); code != 200 {
+		t.Fatal("history sharing didn't work")
+	}
+	// The admin still can't read Courtney's chats.
+	var hers store.Chat
+	other.do("POST", "/api/chats", map[string]string{"title": "Garden"}, &hers)
+	if code := admin.do("GET", "/api/chats/"+hers.ID, nil, nil); code != 404 {
+		t.Fatal("admin could read someone else's chat")
+	}
+	// CSRF guard: a cookie request without our header is refused.
+	req, _ := http.NewRequest("POST", h.ts.URL+"/api/chats", strings.NewReader(`{}`))
+	resp, _ := admin.c.Do(req)
+	if resp.StatusCode != 403 {
+		t.Fatalf("missing header allowed: %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+	// Last admin can't be removed.
+	var me store.User
+	admin.do("GET", "/api/me", nil, &me)
+	if code := admin.do("PATCH", fmt.Sprintf("/api/admin/users/%d", me.ID), map[string]any{"isAdmin": false}, nil); code != 400 {
+		t.Fatalf("removed the only admin: %d", code)
+	}
+}
+
+func TestChatStreamingAndCompatAPIs(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	model := h.addModel(t)
+	var chat store.Chat
+	admin.do("POST", "/api/chats", map[string]string{"model": model}, &chat)
+
+	b, _ := json.Marshal(map[string]string{"content": "hello mesh"})
+	req, _ := http.NewRequest("POST", h.ts.URL+"/api/chats/"+chat.ID+"/messages", bytes.NewReader(b))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Kaffeprat", "1")
+	resp, err := admin.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var types []string
+	var text, reasoning string
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		line := sc.Text()
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		var ev event
+		json.Unmarshal([]byte(line[6:]), &ev)
+		types = append(types, ev.Type)
+		switch ev.Type {
+		case "delta":
+			text += ev.Text
+		case "reasoning":
+			reasoning += ev.Text
+		case "error":
+			t.Fatalf("stream error: %s", ev.Text)
+		}
+	}
+	resp.Body.Close()
+	if text != "You said: hello mesh" || reasoning != "hmm" {
+		t.Fatalf("got %q / %q (%v)", text, reasoning, types)
+	}
+	if types[len(types)-1] != "done" {
+		t.Fatalf("no done event: %v", types)
+	}
+	var full struct {
+		Chat     store.Chat      `json:"chat"`
+		Messages []store.Message `json:"messages"`
+	}
+	admin.do("GET", "/api/chats/"+chat.ID, nil, &full)
+	if len(full.Messages) != 2 || full.Messages[1].Content != "You said: hello mesh" || full.Messages[1].Tokens != 5 {
+		t.Fatalf("saved messages wrong: %+v", full.Messages)
+	}
+	if full.Chat.Title != "hello mesh" {
+		t.Fatalf("title not set from first message: %q", full.Chat.Title)
+	}
+
+	// OpenAI-compatible API needs a key.
+	api := h.client()
+	if code := api.do("GET", "/v1/models", nil, nil); code != 401 {
+		t.Fatalf("no-key request allowed: %d", code)
+	}
+	var key struct {
+		Secret string `json:"secret"`
+	}
+	admin.do("POST", "/api/me/keys", map[string]string{"name": "test"}, &key)
+	api.key = key.Secret
+	var oai struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if code := api.do("POST", "/v1/chat/completions", map[string]any{"model": "tiny", "messages": []map[string]string{{"role": "user", "content": "ping"}}}, &oai); code != 200 {
+		t.Fatalf("openai proxy: %d", code)
+	}
+	if oai.Choices[0].Message.Content != "You said: ping" {
+		t.Fatalf("openai reply: %+v", oai)
+	}
+	// Ollama-compatible API from this computer works without a key.
+	ol := h.client()
+	var tags struct {
+		Models []map[string]any `json:"models"`
+	}
+	if code := ol.do("GET", "/api/tags", nil, &tags); code != 200 || len(tags.Models) != 1 {
+		t.Fatalf("ollama tags: %d %v", code, tags)
+	}
+	var och map[string]any
+	f := false
+	if code := ol.do("POST", "/api/chat", map[string]any{"model": "tiny", "stream": &f, "messages": []map[string]string{{"role": "user", "content": "yo"}}}, &och); code != 200 {
+		t.Fatalf("ollama chat: %d", code)
+	}
+	if och["message"].(map[string]any)["content"] != "You said: yo" {
+		t.Fatalf("ollama reply: %v", och)
+	}
+}
+
+func TestRemoteAddressesAreNotLocal(t *testing.T) {
+	r := httptest.NewRequest("GET", "/", nil)
+	r.RemoteAddr = "127.0.0.1:5555"
+	if !IsLocal(r) {
+		t.Fatal("loopback should be local")
+	}
+	r.Header.Set("Cf-Connecting-Ip", "203.0.113.9")
+	if IsLocal(r) {
+		t.Fatal("tunnel traffic must not count as local")
+	}
+	r2 := httptest.NewRequest("GET", "/", nil)
+	r2.RemoteAddr = "100.101.102.103:4444"
+	if IsLocal(r2) {
+		t.Fatal("tailscale traffic must not count as local")
+	}
+}

@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+// Kaffeprat: free, private AI chat that runs on your own computer.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/Kabifff/Kaffeprat/internal/auth"
+	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/Kaffeprat/internal/desktop"
+	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/models"
+	"github.com/Kabifff/Kaffeprat/internal/remote"
+	"github.com/Kabifff/Kaffeprat/internal/server"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/Kaffeprat/web"
+)
+
+// DefaultPort is where Kaffeprat listens on this computer.
+const DefaultPort = 11500
+
+const usage = `Kaffeprat %s — free, private AI chat on your own computer.
+
+Usage:
+  kaffeprat                    Start (opens the app window on Windows)
+  kaffeprat serve              Start the server only (no window)
+  kaffeprat models             List the free model catalog and installed models
+  kaffeprat pull <model-id>    Download a model from the catalog (e.g. qwen3.5-9b)
+  kaffeprat engine [type]      Install or update the llama.cpp engine
+  kaffeprat launch claude      Run Claude Code using your Kaffeprat models
+  kaffeprat reset-password <username>
+  kaffeprat version
+
+Options (put them before the command):
+`
+
+type app struct {
+	opts   config.Options
+	st     *store.Store
+	eng    *engine.Manager
+	mods   *models.Manager
+	srv    *server.Server
+	remote *remote.Manager
+	port   int
+	// trayOnly starts with just the tray icon (used when Kaffeprat starts with Windows).
+	trayOnly bool
+}
+
+func main() {
+	var opts config.Options
+	var noWindow, trayOnly bool
+	flag.StringVar(&opts.DataDir, "data", "", "data folder (default: per-user app data, or ./data in portable mode)")
+	flag.StringVar(&opts.Listen, "listen", "", fmt.Sprintf("address to listen on (default 127.0.0.1:%d)", DefaultPort))
+	flag.BoolVar(&opts.Portable, "portable", false, "keep all data next to the program")
+	flag.StringVar(&opts.LlamaServer, "llama-server", "", "use this llama-server program instead of installing one")
+	flag.BoolVar(&opts.Mobile, "mobile", false, "running inside the Android app")
+	flag.BoolVar(&noWindow, "no-window", false, "don't open the app window")
+	flag.BoolVar(&trayOnly, "tray", false, "start in the tray without opening the window (Windows)")
+	flag.Usage = func() {
+		fmt.Fprintf(os.Stderr, usage, config.Version)
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if !opts.Portable {
+		opts.Portable = config.IsPortable()
+	}
+	if opts.DataDir == "" {
+		opts.DataDir = config.DefaultDataDir(opts.Portable)
+	}
+	if opts.Listen == "" {
+		opts.Listen = "127.0.0.1:" + strconv.Itoa(DefaultPort)
+	}
+	if err := os.MkdirAll(opts.DataDir, 0o755); err != nil {
+		fatal(err)
+	}
+	fixAndroidNetwork()
+
+	cmd := flag.Arg(0)
+	switch cmd {
+	case "version":
+		fmt.Println("Kaffeprat", config.Version)
+		return
+	case "help", "-h", "--help":
+		flag.Usage()
+		return
+	}
+
+	a, err := open(opts)
+	if err != nil {
+		fatal(err)
+	}
+	defer a.st.Close()
+
+	switch cmd {
+	case "", "serve", "desktop":
+		withWindow := cmd != "serve" && !noWindow && desktop.Available
+		a.trayOnly = trayOnly
+		if err := a.run(withWindow); err != nil {
+			fatal(err)
+		}
+	case "models", "list":
+		a.listModels()
+	case "pull":
+		a.pull(flag.Arg(1))
+	case "engine":
+		a.installEngine(flag.Arg(1))
+	case "reset-password":
+		a.resetPassword(flag.Arg(1))
+	case "launch":
+		a.launch(flag.Arg(1), flag.Args()[min(2, len(flag.Args())):])
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown command %q.\n\n", cmd)
+		flag.Usage()
+		os.Exit(2)
+	}
+}
+
+func fatal(err error) {
+	log.SetFlags(0)
+	desktop.ShowError("Kaffeprat", err.Error())
+	log.Fatal("Kaffeprat: ", err)
+}
+
+func open(opts config.Options) (*app, error) {
+	st, err := store.Open(opts.DBPath())
+	if err != nil {
+		return nil, fmt.Errorf("opening the database: %w", err)
+	}
+	_, portStr, err := net.SplitHostPort(opts.Listen)
+	if err != nil {
+		return nil, fmt.Errorf("bad --listen address: %w", err)
+	}
+	port, _ := strconv.Atoi(portStr)
+	a := &app{opts: opts, st: st, port: port}
+	a.eng = engine.New(opts.EngineDir(), opts.LlamaServer, st)
+	a.mods = models.NewManager(opts.ModelsDir(), st)
+	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())
+	return a, nil
+}
+
+// run starts the web server (and remote access, and the window on Windows).
+func (a *app) run(withWindow bool) error {
+	ln, err := net.Listen("tcp", a.opts.Listen)
+	if err != nil {
+		// Already running? Then just open a window onto it.
+		if alreadyRunning(a.opts.Listen) {
+			if a.trayOnly {
+				return nil
+			}
+			if withWindow {
+				desktop.OpenWindowOnly("http://"+a.opts.Listen+"/", a.opts.DataDir)
+				return nil
+			}
+			return errors.New("Kaffeprat is already running at http://" + a.opts.Listen)
+		}
+		return fmt.Errorf("couldn't listen on %s: %w", a.opts.Listen, err)
+	}
+	handler := a.srv.Handler()
+	if !a.opts.Mobile {
+		a.remote = remote.New(a.st, a.opts.DataDir, a.opts.ToolsDir(), handler, a.port)
+		a.srv.Remote = a.remote
+		go a.remote.Apply()
+	}
+	hs := &http.Server{Handler: handler, ReadHeaderTimeout: 20 * time.Second}
+	go func() {
+		if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Println("server:", err)
+		}
+	}()
+	url := "http://" + a.opts.Listen + "/"
+	log.Printf("Kaffeprat %s is running at %s (data: %s)", config.Version, url, a.opts.DataDir)
+
+	shutdown := func() {
+		if a.remote != nil {
+			a.remote.Stop()
+		}
+		a.eng.StopAll()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = hs.Shutdown(ctx)
+	}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	if withWindow {
+		go func() { <-sig; shutdown(); os.Exit(0) }()
+		desktop.Run(url, a.opts.DataDir, !a.trayOnly, shutdown) // returns when the person picks Quit
+		return nil
+	}
+	<-sig
+	log.Println("Stopping…")
+	shutdown()
+	return nil
+}
+
+func alreadyRunning(addr string) bool {
+	c := &http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get("http://" + addr + "/api/status")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == 200
+}
+
+func (a *app) listModels() {
+	installed, _ := a.st.ListModels()
+	have := map[string]bool{}
+	tw := tabwriter.NewWriter(os.Stdout, 2, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "INSTALLED\tNAME\tSIZE")
+	for _, m := range installed {
+		have[m.CatalogID] = true
+		fmt.Fprintf(tw, "%s\t%s\t%.1f GB\n", m.ID, m.Name, float64(m.Size)/1e9)
+	}
+	tw.Flush()
+	fmt.Println()
+	tw = tabwriter.NewWriter(os.Stdout, 2, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "FREE CATALOG\tNAME\tDOWNLOAD\tMEMORY\tLICENSE")
+	for _, e := range models.Catalog() {
+		mark := ""
+		if have[e.ID] {
+			mark = " ✓"
+		}
+		fmt.Fprintf(tw, "%s%s\t%s\t%.1f GB\t%.0f GB\t%s\n", e.ID, mark, e.Name, e.SizeGB, e.MinRamGB, e.License)
+	}
+	tw.Flush()
+}
+
+func (a *app) pull(id string) {
+	if id == "" {
+		fatal(errors.New("say which model, e.g. kaffeprat pull qwen3.5-9b (see kaffeprat models)"))
+	}
+	req := models.Request{CatalogID: id}
+	if strings.Contains(id, "/") { // owner/repo/file.gguf
+		parts := strings.SplitN(id, "/", 3)
+		if len(parts) == 3 {
+			req = models.Request{Repo: parts[0] + "/" + parts[1], Files: []string{parts[2]}}
+		}
+	}
+	mid, err := a.mods.Start(req)
+	if err != nil {
+		fatal(err)
+	}
+	for {
+		time.Sleep(500 * time.Millisecond)
+		for _, j := range a.mods.Jobs() {
+			if j.ID != mid {
+				continue
+			}
+			switch j.Status {
+			case "downloading":
+				if j.Total > 0 {
+					fmt.Printf("\r%s  %5.1f%%  %.2f / %.2f GB   ", filepath.Base(j.File), 100*float64(j.Done)/float64(j.Total), float64(j.Done)/1e9, float64(j.Total)/1e9)
+				}
+			case "done":
+				fmt.Printf("\nInstalled %s.\n", j.Name)
+				return
+			default:
+				fmt.Println()
+				fatal(errors.New(j.Error))
+			}
+		}
+	}
+}
+
+func (a *app) installEngine(variant string) {
+	vs := engine.Variants()
+	if len(vs) == 0 {
+		fatal(errors.New("no prebuilt engine for this system; use --llama-server to point at your own"))
+	}
+	if variant == "" {
+		variant = vs[0].ID
+		fmt.Println("Engine types for this computer:")
+		for _, v := range vs {
+			fmt.Printf("  %-18s %s\n", v.ID, v.Label)
+		}
+		fmt.Printf("Installing %s…\n", variant)
+	}
+	if err := a.eng.Install(variant); err != nil {
+		fatal(err)
+	}
+	for {
+		time.Sleep(500 * time.Millisecond)
+		s := a.eng.Status().Install
+		if s.Total > 0 {
+			fmt.Printf("\r%s %5.1f%%   ", s.Stage, 100*float64(s.Done)/float64(s.Total))
+		}
+		if !s.Active {
+			fmt.Println()
+			if s.Error != "" {
+				fatal(errors.New(s.Error))
+			}
+			st := a.eng.Status()
+			fmt.Printf("llama.cpp %s (%s) is ready.\n", st.Version, st.Variant)
+			return
+		}
+	}
+}
+
+func (a *app) resetPassword(username string) {
+	u, err := a.st.UserByName(username)
+	if err != nil {
+		fatal(errors.New("no account called " + username))
+	}
+	pw := auth.NewToken("")[:16]
+	hash, err := auth.HashPassword(pw)
+	if err != nil {
+		fatal(err)
+	}
+	_ = a.st.SetPassword(u.ID, hash)
+	a.st.DeleteUserSessions(u.ID, "")
+	fmt.Printf("New password for %s: %s\nSign in and change it under Account.\n", u.Username, pw)
+}

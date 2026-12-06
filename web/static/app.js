@@ -1,0 +1,1165 @@
+// Kaffeprat web interface. SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+'use strict';
+(() => {
+  // ---------- tiny helpers ----------
+  const $ = (sel, el = document) => el.querySelector(sel);
+  function h(tag, attrs, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === undefined || v === null || v === false) continue;
+      if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k === 'class') el.className = v;
+      else if (k === 'style' && typeof v === 'object') for (const [sk, sv] of Object.entries(v)) { if (sk.startsWith('--')) el.style.setProperty(sk, sv); else el.style[sk] = sv; }
+      else if (k === 'html') el.innerHTML = v;
+      else if (k === 'value') el.value = v;
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, v);
+    }
+    for (const kid of kids.flat(Infinity)) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      el.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return el;
+  }
+  const ICONS = {
+    plus: 'M12 5v14M5 12h14',
+    send: 'M5 12h13M13 6l6 6-6 6',
+    stop: 'M7 7h10v10H7z',
+    menu: 'M4 7h16M4 12h16M4 17h16',
+    search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+    chat: 'M5 5h14v10H9l-4 4z',
+    models: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
+    bot: 'M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01',
+    gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 13a7.5 7.5 0 0 0 0-2l2-1.5-2-3.5-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4L10.6 6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7.5 7.5 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.5z',
+    user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20a8 8 0 0 1 16 0',
+    share: 'M16 6a2.5 2.5 0 1 0 0-.01M6 12a2.5 2.5 0 1 0 0-.01M16 18a2.5 2.5 0 1 0 0-.01M8.2 11l5.6-3.4M8.2 13l5.6 3.4',
+    dots: 'M5 12h.01M12 12h.01M19 12h.01',
+    copy: 'M8 8h11v11H8zM5 16V5h11',
+    redo: 'M4 12a8 8 0 0 1 14-5.3L20 9M20 4v5h-5M20 12a8 8 0 0 1-14 5.3L4 15M4 20v-5h5',
+    edit: 'M4 20h4L19 9l-4-4L4 16zM14 6l4 4',
+    trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 9h.01',
+    down: 'M12 4v12M6 10l6 6 6-6M5 20h14',
+    globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
+    pin: 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7',
+    x: 'M6 6l12 12M18 6L6 18',
+    sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
+    moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z',
+    key: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 12l-7 7 2 2M7 16l2 2',
+    phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
+    bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
+    play: 'M8 5l11 7-11 7z',
+    check: 'M5 12l5 5 9-10',
+  };
+  function icon(name, cls) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '2');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('class', cls || 'icon-svg');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', ICONS[name] || '');
+    svg.append(p);
+    return svg;
+  }
+  function wave() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 300 18');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.setAttribute('class', 'wave');
+    svg.setAttribute('aria-hidden', 'true');
+    const cols = ['rgba(255,255,255,.95)', 'var(--gold)', '#FF9A3C'];
+    cols.forEach((c, i) => {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('d', `M0 ${9 + i * 2} Q 37.5 ${1 + i * 3} 75 ${9 + i * 2} T 150 ${9 + i * 2} T 225 ${9 + i * 2} T 300 ${9 + i * 2}`);
+      p.setAttribute('fill', 'none');
+      p.setAttribute('stroke', c);
+      p.setAttribute('stroke-width', '2.2');
+      p.setAttribute('opacity', String(1 - i * 0.22));
+      svg.append(p);
+    });
+    return svg;
+  }
+  const fmtBytes = (n) => {
+    if (!n) return '0 B';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return n.toFixed(i >= 3 ? 1 : 0) + ' ' + u[i];
+  };
+  const initials = (name) => (name || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  const ago = (t) => {
+    const s = Date.now() / 1000 - t;
+    if (s < 60) return 'just now';
+    if (s < 3600) return Math.floor(s / 60) + ' min ago';
+    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
+    return new Date(t * 1000).toLocaleDateString();
+  };
+
+  function toast(msg, kind) {
+    const el = h('div', { class: 'toast ' + (kind || '') }, msg);
+    $('#toasts').append(el);
+    setTimeout(() => el.remove(), kind === 'err' ? 6000 : 3200);
+  }
+
+  class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+  async function api(method, path, body) {
+    const opt = { method, headers: { 'X-Kaffeprat': '1' }, credentials: 'same-origin' };
+    if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
+    const res = await fetch(path, opt);
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* empty */ }
+    if (!res.ok) {
+      if (res.status === 401 && state.user && !path.startsWith('/api/me/password')) { state.user = null; boot(); }
+      throw new ApiError((data && data.error) || res.statusText, res.status);
+    }
+    return data;
+  }
+  const safe = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, 'err'); } };
+
+  // ---------- markdown ----------
+  if (window.marked) marked.setOptions({ gfm: true, breaks: true });
+  if (window.DOMPurify) {
+    DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+      if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
+    });
+  }
+  function renderMD(el, text) {
+    const html = window.marked ? marked.parse(text || '') : (text || '');
+    el.innerHTML = window.DOMPurify ? DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] }) : '';
+    el.querySelectorAll('pre').forEach((pre) => {
+      const b = h('button', { class: 'copy', type: 'button' }, 'Copy');
+      b.addEventListener('click', () => { navigator.clipboard.writeText(pre.querySelector('code')?.innerText || pre.innerText).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); }); });
+      pre.append(b);
+    });
+  }
+
+  // ---------- theme ----------
+  const ACCENTS = [
+    { id: 'como', name: 'Como green', light: '#10A250', deep: '#0A7A3B', soft: '#D9F5E3', dark: '#2FD975' },
+    { id: 'river', name: 'Mississippi blue', light: '#0091D5', deep: '#006699', soft: '#D6EEFA', dark: '#3CC4FF' },
+    { id: 'carnival', name: 'Winter Carnival red', light: '#E23B2E', deep: '#A8241A', soft: '#FCE0DC', dark: '#FF6F61' },
+    { id: 'mears', name: 'Mears Park magenta', light: '#D6246E', deep: '#9E1450', soft: '#FADCE8', dark: '#FF5C9E' },
+    { id: 'lilac', name: 'Lilac Way purple', light: '#7B4DFF', deep: '#5530C9', soft: '#E8E0FF', dark: '#A98BFF' },
+    { id: 'harriet', name: 'Harriet Island teal', light: '#00A39A', deep: '#007168', soft: '#D2F4F1', dark: '#2BE0D2' },
+    { id: 'cathedral', name: 'Cathedral copper', light: '#D9731A', deep: '#9C4F0C', soft: '#FBE6D2', dark: '#FFA24D' },
+  ];
+  function applyTheme() {
+    const t = localStorage.getItem('kp_theme') || 'auto';
+    const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const a = ACCENTS.find((x) => x.id === localStorage.getItem('kp_accent')) || ACCENTS[0];
+    const r = document.documentElement.style;
+    r.setProperty('--accent', dark ? a.dark : a.light);
+    r.setProperty('--accent-deep', dark ? a.dark : a.deep);
+    r.setProperty('--accent-soft', dark ? 'color-mix(in srgb, ' + a.dark + ' 18%, transparent)' : a.soft);
+    const meta = $('meta[name="theme-color"]');
+    if (meta) meta.content = dark ? '#0D1610' : a.light;
+  }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+  applyTheme();
+
+  // ---------- state ----------
+  const state = {
+    status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
+    chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
+    attachments: [], timers: [], search: '', engine: null,
+  };
+  const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
+  const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
+
+  // ---------- start ----------
+  async function boot() {
+    clearTimers();
+    try {
+      state.status = await api('GET', '/api/status');
+    } catch (e) {
+      $('#app').replaceChildren(h('div', { class: 'boot' }, h('img', { src: 'icon.svg', width: 96, height: 96, alt: '' }), h('p', {}, "Can't reach Kaffeprat. Is it running?"), h('button', { class: 'btn primary', onclick: boot }, 'Try again')));
+      return;
+    }
+    state.user = state.status.user;
+    if (state.status.setupNeeded) return renderSetup();
+    if (!state.user) return renderLogin();
+    await loadBasics();
+    renderShell();
+    route();
+  }
+
+  async function loadBasics() {
+    const [chats, models, assistants, engine] = await Promise.all([
+      api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'),
+    ]);
+    state.chats = chats;
+    state.models = models.models;
+    state.defaultModel = models.default;
+    state.assistants = assistants;
+    state.engine = engine;
+  }
+  async function refreshChats() { state.chats = await api('GET', '/api/chats'); renderChatList(); }
+  async function refreshModels() { const m = await api('GET', '/api/models'); state.models = m.models; state.defaultModel = m.default; }
+
+  // ---------- setup & sign in ----------
+  function welcome(...kids) {
+    return h('div', { class: 'welcome' }, h('div', { class: 'panel' },
+      h('img', { class: 'logo-big', src: 'icon.svg', alt: '' }),
+      h('h1', {}, 'Kaffeprat'),
+      h('p', { class: 'tag' }, 'Free, private AI chat. Your computer, your models, your conversations.'),
+      h('div', { class: 'card' }, ...kids)));
+  }
+  function renderSetup() {
+    if (!state.status.setupAllowed) {
+      $('#app').replaceChildren(welcome(h('h2', {}, 'Almost ready'), h('p', {}, 'Finish setting up Kaffeprat on the computer where it runs. Then come back here and sign in.')));
+      return;
+    }
+    const err = h('div', { class: 'error-text' });
+    const f = h('form', {},
+      h('h2', {}, 'Make your account'),
+      h('p', { class: 'hint' }, "You'll be the admin. You can add accounts for family and friends later; each person only sees their own chats unless they share."),
+      field('Your name', h('input', { class: 'input', name: 'displayName', autocomplete: 'name', required: true })),
+      field('Username', h('input', { class: 'input', name: 'username', autocomplete: 'username', required: true, autocapitalize: 'none' })),
+      field('Password', h('input', { class: 'input', type: 'password', name: 'password', autocomplete: 'new-password', required: true }), 'At least 10 characters. A short phrase is easy to remember.'),
+      field('Password again', h('input', { class: 'input', type: 'password', name: 'password2', autocomplete: 'new-password', required: true })),
+      err, h('button', { class: 'btn primary', style: { width: '100%' } }, 'Start brewing'));
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const d = Object.fromEntries(new FormData(f));
+      if (d.password !== d.password2) { err.textContent = "The passwords don't match."; return; }
+      try { await api('POST', '/api/setup', { ...d, device: deviceName() }); boot(); } catch (x) { err.textContent = x.message; }
+    });
+    $('#app').replaceChildren(welcome(f));
+  }
+  function deviceName() { return /KaffepratAndroid/.test(navigator.userAgent) ? 'Android app' : /KaffepratDesktop/.test(navigator.userAgent) ? 'Desktop app' : ''; }
+  function renderLogin(signup) {
+    const err = h('div', { class: 'error-text' });
+    const f = h('form', {},
+      h('h2', {}, signup ? 'Make an account' : 'Welcome back'),
+      signup ? field('Your name', h('input', { class: 'input', name: 'displayName', autocomplete: 'name' })) : null,
+      field('Username', h('input', { class: 'input', name: 'username', autocomplete: 'username', required: true, autocapitalize: 'none', autofocus: true })),
+      field('Password', h('input', { class: 'input', type: 'password', name: 'password', autocomplete: signup ? 'new-password' : 'current-password', required: true })),
+      err, h('button', { class: 'btn primary', style: { width: '100%' } }, signup ? 'Make account' : 'Sign in'),
+      state.status.signupAllowed ? h('p', { class: 'hint', style: { textAlign: 'center' } },
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(!signup); } }, signup ? 'I already have an account' : 'New here? Make an account')) : null);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() }); boot(); } catch (x) { err.textContent = x.message; }
+    });
+    $('#app').replaceChildren(welcome(f));
+  }
+  function field(label, input, hint) {
+    return h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
+  }
+
+  // ---------- shell ----------
+  function renderShell() {
+    const u = state.user;
+    const navLink = (hash, ic, label) => h('a', { href: hash, 'data-nav': hash }, icon(ic), label);
+    const searchInput = h('input', { class: 'input', type: 'search', placeholder: 'Search chats', 'aria-label': 'Search chats', value: state.search });
+    let st;
+    searchInput.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { state.search = searchInput.value; renderChatList(); }, 250); });
+    const shell = h('div', { class: 'shell', id: 'shell' },
+      h('aside', { class: 'sidebar', 'aria-label': 'Chats and menu' },
+        h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), h('b', {}, 'Kaffeprat')),
+        wave(),
+        h('div', { class: 'side-actions' },
+          h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
+          h('div', { class: 'search' }, icon('search'), searchInput)),
+        h('nav', { class: 'chat-list', id: 'chat-list' }),
+        h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: u.color || 'var(--accent)' } }, initials(u.displayName)),
+          h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, u.displayName),
+          u.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null),
+        h('nav', { class: 'side-nav' }, navLink('#/models', 'models', 'Models'), navLink('#/assistants', 'bot', 'Assistants'), navLink('#/settings', 'gear', 'Settings'), navLink('#/account', 'user', 'Account'))),
+      h('div', { class: 'scrim', onclick: closeNav }),
+      h('main', { class: 'main', id: 'main' }));
+    $('#app').replaceChildren(shell);
+    renderChatList();
+  }
+  const openNav = () => $('#shell')?.classList.add('nav-open');
+  const closeNav = () => $('#shell')?.classList.remove('nav-open');
+
+  async function renderChatList() {
+    const box = $('#chat-list');
+    if (!box) return;
+    let chats = state.chats;
+    const activeId = state.chat && state.chat.id;
+    let hits = null;
+    if (state.search.trim()) {
+      try { hits = await api('GET', '/api/search?q=' + encodeURIComponent(state.search)); } catch (_) { hits = []; }
+    }
+    const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : ''), href: '#/c/' + c.id, onclick: closeNav },
+      c.pinned ? icon('pin') : null,
+      h('span', { class: 't' }, c.title, snippet ? h('div', { class: 'hint', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, snippet) : null),
+      c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: 'Shared by ' + c.ownerName }, initials(c.ownerName)) : null);
+    const kids = [];
+    if (hits) {
+      kids.push(h('h4', {}, hits.length ? 'Search results' : 'Nothing found'));
+      hits.forEach((x) => kids.push(item({ id: x.chatId, title: x.title, access: 3 }, x.snippet)));
+    } else {
+      const mine = chats.filter((c) => c.access === 3);
+      const shared = chats.filter((c) => c.access < 3);
+      const now = Date.now() / 1000;
+      const groups = [['Pinned', (c) => c.pinned], ['Today', (c) => now - c.updatedAt < 86400], ['This week', (c) => now - c.updatedAt < 7 * 86400], ['Earlier', () => true]];
+      const used = new Set();
+      for (const [label, test] of groups) {
+        const list = mine.filter((c) => !used.has(c.id) && test(c));
+        list.forEach((c) => used.add(c.id));
+        if (list.length) kids.push(h('h4', {}, label), ...list.map((c) => item(c)));
+      }
+      if (shared.length) kids.push(h('h4', {}, 'Shared with me'), ...shared.map((c) => item(c)));
+      if (!chats.length) kids.push(h('p', { class: 'hint', style: { padding: '1rem .6rem' } }, 'Your chats will show up here. Only you can see them unless you share.'));
+    }
+    box.replaceChildren(...kids);
+  }
+
+  function topbar(title, ...right) {
+    return h('header', { class: 'topbar' },
+      h('button', { class: 'btn ghost icon menu-btn', 'aria-label': 'Open menu', onclick: openNav }, icon('menu')),
+      h('div', { class: 'title' }, title), ...right);
+  }
+
+  // ---------- router ----------
+  function route() {
+    clearTimers();
+    if (state.abort && !state.streaming) state.abort = null;
+    const hash = location.hash || '#/';
+    document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', hash.startsWith(a.dataset.nav)));
+    if (hash.startsWith('#/c/')) return showChat(hash.slice(4));
+    state.chat = null;
+    renderChatList();
+    if (hash.startsWith('#/models')) return showModels();
+    if (hash.startsWith('#/assistants')) return showAssistants();
+    if (hash.startsWith('#/settings')) return showSettings();
+    if (hash.startsWith('#/account')) return showAccount();
+    return showHome();
+  }
+  window.addEventListener('hashchange', () => { if (state.user) route(); });
+
+  // ---------- chat ----------
+  function modelPicker(current, onChange) {
+    const sel = h('select', { class: 'model-picker', 'aria-label': 'Model' });
+    if (!state.models.length) sel.append(h('option', { value: '' }, 'No models yet'));
+    state.models.forEach((m) => sel.append(h('option', { value: m.id }, (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : ''))));
+    sel.value = current || state.defaultModel || (state.models[0] && state.models[0].id) || '';
+    sel.addEventListener('change', () => onChange(sel.value));
+    return sel;
+  }
+
+  const SUGGESTIONS = [
+    { c: 'var(--accent)', t: 'Plan a weekend', p: 'Plan a relaxed fall weekend in Saint Paul with parks, coffee shops and something for kids.' },
+    { c: 'var(--river)', t: 'Explain it simply', p: 'Explain how LoRa mesh radios like Meshtastic pass messages along, in plain words.' },
+    { c: 'var(--orange)', t: 'Help me cook', p: 'Give me a cast iron skillet recipe for a weeknight dinner, with tips for keeping the seasoning happy.' },
+    { c: 'var(--lilac)', t: 'Write something', p: 'Write a friendly invitation for a neighborhood radio meetup at a local pizza place.' },
+    { c: 'var(--magenta)', t: 'Practice a language', p: 'Let’s practice Norwegian. Ask me simple questions and gently correct my answers.' },
+    { c: 'var(--brick)', t: 'Brew better', p: 'How do I dial in a light roast for pour-over? Walk me through grind, ratio and time.' },
+  ];
+
+  function showHome() {
+    state.chat = null;
+    state.messages = [];
+    const main = $('#main');
+    const pick = modelPicker(state.pendingModel, (v) => { state.pendingModel = v; });
+    const body = h('div', { class: 'messages' });
+    const inner = h('div', { class: 'msgs-inner' });
+    body.append(inner);
+    const firstRun = !state.models.length;
+    const asst = state.assistants.find((a) => a.id === state.pendingAssistant);
+    inner.append(h('div', { class: 'hero' },
+      h('img', { src: 'icon.svg', alt: '' }),
+      h('h1', {}, asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
+      h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
+        : asst ? 'This chat starts with your “' + asst.name + '” instructions.' : 'What are we brewing up today?'),
+      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(s.p, []) }, h('b', {}, s.t), s.p))),
+      !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
+        h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
+    main.replaceChildren(topbar('New chat', pick), body, composer(false));
+  }
+  function greeting() { const hr = new Date().getHours(); return hr < 5 ? 'God natt' : hr < 12 ? 'God morgen' : hr < 18 ? 'God ettermiddag' : 'God kveld'; }
+  function setupSteps() {
+    const engineOK = state.engine && state.engine.installed;
+    return h('div', { class: 'card', style: { maxWidth: '520px', margin: '0 auto', textAlign: 'left' } },
+      h('div', { class: 'list' },
+        h('div', { class: 'row' }, h('span', { class: 'dot ' + (engineOK ? 'on' : 'warn') }), h('b', { style: { flex: 1 } }, '1. Install the engine'), engineOK ? h('span', { class: 'pill' }, 'Done') : state.user.isAdmin ? h('a', { class: 'btn small primary', href: '#/settings' }, 'Install') : h('span', { class: 'pill grey' }, 'Ask the admin')),
+        h('div', { class: 'row' }, h('span', { class: 'dot warn' }), h('b', { style: { flex: 1 } }, '2. Download a free model'), state.user.isAdmin ? h('a', { class: 'btn small primary', href: '#/models' }, 'Pick one') : h('span', { class: 'pill grey' }, 'Ask the admin'))),
+      h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Tip: Qwen 3.5 9B or Gemma 4 12B are great on a desktop graphics card. On phones, try Gemma 4 E2B or Qwen 3.5 4B.'));
+  }
+
+  function composer(readOnly) {
+    if (readOnly) return h('div', { class: 'composer-wrap' }, h('div', { class: 'composer-note' }, 'You can read this shared chat. The owner hasn’t let you add messages.'));
+    const ta = h('textarea', { rows: 1, placeholder: 'Message Kaffeprat…', 'aria-label': 'Message', enterkeyhint: 'send' });
+    const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
+    const attachRow = h('div', { class: 'attach-row' });
+    const sendBtn = h('button', { class: 'send' + (state.streaming ? ' stop' : ''), 'aria-label': state.streaming ? 'Stop' : 'Send', id: 'send-btn' }, icon(state.streaming ? 'stop' : 'send'));
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; };
+    const drawAttach = () => attachRow.replaceChildren(...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))));
+    const submit = () => {
+      if (state.streaming) { state.abort && state.abort.abort(); return; }
+      const text = ta.value.trim();
+      if (!text && !state.attachments.length) return;
+      const imgs = state.attachments.slice();
+      ta.value = ''; grow(); state.attachments = []; drawAttach();
+      if (state.chat) sendMessage(text, imgs, false); else startChat(text, imgs);
+    };
+    ta.addEventListener('input', grow);
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
+    ta.addEventListener('paste', (e) => { for (const it of e.clipboardData?.items || []) if (it.type.startsWith('image/')) addImage(it.getAsFile(), drawAttach); });
+    fileIn.addEventListener('change', () => { [...fileIn.files].forEach((f) => addImage(f, drawAttach)); fileIn.value = ''; });
+    sendBtn.addEventListener('click', submit);
+    drawAttach();
+    setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
+    return h('div', { class: 'composer-wrap' }, attachRow,
+      h('div', { class: 'composer' },
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture', title: 'Attach a picture (for models that can see)', onclick: () => fileIn.click() }, icon('image')),
+        fileIn, ta, sendBtn),
+      h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
+  }
+  function addImage(file, done) {
+    if (!file) return;
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const max = 1536;
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      state.attachments.push(c.toDataURL('image/jpeg', 0.86));
+      URL.revokeObjectURL(url);
+      done();
+    };
+    img.src = url;
+  }
+  function setSendButton() {
+    const b = $('#send-btn');
+    if (!b) return;
+    b.className = 'send' + (state.streaming ? ' stop' : '');
+    b.setAttribute('aria-label', state.streaming ? 'Stop' : 'Send');
+    b.replaceChildren(icon(state.streaming ? 'stop' : 'send'));
+  }
+
+  async function startChat(text, images) {
+    if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    try {
+      const c = await api('POST', '/api/chats', { model: state.pendingModel || state.defaultModel || state.models[0].id, assistantId: state.pendingAssistant || '' });
+      state.pendingAssistant = '';
+      state.chats.unshift(c);
+      state.chat = c;
+      state.messages = [];
+      history.replaceState(null, '', '#/c/' + c.id);
+      drawChat();
+      renderChatList();
+      sendMessage(text, images, false);
+    } catch (e) { toast(e.message, 'err'); }
+  }
+
+  async function showChat(id) {
+    if (state.chat && state.chat.id === id && state.streaming) return drawChat();
+    try {
+      const d = await api('GET', '/api/chats/' + id);
+      state.chat = d.chat;
+      state.messages = d.messages;
+    } catch (e) { toast(e.message, 'err'); location.hash = '#/'; return; }
+    renderChatList();
+    drawChat();
+  }
+
+  function drawChat() {
+    const c = state.chat;
+    const main = $('#main');
+    const canWrite = c.access >= 2;
+    const pick = modelPicker(c.model, safe(async (v) => { if (!canWrite) return; state.chat = await api('PATCH', '/api/chats/' + c.id, { model: v }); }));
+    if (!canWrite) pick.disabled = true;
+    const list = h('div', { class: 'msgs-inner', id: 'msgs' });
+    const scroller = h('div', { class: 'messages', id: 'scroller' }, list);
+    main.replaceChildren(
+      topbar(c.title,
+        c.access < 3 ? h('span', { class: 'pill lilac' }, 'Shared by ' + c.ownerName) : null,
+        pick,
+        c.access === 3 ? h('button', { class: 'btn ghost icon', 'aria-label': 'Share', title: 'Share', onclick: () => shareDialog(c) }, icon('share')) : null,
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Chat options', title: 'Chat options', onclick: () => chatMenu(c) }, icon('dots'))),
+      scroller, composer(!canWrite));
+    state.messages.forEach((m) => list.append(msgEl(m)));
+    if (!state.messages.length) list.append(h('div', { class: 'empty' }, h('img', { src: 'icon.svg', alt: '' }), h('p', {}, 'Say hello!')));
+    scrollDown(true);
+  }
+  function scrollDown(force) {
+    const s = $('#scroller');
+    if (!s) return;
+    if (force || s.scrollHeight - s.scrollTop - s.clientHeight < 160) s.scrollTop = s.scrollHeight;
+  }
+
+  function msgEl(m) {
+    const mine = m.role === 'user' && m.userId === state.user.id;
+    if (m.role === 'user') {
+      return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
+        h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author)),
+        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), m.content),
+        state.chat && state.chat.access >= 2 && !state.streaming ? h('div', { class: 'tools' },
+          h('button', { class: 'btn ghost small', title: 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')),
+          h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(m.content) }, icon('copy'))) : null);
+    }
+    const body = h('div', { class: 'md' });
+    renderMD(body, m.content);
+    const model = state.models.find((x) => x.id === m.model);
+    const bubble = h('div', { class: 'bubble' });
+    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
+    bubble.append(body);
+    return h('div', { class: 'msg assistant', 'data-id': m.id },
+      h('div', { class: 'meta' }, h('b', {}, model ? model.name : (m.model || 'Assistant'))),
+      bubble,
+      h('div', { class: 'row' },
+        h('div', { class: 'tools' },
+          h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(m.content) }, icon('copy')),
+          state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null),
+        m.tokens ? h('span', { class: 'stats' }, m.tokens + ' tokens' + (m.tps ? ' · ' + m.tps.toFixed(1) + ' per second' : '')) : null));
+  }
+  const copyText = (t) => navigator.clipboard.writeText(t).then(() => toast('Copied', 'good'));
+
+  async function editMessage(m) {
+    const text = await promptDialog('Edit message', m.content, true);
+    if (text === null) return;
+    await api('POST', '/api/chats/' + state.chat.id + '/truncate', { fromId: m.id });
+    state.messages = state.messages.filter((x) => x.id < m.id);
+    drawChat();
+    sendMessage(text, m.images || [], false);
+  }
+  async function regenerate(m) {
+    await api('POST', '/api/chats/' + state.chat.id + '/truncate', { fromId: m.id });
+    state.messages = state.messages.filter((x) => x.id < m.id);
+    drawChat();
+    sendMessage('', [], true);
+  }
+
+  async function sendMessage(text, images, regenerate) {
+    const chat = state.chat;
+    state.streaming = true;
+    setSendButton();
+    const ctrl = new AbortController();
+    state.abort = ctrl;
+    const list = $('#msgs');
+    list?.querySelector('.empty')?.remove();
+    // A placeholder reply that fills in as words arrive.
+    const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
+    const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
+    const thinkBox = h('div');
+    const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
+    const body = h('div', { class: 'md' });
+    const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body));
+    let content = '', reasoning = '', drawQueued = false, pendingAdded = false;
+    const addPending = () => { if (!pendingAdded) { $('#msgs')?.append(pending); pendingAdded = true; } };
+    if (regenerate) addPending();
+    const draw = () => {
+      if (drawQueued) return;
+      drawQueued = true;
+      requestAnimationFrame(() => { drawQueued = false; renderMD(body, content); thinkBox.textContent = reasoning; scrollDown(); });
+    };
+    try {
+      const res = await fetch('/api/chats/' + chat.id + '/messages', {
+        method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1' },
+        body: JSON.stringify({ content: text, images, regenerate }),
+      });
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf('\n\n')) >= 0) {
+          const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+          const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+          if (!line) continue;
+          const ev = JSON.parse(line.slice(5));
+          if (state.chat !== chat) continue; // the person switched chats; the server still saves it
+          switch (ev.type) {
+            case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
+            case 'status': statusLine.lastChild.textContent = ev.text; break;
+            case 'start': break;
+            case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
+            case 'delta': content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through'; draw(); break;
+            case 'done':
+              state.messages.push(ev.message);
+              pending.replaceWith(msgEl(ev.message));
+              if (ev.text && ev.text !== chat.title) { chat.title = ev.text; $('.topbar .title') && ($('.topbar .title').textContent = ev.text); }
+              break;
+            case 'error': throw new Error(ev.text);
+          }
+        }
+      }
+    } catch (e) {
+      if (e.name !== 'AbortError') {
+        statusLine.style.display = 'none';
+        body.append(h('div', { class: 'callout', style: { marginTop: '.5em' } }, h('b', {}, 'Something went wrong: '), e.message));
+        toast(e.message, 'err');
+      }
+    } finally {
+      state.streaming = false;
+      state.abort = null;
+      setSendButton();
+      if (state.chat === chat) {
+        const d = await api('GET', '/api/chats/' + chat.id).catch(() => null);
+        if (d && state.chat === chat) { state.chat = d.chat; state.messages = d.messages; drawChat(); }
+      }
+      refreshChats();
+      refreshModels().catch(() => {});
+    }
+  }
+
+  // ---------- dialogs ----------
+  function dialog(...kids) {
+    const d = h('dialog', {}, h('div', { class: 'dlg' }, ...kids));
+    d.addEventListener('close', () => d.remove());
+    d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+    document.body.append(d);
+    d.showModal();
+    return d;
+  }
+  function promptDialog(title, value, multiline) {
+    return new Promise((resolve) => {
+      const input = multiline ? h('textarea', { class: 'input', rows: 6 }) : h('input', { class: 'input' });
+      input.value = value || '';
+      let result = null;
+      const d = dialog(h('h2', {}, title), input, h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: () => { result = input.value; d.close(); } }, 'Save')));
+      d.addEventListener('close', () => resolve(result));
+      input.focus();
+    });
+  }
+  function confirmDialog(title, text, yes, danger) {
+    return new Promise((resolve) => {
+      let ok = false;
+      const d = dialog(h('h2', {}, title), h('p', {}, text), h('div', { class: 'row end' },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn ' + (danger ? 'danger solid' : 'primary'), onclick: () => { ok = true; d.close(); } }, yes)));
+      d.addEventListener('close', () => resolve(ok));
+    });
+  }
+
+  function chatMenu(c) {
+    const owner = c.access === 3, canWrite = c.access >= 2;
+    let params = {};
+    try { params = JSON.parse(c.params || '{}'); } catch (_) { /* ignore */ }
+    const title = h('input', { class: 'input', value: c.title, disabled: !canWrite });
+    const prompt = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: You are a patient tutor. Keep answers short.', disabled: !canWrite });
+    prompt.value = c.systemPrompt || '';
+    const temp = h('input', { class: 'input', type: 'number', step: '0.1', min: '0', max: '2', placeholder: 'model default', value: params.temperature ?? '', disabled: !canWrite });
+    const maxTok = h('input', { class: 'input', type: 'number', min: '1', placeholder: 'no limit', value: params.max_tokens ?? '', disabled: !canWrite });
+    const d = dialog(h('h2', {}, 'Chat options'),
+      field('Title', title),
+      field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
+      h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, field('Creativity (temperature)', temp, '0 = focused, 1 = creative')), h('div', { style: { flex: 1 } }, field('Longest reply (tokens)', maxTok))),
+      h('div', { class: 'row', style: { marginBottom: '1rem' } },
+        h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export', download: '' }, icon('down'), 'Save as Markdown'),
+        h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export?format=json', download: '' }, icon('down'), 'Save as JSON'),
+        owner ? h('button', { class: 'btn small', onclick: safe(async () => { state.chat = await api('PATCH', '/api/chats/' + c.id, { pinned: !c.pinned }); d.close(); refreshChats(); }) }, icon('pin'), c.pinned ? 'Unpin' : 'Pin') : null),
+      h('div', { class: 'row' },
+        owner ? h('button', { class: 'btn danger', onclick: safe(async () => {
+          if (!(await confirmDialog('Delete this chat?', 'It will be gone for everyone it’s shared with. This can’t be undone.', 'Delete', true))) return;
+          await api('DELETE', '/api/chats/' + c.id); d.close(); state.chat = null; location.hash = '#/'; refreshChats();
+        }) }, icon('trash'), 'Delete') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
+        canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
+          const p = { ...params };
+          temp.value === '' ? delete p.temperature : (p.temperature = Number(temp.value));
+          maxTok.value === '' ? delete p.max_tokens : (p.max_tokens = Number(maxTok.value));
+          state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p });
+          d.close(); drawChat(); refreshChats(); toast('Saved', 'good');
+        }) }, 'Save') : null));
+  }
+
+  async function shareDialog(c) {
+    const [people, shares] = await Promise.all([api('GET', '/api/people'), api('GET', '/api/chats/' + c.id + '/shares')]);
+    const current = new Map(shares.map((s) => [s.userId, s]));
+    const rows = people.map((p) => {
+      const sel = h('select', { class: 'input', style: { width: 'auto' } }, h('option', { value: 'none' }, 'Not shared'), h('option', { value: 'read' }, 'Can read'), h('option', { value: 'write' }, 'Can read and add messages'));
+      const s = current.get(p.id);
+      sel.value = s ? (s.canWrite ? 'write' : 'read') : 'none';
+      return { p, sel, el: h('div', { class: 'list-row' }, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username)), sel) };
+    });
+    const d = dialog(h('h2', {}, 'Share “' + c.title + '”'),
+      h('p', { class: 'hint' }, 'Chats are private. Only the people you pick here can see this one.'),
+      rows.length ? h('div', { class: 'list' }, rows.map((r) => r.el)) : h('p', {}, 'There are no other accounts yet. An admin can add them in Settings → Accounts.'),
+      h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const list = rows.filter((r) => r.sel.value !== 'none').map((r) => ({ userId: r.p.id, canWrite: r.sel.value === 'write' }));
+          await api('PUT', '/api/chats/' + c.id + '/shares', list);
+          d.close(); toast(list.length ? 'Sharing updated' : 'This chat is private again', 'good');
+        }) }, 'Save')));
+  }
+
+  // ---------- models ----------
+  function page(title, ...kids) {
+    $('#main').replaceChildren(topbar(title), h('div', { class: 'page' }, h('div', { class: 'page-inner' }, ...kids)));
+  }
+  function sectionTitle(text, ...extra) { return h('div', { class: 'section-title' }, h('span', { class: 'bar' }), h('h2', { style: { margin: 0, flex: 1 } }, text), ...extra); }
+
+  async function showModels() {
+    const tab = (location.hash.split('/')[2]) || 'mine';
+    const tabs = h('div', { class: 'tabs', role: 'tablist' },
+      [['mine', 'My models'], ['free', 'Free models'], ['hub', 'Search Hugging Face'], ['import', 'Bring your own']].map(([id, label]) =>
+        h('button', { class: tab === id ? 'on' : '', role: 'tab', 'aria-selected': String(tab === id), onclick: () => { location.hash = '#/models/' + id; } }, label)));
+    const content = h('div');
+    const downloads = h('div', { class: 'list', style: { marginBottom: '1rem' } });
+    page('Models', tabs, downloads, content);
+    let seenDone = null;
+    every(1500, safe(async () => {
+      const jobs = await api('GET', '/api/downloads');
+      const active = jobs.filter((j) => j.status === 'downloading' || (j.status === 'failed' && Date.now() / 1000 - j.started < 3600));
+      downloads.replaceChildren(...active.map((j) => h('div', { class: 'card' },
+        h('div', { class: 'row' }, h('b', { style: { flex: 1 } }, j.status === 'failed' ? '⚠️ ' + j.name : '⬇️ ' + j.name),
+          j.status === 'downloading' && state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(() => api('DELETE', '/api/downloads/' + encodeURIComponent(j.id))) }, 'Pause') : null,
+          j.status === 'failed' && state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/models/download', j.request); }) }, 'Try again') : null),
+        j.status === 'failed' ? h('p', { class: 'error-text' }, j.error) : [
+          h('div', { class: 'progress', style: { margin: '.6em 0 .3em' } }, h('i', { style: { width: (j.total ? (100 * j.done / j.total) : 2) + '%' } })),
+          h('div', { class: 'hint' }, fmtBytes(j.done) + (j.total ? ' of ' + fmtBytes(j.total) : '') + ' · ' + j.file)])));
+      const done = jobs.filter((j) => j.status === 'done').map((j) => j.id);
+      if (seenDone && done.some((x) => !seenDone.has(x))) {
+        await refreshModels();
+        toast('Download finished', 'good');
+        if (tab !== 'hub') drawTab();
+      }
+      seenDone = new Set(done);
+    }));
+    const drawTab = safe(async () => {
+      if (tab === 'mine') return content.replaceChildren(await myModels());
+      if (tab === 'free') return content.replaceChildren(await freeModels());
+      if (tab === 'hub') return content.replaceChildren(hubSearch());
+      if (tab === 'import') return content.replaceChildren(importModels());
+    });
+    drawTab();
+  }
+
+  async function myModels() {
+    await refreshModels();
+    const eng = state.engine = await api('GET', '/api/engine');
+    const wrap = h('div');
+    if (!eng.installed) wrap.append(h('div', { class: 'callout', style: { marginBottom: '1rem' } }, h('b', {}, 'No engine yet. '), state.user.isAdmin ? h('span', {}, 'Install it in ', h('a', { href: '#/settings' }, 'Settings → Engine'), ' so models can run.') : 'Ask the admin to install it.'));
+    if (!state.models.length) {
+      wrap.append(h('div', { class: 'empty' }, h('img', { src: 'icon.svg', alt: '' }), h('p', {}, 'No models yet.'), h('a', { class: 'btn primary', href: '#/models/free' }, 'Browse free models')));
+      return wrap;
+    }
+    wrap.append(h('div', { class: 'list' }, state.models.map((m) => h('div', { class: 'list-row' },
+      h('span', { class: 'dot ' + (m.loaded ? 'on' : '') , title: m.loaded ? 'Loaded' : 'Not loaded' }),
+      h('div', { class: 'grow' }, h('b', {}, m.name), ' ', m.id === state.defaultModel ? h('span', { class: 'pill gold' }, 'default') : null, ' ', m.vision ? h('span', { class: 'pill river' }, 'sees pictures') : null,
+        h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + ({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
+      m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/models/' + m.id + '/unload'); showModels(); }) }, 'Unload') : null)
+        : h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; e.target.textContent = 'Loading…'; await api('POST', '/api/models/' + m.id + '/load'); toast(m.name + ' is ready', 'good'); showModels(); }) }, icon('play'), 'Load'),
+      state.user.isAdmin ? h('button', { class: 'btn small', onclick: () => modelSettings(m) }, icon('gear'), 'Settings') : null,
+      state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': 'Delete ' + m.name, onclick: safe(async () => {
+        if (!(await confirmDialog('Remove ' + m.name + '?', m.source === 'ollama' || m.source === 'file' ? 'Kaffeprat will forget it. The file itself stays where it is.' : 'This deletes the downloaded file (' + fmtBytes(m.size) + ').', 'Remove', true))) return;
+        await api('DELETE', '/api/models/' + m.id); showModels();
+      }) }, icon('trash')) : null))));
+    return wrap;
+  }
+
+  function modelSettings(m) {
+    let s = {};
+    try { s = JSON.parse(m.settings || '{}'); } catch (_) { /* ignore */ }
+    const name = h('input', { class: 'input', value: m.name });
+    const ctx = h('input', { class: 'input', type: 'number', min: '0', step: '1024', placeholder: 'Automatic', value: s.ctx || '' });
+    const ngl = h('input', { class: 'input', placeholder: 'Automatic', value: s.gpuLayers || '' });
+    const par = h('input', { class: 'input', type: 'number', min: '0', placeholder: 'Automatic', value: s.parallel || '' });
+    const extra = h('input', { class: 'input', placeholder: 'e.g. --flash-attn on', value: s.extraArgs || '' });
+    const def = h('input', { type: 'checkbox', checked: m.id === state.defaultModel });
+    const d = dialog(h('h2', {}, m.name),
+      field('Name', name),
+      field('Memory for conversation (context, tokens)', ctx, 'Leave empty to let the engine fit it to your graphics card. Bigger remembers more but uses more memory.'),
+      field('Layers on the graphics card', ngl, '“all”, “auto” or a number. Leave empty for automatic.'),
+      field('People at once (parallel slots)', par),
+      field('Extra llama.cpp options', extra, 'For advanced users.'),
+      h('label', { class: 'switch', style: { marginBottom: '1rem' } }, def, 'Use this model for new chats'),
+      m.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, 'File: ' + m.path) : null,
+      h('div', { class: 'row end' },
+        h('button', { class: 'btn', onclick: async () => { const r = await api('GET', '/api/models/' + m.id + '/logs').catch(() => ({ log: '' })); dialog(h('h2', {}, 'Engine output'), h('div', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, r.log || 'Not loaded right now.')); } }, 'Engine output'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim() } });
+          d.close(); toast('Saved. The model reloads with the new settings next time.', 'good'); showModels();
+        }) }, 'Save')));
+  }
+
+  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '' };
+  const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open' };
+  async function freeModels() {
+    const cat = await api('GET', '/api/catalog');
+    const jobs = await api('GET', '/api/downloads');
+    const busy = new Set(jobs.filter((j) => j.status === 'downloading').map((j) => j.id));
+    const filter = h('div', { class: 'tabs' });
+    const grid = h('div', { class: 'grid' });
+    let current = 'all';
+    const draw = () => {
+      filter.replaceChildren(...[['all', 'All'], ['phone', 'Phones & laptops'], ['desktop', 'Desktop graphics cards'], ['vision', 'Sees pictures'], ['coding', 'Coding']].map(([id, l]) =>
+        h('button', { class: current === id ? 'on' : '', onclick: () => { current = id; draw(); } }, l)));
+      grid.replaceChildren(...cat.filter((e) => current === 'all' || e.tags.includes(current)).map((e) => h('div', { class: 'card model-card' },
+        h('div', { class: 'maker' }, e.maker),
+        h('h3', { style: { margin: 0 } }, e.name),
+        h('div', { class: 'tags' }, e.tags.map((t) => h('span', { class: 'pill ' + (TAG_STYLE[t] || '') }, TAG_LABEL[t] || t))),
+        h('p', {}, e.about),
+        h('div', { class: 'facts' }, h('span', {}, 'Download ', h('b', {}, e.sizeGB.toFixed(1) + ' GB')), h('span', {}, 'Needs ', h('b', {}, '~' + e.minRamGB + ' GB'), ' memory')),
+        h('div', { class: 'facts' }, h('span', {}, 'License: ', h('a', { href: e.pageUrl, target: '_blank', rel: 'noopener' }, e.license))),
+        e.installed ? h('span', { class: 'pill', style: { alignSelf: 'flex-start' } }, icon('check'), 'Installed')
+          : busy.has(e.id) ? h('span', { class: 'pill gold', style: { alignSelf: 'flex-start' } }, 'Downloading…')
+            : state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async (ev) => { ev.target.disabled = true; await api('POST', '/api/models/download', { catalogId: e.id }); toast('Downloading ' + e.name, 'good'); busy.add(e.id); draw(); }) }, icon('down'), 'Download free')
+              : h('span', { class: 'hint' }, 'Ask the admin to download it'))));
+    };
+    draw();
+    return h('div', {}, h('p', { class: 'hint' }, 'Hand-picked open models that are free to download and use. Sizes are for the recommended version; you can pick others under “Search Hugging Face”.'), filter, grid);
+  }
+
+  function hubSearch() {
+    const q = h('input', { class: 'input', type: 'search', placeholder: 'Search, e.g. qwen, gemma, llama, mistral, coder…' });
+    const results = h('div', { class: 'list', style: { marginTop: '1rem' } });
+    const run = safe(async () => {
+      results.replaceChildren(h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching Hugging Face…'));
+      const list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value));
+      results.replaceChildren(...(list.length ? list : []).map((m) => h('div', { class: 'list-row' },
+        h('div', { class: 'grow' }, h('b', {}, m.repo), m.gated ? h('span', { class: 'pill brick', style: { marginLeft: '.4em' } }, 'needs license approval') : null,
+          h('div', { class: 'sub' }, (m.downloads || 0).toLocaleString() + ' downloads · ' + (m.likes || 0).toLocaleString() + ' likes')),
+        h('a', { class: 'btn small ghost', href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, icon('globe')),
+        h('button', { class: 'btn small primary', onclick: () => pickFiles(m.repo) }, 'See files'))));
+      if (!list.length) results.append(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
+    });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+    run();
+    return h('div', {}, h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, q), h('button', { class: 'btn primary', onclick: run }, icon('search'), 'Search')),
+      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. Kaffeprat runs any model in GGUF format. Check each model’s license on its page.'), results);
+  }
+  async function pickFiles(repo) {
+    const files = await api('GET', '/api/hub/files?repo=' + encodeURIComponent(repo));
+    const weights = files.filter((f) => !f.isMmproj);
+    const projs = files.filter((f) => f.isMmproj);
+    const mm = h('select', { class: 'input' }, h('option', { value: '' }, 'None (text only)'), projs.map((p) => h('option', { value: p.parts[0] }, p.name + ' · ' + fmtBytes(p.size))));
+    if (projs.length) mm.value = (projs.find((p) => /F16/i.test(p.name)) || projs[0]).parts[0];
+    const d = dialog(h('h2', {}, repo),
+      h('p', { class: 'hint' }, 'Pick a size. “Q4_K_M” is a good balance; smaller numbers are smaller and a bit less smart. The file should be smaller than your graphics card’s memory for best speed.'),
+      projs.length ? field('Picture reader (lets the model see images)', mm) : null,
+      h('div', { class: 'list', style: { maxHeight: '50vh', overflow: 'auto' } }, weights.map((f) => h('div', { class: 'list-row' },
+        h('div', { class: 'grow' }, h('b', {}, f.quant || f.name), h('div', { class: 'sub' }, f.name + (f.parts.length > 1 ? ' (' + f.parts.length + ' parts)' : ''))),
+        h('b', {}, fmtBytes(f.size)),
+        state.user.isAdmin ? h('button', { class: 'btn small primary', onclick: safe(async () => {
+          await api('POST', '/api/models/download', { repo, files: f.parts, mmproj: mm.value, name: repo.split('/')[1].replace(/-GGUF$/i, '') + ' ' + (f.quant || '') });
+          d.close(); toast('Downloading ' + f.name, 'good');
+        }) }, icon('down'), 'Get') : null))),
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+  }
+
+  function importModels() {
+    const path = h('input', { class: 'input', placeholder: state.status.local ? 'C:\\Users\\you\\Downloads\\model.gguf' : 'Only available on the computer running Kaffeprat', disabled: !state.status.local });
+    return h('div', {},
+      h('div', { class: 'card' }, h('h3', {}, '🦙 Use models you already got with Ollama'),
+        h('p', {}, 'Kaffeprat can use the models Ollama already downloaded, without copying them. Most work; a few made only for Ollama’s own engine may not load.'),
+        state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async () => { const list = await api('POST', '/api/models/import-ollama', {}); toast(list.length ? 'Added ' + list.length + ' models from Ollama' : 'No Ollama models found', list.length ? 'good' : 'err'); refreshModels(); }) }, 'Find Ollama models') : h('p', { class: 'hint' }, 'Admins only.')),
+      h('div', { class: 'card' }, h('h3', {}, '📁 Add a GGUF file'),
+        h('p', { class: 'hint' }, 'Paste the full path to a .gguf file on this computer.'),
+        h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, path), h('button', { class: 'btn primary', disabled: !state.status.local || !state.user.isAdmin, onclick: safe(async () => { await api('POST', '/api/models/import-file', { path: path.value }); toast('Added', 'good'); path.value = ''; refreshModels(); }) }, 'Add'))));
+  }
+
+  // ---------- assistants ----------
+  async function showAssistants() {
+    state.assistants = await api('GET', '/api/assistants');
+    const edit = (a) => {
+      a = a || { name: '', emoji: '☕', instructions: '', model: '', params: '{}' };
+      let p = {};
+      try { p = JSON.parse(a.params || '{}'); } catch (_) { /* ignore */ }
+      const name = h('input', { class: 'input', value: a.name, placeholder: 'Radio Elmer' });
+      const emoji = h('input', { class: 'input', value: a.emoji, maxlength: '4', style: { width: '5em' } });
+      const ins = h('textarea', { class: 'input', rows: 7, placeholder: 'You are a friendly ham radio mentor. Explain things simply and suggest safe, legal practices.' });
+      ins.value = a.instructions || '';
+      const model = modelPicker(a.model, () => {});
+      model.classList.add('input');
+      model.prepend(h('option', { value: '' }, 'Whatever is picked'));
+      if (!a.model) model.value = '';
+      const temp = h('input', { class: 'input', type: 'number', step: '0.1', min: '0', max: '2', placeholder: 'model default', value: p.temperature ?? '' });
+      const d = dialog(h('h2', {}, a.id ? 'Edit assistant' : 'New assistant'),
+        h('div', { class: 'row', style: { alignItems: 'flex-start' } }, field('Emoji', emoji), h('div', { style: { flex: 1 } }, field('Name', name))),
+        field('Instructions', ins, 'Tell it who to be and how to answer. These go at the start of every chat with this assistant.'),
+        field('Model', model), field('Creativity (temperature)', temp),
+        h('div', { class: 'row' },
+          a.id ? h('button', { class: 'btn danger', onclick: safe(async () => { await api('DELETE', '/api/assistants/' + a.id); d.close(); showAssistants(); }) }, icon('trash'), 'Delete') : null,
+          h('span', { class: 'spacer' }),
+          h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+          h('button', { class: 'btn primary', onclick: safe(async () => {
+            const params = temp.value === '' ? {} : { temperature: Number(temp.value) };
+            const body = { name: name.value, emoji: emoji.value, instructions: ins.value, model: model.value, params: JSON.stringify(params) };
+            await api(a.id ? 'PUT' : 'POST', '/api/assistants' + (a.id ? '/' + a.id : ''), body);
+            d.close(); showAssistants();
+          }) }, 'Save')));
+    };
+    page('Assistants',
+      sectionTitle('Your assistants', h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
+      h('p', { class: 'hint' }, 'Assistants are saved instructions, like a coffee-roasting coach or a Norwegian tutor. They’re private to your account.'),
+      state.assistants.length ? h('div', { class: 'grid' }, state.assistants.map((a) => h('div', { class: 'card model-card' },
+        h('div', { style: { fontSize: '2rem' } }, a.emoji || '🤖'), h('h3', { style: { margin: 0 } }, a.name),
+        h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
+        h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit')))))
+        : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
+  }
+
+  // ---------- settings ----------
+  async function showSettings() {
+    const u = state.user;
+    const themeRow = h('div', { class: 'row' }, ['auto', 'light', 'dark'].map((t) => h('button', { class: 'btn small' + ((localStorage.getItem('kp_theme') || 'auto') === t ? ' primary' : ''), onclick: () => { localStorage.setItem('kp_theme', t); applyTheme(); showSettings(); } }, icon(t === 'dark' ? 'moon' : 'sun'), t === 'auto' ? 'Match device' : t[0].toUpperCase() + t.slice(1))));
+    const accentRow = h('div', { class: 'accent-dots' }, ACCENTS.map((a) => h('button', { class: (localStorage.getItem('kp_accent') || 'como') === a.id ? 'on' : '', title: a.name, 'aria-label': a.name, style: { background: a.light }, onclick: () => { localStorage.setItem('kp_accent', a.id); applyTheme(); showSettings(); } })));
+    const kids = [
+      sectionTitle('Look and feel'),
+      h('div', { class: 'card' }, field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow)),
+    ];
+    if (u.isAdmin) {
+      kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
+      if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
+      kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
+      kids.push(sectionTitle('General'), h('div', { id: 'general-box' }));
+    } else {
+      kids.push(h('p', { class: 'hint' }, 'Engine, remote access and accounts are managed by an admin.'));
+    }
+    kids.push(sectionTitle('About'), aboutCard());
+    page('Settings', ...kids);
+    if (u.isAdmin) {
+      drawEngine(); drawUsers(); drawGeneral();
+      every(2000, safe(drawEngineProgress));
+      every(2500, safe(drawRemote));
+    }
+  }
+  function aboutCard() {
+    return h('div', { class: 'card' },
+      h('p', {}, h('b', {}, 'Kaffeprat ' + state.status.version), ' — “coffee chat” in Norwegian.'),
+      h('p', {}, 'Free forever. No ads, no subscriptions, no usage limits and no payments of any kind: everything runs on your own hardware. Open source under the ', h('a', { href: 'https://www.gnu.org/licenses/agpl-3.0.html', target: '_blank', rel: 'noopener' }, 'GNU AGPL-3.0'), '.'),
+      h('p', {}, 'Powered by ', h('a', { href: 'https://github.com/ggml-org/llama.cpp', target: '_blank', rel: 'noopener' }, 'llama.cpp'), '. Models come from their makers via Hugging Face, each under its own license.'),
+      h('p', { style: { margin: 0 } }, h('a', { href: 'https://github.com/Kabifff/Kaffeprat', target: '_blank', rel: 'noopener' }, 'Source code on GitHub'), ' · Made in Saint Paul, Minnesota'));
+  }
+
+  let engineSig = '';
+  async function drawEngine() {
+    const box = $('#engine-box');
+    if (!box) return;
+    const e = state.engine = await api('GET', '/api/engine');
+    engineSig = JSON.stringify([e.installed, e.version, e.variant, e.install.active]);
+    if (e.bundled) {
+      box.replaceChildren(h('div', { class: 'card' }, h('p', {}, h('span', { class: 'dot on' }), ' The engine is built into this app.'), limitsRow(e)));
+      return;
+    }
+    const variant = h('select', { class: 'input' }, e.variants.map((v) => h('option', { value: v.id }, v.label)));
+    variant.value = e.variant || (e.variants[0] && e.variants[0].id) || '';
+    const note = h('p', { class: 'hint' });
+    const setNote = () => { const v = e.variants.find((x) => x.id === variant.value); note.textContent = v ? v.note || '' : ''; };
+    variant.addEventListener('change', setNote);
+    setNote();
+    box.replaceChildren(h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (e.installed ? 'on' : 'warn') }), h('b', {}, e.installed ? 'llama.cpp ' + e.version + ' is installed' : 'Not installed yet'), e.installed ? h('span', { class: 'pill' }, (e.variants.find((v) => v.id === e.variant) || {}).label || e.variant) : null),
+      h('p', { class: 'hint' }, 'The engine is llama.cpp, the open-source program that actually runs the models (Jan uses it too). Kaffeprat downloads the official build from GitHub.'),
+      field('Type', variant), note,
+      h('div', { id: 'engine-progress' }),
+      h('button', { class: 'btn primary', disabled: e.install.active, onclick: safe(async () => { await api('POST', '/api/engine/install', { variant: variant.value }); toast('Installing engine…', 'good'); drawEngineProgress(); }) }, icon('down'), e.installed ? 'Update / switch' : 'Install engine'),
+      limitsRow(e)));
+    drawEngineProgress();
+  }
+  function limitsRow(e) {
+    const max = h('input', { class: 'input', type: 'number', min: '1', max: '8', value: e.maxLoaded });
+    const idle = h('input', { class: 'input', type: 'number', min: '1', value: e.idleMinutes });
+    return h('div', { style: { marginTop: '1rem' } }, h('div', { class: 'row', style: { alignItems: 'flex-end' } },
+      h('div', { style: { flex: 1 } }, field('Models loaded at once', max)), h('div', { style: { flex: 1 } }, field('Unload after (minutes unused)', idle)),
+      h('button', { class: 'btn', style: { marginBottom: '1em' }, onclick: safe(async () => { await api('PUT', '/api/engine/limits', { maxLoaded: Number(max.value), idleMinutes: Number(idle.value) }); toast('Saved', 'good'); }) }, 'Save')),
+      h('p', { class: 'hint', style: { marginTop: 0 } }, 'Unloading frees your graphics card for games when nobody is chatting.'));
+  }
+  async function drawEngineProgress() {
+    const box = $('#engine-progress');
+    if (!box) return;
+    const e = await api('GET', '/api/engine');
+    const sig = JSON.stringify([e.installed, e.version, e.variant, e.install.active]);
+    if (sig !== engineSig) { engineSig = sig; return drawEngine(); }
+    const i = e.install;
+    box.replaceChildren(i.active ? h('div', { style: { margin: '.5rem 0 1rem' } }, h('div', { class: 'hint' }, i.stage + (i.total ? ' · ' + fmtBytes(i.done) + ' of ' + fmtBytes(i.total) : '')), h('div', { class: 'progress' }, h('i', { style: { width: (i.total ? 100 * i.done / i.total : 5) + '%' } })))
+      : i.error ? h('p', { class: 'error-text' }, i.error) : '');
+  }
+
+  function qrImg(text) {
+    if (!window.qrcode) return null;
+    const q = qrcode(0, 'M');
+    q.addData(text);
+    q.make();
+    return h('div', { class: 'qr' }, h('img', { src: q.createDataURL(6, 2), alt: 'QR code for ' + text }));
+  }
+  let remoteSig = '';
+  async function drawRemote() {
+    const box = $('#remote-box');
+    if (!box) return;
+    const r = await api('GET', '/api/remote');
+    const sig = JSON.stringify(r) + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
+    if (sig === remoteSig || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON')) return;
+    remoteSig = sig;
+    const ts = r.tailscale, cf = r.cloudflare;
+    const pairLink = (url) => 'kaffeprat://connect?url=' + encodeURIComponent(url);
+    const urlBlock = (url) => h('div', { class: 'row', style: { alignItems: 'flex-start', marginTop: '.8rem' } }, qrImg(pairLink(url)),
+      h('div', { style: { flex: 1, minWidth: '200px' } }, h('p', { style: { marginTop: 0 } }, h('b', {}, 'Your address: '), h('a', { href: url, target: '_blank', rel: 'noopener' }, url)),
+        h('p', { class: 'hint' }, 'On your phone, open the Kaffeprat app and scan this code with the phone’s camera, or type the address in the app.'),
+        h('button', { class: 'btn small', onclick: () => copyText(url) }, icon('copy'), 'Copy address')));
+
+    const lanOn = h('input', { type: 'checkbox', checked: r.lan.enabled });
+    lanOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { lan: { enabled: lanOn.checked } }); remoteSig = ''; drawRemote(); }));
+    const lanCard = h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🏠 Home Wi-Fi'), h('label', { class: 'switch' }, lanOn, r.lan.enabled ? 'On' : 'Off')),
+      h('p', { class: 'hint' }, 'Lets phones and laptops on your own network connect with no extra apps. If Windows asks about the firewall, allow Kaffeprat on private networks.'),
+      r.lan.error ? h('p', { class: 'error-text' }, r.lan.error) : null,
+      r.lan.enabled && r.lan.urls.length ? urlBlock(r.lan.urls[0]) : null,
+      r.lan.enabled && r.lan.urls.length > 1 ? h('p', { class: 'hint' }, 'Also reachable at: ' + r.lan.urls.slice(1).join(', ')) : null);
+    const tsOn = h('input', { type: 'checkbox', checked: ts.enabled, disabled: !r.tailscaleAvailable });
+    const tsHost = h('input', { class: 'input', value: ts.hostname, placeholder: 'kaffeprat' });
+    const tsKey = h('input', { class: 'input', type: 'password', placeholder: 'Optional: tskey-auth-…' });
+    const tsCard = h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🛡️ Tailscale (private)'), h('label', { class: 'switch' }, tsOn, ts.enabled ? 'On' : 'Off')),
+      h('p', { class: 'hint' }, 'A private network between your devices. Nothing is opened to the internet. Install the free Tailscale app on your phone and sign in with the same account.'),
+      ts.enabled ? h('div', { class: 'row' }, h('span', { class: 'dot ' + (ts.state === 'Running' ? 'on' : ts.error ? 'bad' : 'warn') }), h('b', {}, { Running: 'Connected', NeedsLogin: 'Needs you to sign in', Starting: 'Starting…', Stopped: 'Stopped' }[ts.state] || ts.state || 'Starting…')) : null,
+      ts.error ? h('p', { class: 'error-text' }, ts.error) : null,
+      ts.loginUrl && ts.state !== 'Running' ? h('p', {}, h('a', { class: 'btn warm', href: ts.loginUrl, target: '_blank', rel: 'noopener' }, 'Sign in to Tailscale'), h('span', { class: 'hint' }, ' This adds “' + ts.hostname + '” to your Tailscale devices.')) : null,
+      ts.state === 'Running' && ts.url ? urlBlock(ts.url) : null,
+      h('details', { style: { marginTop: '.8rem' } }, h('summary', { class: 'hint' }, 'Options'), h('div', { style: { marginTop: '.6rem' } },
+        field('Device name', tsHost, 'Your address becomes http://' + (ts.hostname || 'kaffeprat') + '.<your-tailnet>.ts.net'),
+        field('Auth key (optional)', tsKey, 'Only needed if you can’t open the sign-in link on this computer.'),
+        h('button', { class: 'btn small danger', onclick: safe(async () => { if (await confirmDialog('Sign this computer out of Tailscale?', 'You can sign in again later.', 'Sign out', true)) { await api('POST', '/api/remote/tailscale/logout'); remoteSig = ''; drawRemote(); } }) }, 'Sign out of Tailscale'))));
+    tsOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { tailscale: { enabled: tsOn.checked, hostname: tsHost.value, authKey: tsKey.value } }); remoteSig = ''; toast(tsOn.checked ? 'Starting Tailscale…' : 'Tailscale off', 'good'); setTimeout(drawRemote, 800); }));
+
+    const cfOn = h('input', { type: 'checkbox', checked: cf.enabled });
+    const mode = h('select', { class: 'input' }, h('option', { value: 'quick' }, 'Quick link (no account needed, address changes each restart)'), h('option', { value: 'token' }, 'My own domain (Cloudflare account, address stays the same)'));
+    mode.value = cf.mode || 'quick';
+    const token = h('input', { class: 'input', type: 'password', placeholder: cf.hasToken ? 'Saved — paste a new one to replace it' : 'Paste the tunnel token (or the whole install command)' });
+    const pub = h('input', { class: 'input', placeholder: 'https://ai.stpaulmesh.com', value: cf.mode === 'token' ? cf.publicUrl || '' : '' });
+    const tokenFields = h('div', { style: { display: mode.value === 'token' ? '' : 'none' } },
+      h('ol', { class: 'hint' },
+        h('li', {}, 'In the Cloudflare dashboard, open Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared).'),
+        h('li', {}, 'Copy the token it shows and paste it below.'),
+        h('li', {}, 'Add a public hostname such as ai.stpaulmesh.com pointing to the service ', h('code', {}, 'http://localhost:' + r.localPort), '.')),
+      field('Tunnel token', token), field('Your public address', pub));
+    mode.addEventListener('change', () => { tokenFields.style.display = mode.value === 'token' ? '' : 'none'; });
+    const save = safe(async () => { await api('PUT', '/api/remote', { cloudflare: { enabled: cfOn.checked, mode: mode.value, token: token.value, url: pub.value } }); remoteSig = ''; toast(cfOn.checked ? 'Starting Cloudflare tunnel…' : 'Tunnel off', 'good'); setTimeout(drawRemote, 1200); });
+    cfOn.addEventListener('change', save);
+    const cfCard = h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🌐 Cloudflare Tunnel (web address)'), h('label', { class: 'switch' }, cfOn, cf.enabled ? 'On' : 'Off')),
+      h('p', { class: 'hint' }, 'Gives Kaffeprat an https address that works from any phone or browser with no VPN. Anyone can reach the sign-in page, so use strong passwords.'),
+      cf.enabled ? h('div', { class: 'row' }, h('span', { class: 'dot ' + (cf.state === 'Running' ? 'on' : cf.error ? 'bad' : 'warn') }), h('b', {}, cf.state || 'Starting…')) : null,
+      cf.error ? h('p', { class: 'error-text' }, cf.error) : null,
+      cf.enabled && cf.publicUrl ? urlBlock(cf.publicUrl) : null,
+      field('Kind', mode), tokenFields,
+      h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: save }, 'Save'), cf.log ? h('button', { class: 'btn small', onclick: () => dialog(h('h2', {}, 'Tunnel log'), h('div', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, cf.log)) }, 'Show log') : null));
+    box.replaceChildren(h('div', { class: 'callout blue', style: { marginBottom: '1rem' } }, '📱 Turn on any of these, then connect the Android app with the QR code that appears. Leave this computer on and awake, with Kaffeprat running.'), lanCard, tsCard, cfCard);
+  }
+
+  async function drawUsers() {
+    const box = $('#users-box');
+    if (!box) return;
+    const [users, settings] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings')]);
+    const signup = h('input', { type: 'checkbox', checked: settings['accounts.signup'] === '1' });
+    signup.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.signup': signup.checked ? '1' : '0' }); toast('Saved', 'good'); }));
+    const add = () => {
+      const f = h('form', {}, h('h2', {}, 'Add an account'),
+        field('Name', h('input', { class: 'input', name: 'displayName' })),
+        field('Username', h('input', { class: 'input', name: 'username', required: true, autocapitalize: 'none' })),
+        field('Starting password', h('input', { class: 'input', name: 'password', type: 'text', required: true }), 'At least 10 characters. They can change it under Account.'),
+        h('label', { class: 'switch', style: { marginBottom: '1rem' } }, h('input', { type: 'checkbox', name: 'isAdmin' }), 'Admin (can manage models, engine and accounts)'),
+        h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Add')));
+      const d = dialog(f);
+      f.addEventListener('submit', safe(async (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(f)); await api('POST', '/api/admin/users', { ...v, isAdmin: !!v.isAdmin }); d.close(); drawUsers(); toast('Account added', 'good'); }));
+    };
+    box.replaceChildren(h('div', { class: 'card' },
+      h('p', { class: 'hint', style: { marginTop: 0 } }, 'Each account has its own private chats and assistants. Admins can’t read anyone’s chats either; people choose what to share.'),
+      h('div', { class: 'list' }, users.map((x) => h('div', { class: 'list-row' },
+        h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
+        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, h('div', { class: 'sub' }, '@' + x.username)),
+        x.id !== state.user.id ? [
+          h('button', { class: 'btn small', onclick: safe(async () => { const pw = await promptDialog('New password for ' + x.displayName, ''); if (pw) { await api('PATCH', '/api/admin/users/' + x.id, { password: pw }); toast('Password changed', 'good'); } }) }, icon('key')),
+          h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { isAdmin: !x.isAdmin }); drawUsers(); }) }, x.isAdmin ? 'Make regular' : 'Make admin'),
+          h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { disabled: !x.disabled }); drawUsers(); }) }, x.disabled ? 'Turn on' : 'Turn off'),
+          h('button', { class: 'btn small danger', 'aria-label': 'Delete account', onclick: safe(async () => { if (await confirmDialog('Delete ' + x.displayName + '’s account?', 'Their chats and assistants are deleted too. This can’t be undone.', 'Delete', true)) { await api('DELETE', '/api/admin/users/' + x.id); drawUsers(); } }) }, icon('trash'))] : h('span', { class: 'pill grey' }, 'you')))),
+      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts'))));
+  }
+
+  async function drawGeneral() {
+    const box = $('#general-box');
+    if (!box) return;
+    const s = await api('GET', '/api/admin/settings');
+    const prompt = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: You are a helpful assistant. Today is {{date}}.' });
+    prompt.value = s['chat.systemPrompt'] || '';
+    const hf = h('input', { class: 'input', type: 'password', placeholder: s['hf.token.set'] ? 'Saved — paste a new one to replace it' : 'hf_…' });
+    const ollama = h('input', { type: 'checkbox', checked: s['api.ollamaLocal'] === '1' });
+    box.replaceChildren(h('div', { class: 'card' },
+      field('Default instructions for every new chat', prompt),
+      field('Hugging Face token (optional)', hf, 'Only needed for models that ask you to accept a license on huggingface.co first.'),
+      h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, ollama, 'Let apps on this computer use the Ollama-style API without a key'),
+      h('p', { class: 'hint' }, 'Apps made for Ollama can connect to ', h('code', {}, location.origin), '. From other devices they need an API key.'),
+      h('dl', { class: 'kv' }, h('dt', {}, 'Data folder'), h('dd', {}, s.dataDir), h('dt', {}, 'Listening on'), h('dd', {}, s.listen)),
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
+        const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0' };
+        if (hf.value) body['hf.token'] = hf.value;
+        await api('PUT', '/api/admin/settings', body); toast('Saved', 'good'); hf.value = '';
+      }) }, 'Save'))));
+  }
+
+  // ---------- account ----------
+  async function showAccount() {
+    const u = state.user;
+    const [sessions, keys, sharing, people] = await Promise.all([api('GET', '/api/me/sessions'), api('GET', '/api/me/keys'), api('GET', '/api/me/history-sharing'), api('GET', '/api/people')]);
+    const name = h('input', { class: 'input', value: u.displayName });
+    const colors = ['#10A250', '#0091D5', '#FF7A00', '#E5337E', '#7B4DFF', '#00A39A', '#E8462E', '#D9A400'];
+    let color = u.color;
+    const colorRow = h('div', { class: 'accent-dots' });
+    const drawColors = () => colorRow.replaceChildren(...colors.map((c) => h('button', { class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
+    drawColors();
+    const oldPw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+    const newPw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+    const viewers = new Set(sharing.sharedWith.map((x) => x.userId));
+    const base = location.origin;
+    page('Account',
+      sectionTitle('Profile'),
+      h('div', { class: 'card' }, field('Your name', name), field('Your color', colorRow), h('div', { class: 'row end' },
+        h('button', { class: 'btn primary', onclick: safe(async () => { state.user = await api('PUT', '/api/me', { displayName: name.value, color }); renderShell(); showAccount(); toast('Saved', 'good'); }) }, 'Save'))),
+      sectionTitle('Password'),
+      h('div', { class: 'card' }, field('Current password', oldPw), field('New password', newPw, 'At least 10 characters. Other devices get signed out.'), h('div', { class: 'row end' },
+        h('button', { class: 'btn primary', onclick: safe(async () => { await api('POST', '/api/me/password', { old: oldPw.value, new: newPw.value }); oldPw.value = newPw.value = ''; toast('Password changed', 'good'); }) }, 'Change password'))),
+      sectionTitle('Share all my chats'),
+      h('div', { class: 'card' }, h('p', { class: 'hint', style: { marginTop: 0 } }, 'People you tick here can read every chat you have, now and later (they can’t add to them or delete them). To share just one chat, use the share button inside it.'),
+        people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
+        sharing.sharedWithMe.length ? h('p', { class: 'hint' }, 'Sharing all their chats with you: ' + sharing.sharedWithMe.map((x) => x.displayName).join(', ')) : null,
+        people.length ? h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => { await api('PUT', '/api/me/history-sharing', { viewers: [...viewers] }); toast('Sharing saved', 'good'); }) }, 'Save sharing')) : null),
+      sectionTitle('Signed-in devices'),
+      h('div', { class: 'list' }, sessions.map((s) => h('div', { class: 'list-row' }, icon(/Android|phone/i.test(s.label) ? 'phone' : 'globe'), h('div', { class: 'grow' }, h('b', {}, s.label || 'Device'), s.current ? h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'this one') : null, h('div', { class: 'sub' }, 'Last used ' + ago(s.lastSeen))),
+        s.current ? null : h('button', { class: 'btn small', onclick: safe(async () => { await api('DELETE', '/api/me/sessions/' + s.id); showAccount(); }) }, 'Sign out')))),
+      sectionTitle('API keys for other apps'),
+      h('div', { class: 'card' },
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Let other programs use your models: OpenAI-style apps, editor plugins, scripts, and coding tools like Claude Code or OpenCode.'),
+        h('div', { class: 'list' }, keys.map((k) => h('div', { class: 'list-row' }, icon('key'), h('div', { class: 'grow' }, h('b', {}, k.name), h('div', { class: 'sub' }, k.prefix + ' · ' + (k.lastUsed ? 'last used ' + ago(k.lastUsed) : 'never used'))),
+          h('button', { class: 'btn small danger', onclick: safe(async () => { await api('DELETE', '/api/me/keys/' + k.id); showAccount(); }) }, icon('trash'))))),
+        h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
+          const nm = await promptDialog('Name this key', 'My laptop');
+          if (nm === null) return;
+          const r = await api('POST', '/api/me/keys', { name: nm });
+          dialog(h('h2', {}, 'Your new key'), h('p', {}, 'Copy it now. For your safety it won’t be shown again.'), h('div', { class: 'code-box' }, r.secret),
+            h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: () => copyText(r.secret) }, icon('copy'), 'Copy')));
+          showAccount();
+        }) }, icon('plus'), 'New key')),
+        h('details', { style: { marginTop: '1rem' } }, h('summary', {}, 'How to connect other apps'),
+          h('p', {}, h('b', {}, 'OpenAI-style apps: '), 'base URL ', h('code', {}, base + '/v1'), ', API key = your key, model = a model ID from the Models page.'),
+          h('p', {}, h('b', {}, 'Ollama-style apps: '), 'server ', h('code', {}, base), '.'),
+          h('p', {}, h('b', {}, 'Claude Code (on the Kaffeprat computer): '), 'run ', h('code', {}, 'kaffeprat launch claude'), ', or set these first:'),
+          h('div', { class: 'code-box' }, 'ANTHROPIC_BASE_URL=' + base + '\nANTHROPIC_AUTH_TOKEN=<your key>\nANTHROPIC_MODEL=<model id>'))),
+      h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
+  }
+
+  // The Android app calls this when the phone's back button is pressed.
+  window.kaffepratBack = () => {
+    if (document.querySelector('dialog[open]')) { document.querySelector('dialog[open]').close(); return true; }
+    if ($('#shell')?.classList.contains('nav-open')) { closeNav(); return true; }
+    if (location.hash && location.hash !== '#/') { history.back(); return true; }
+    return false;
+  };
+
+  boot();
+})();

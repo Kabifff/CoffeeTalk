@@ -1,0 +1,415 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+package server
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/Kabifff/Kaffeprat/internal/auth"
+	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+)
+
+var userColors = []string{"#00A86B", "#FF8A00", "#1E88E5", "#E91E63", "#8E24AA", "#00ACC1", "#F4511E", "#7CB342", "#FDD835", "#5E35B1"}
+
+func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
+	u := currentUser(r)
+	out := map[string]any{
+		"name":          config.AppName,
+		"version":       config.Version,
+		"setupNeeded":   s.St.CountUsers() == 0,
+		"setupAllowed":  IsLocal(r),
+		"signupAllowed": s.St.GetSetting("accounts.signup", "") == "1",
+		"mobile":        s.Opts.Mobile,
+		"portable":      s.Opts.Portable,
+		"local":         IsLocal(r),
+		"user":          u,
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type credentials struct {
+	Username    string `json:"username"`
+	Password    string `json:"password"`
+	DisplayName string `json:"displayName"`
+	Device      string `json:"device"`
+}
+
+// handleSetup creates the first (admin) account. Only allowed from this computer.
+func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	if s.St.CountUsers() > 0 {
+		writeErr(w, http.StatusConflict, "Kaffeprat is already set up")
+		return
+	}
+	if !IsLocal(r) {
+		writeErr(w, http.StatusForbidden, "finish setup on the computer running Kaffeprat")
+		return
+	}
+	var c credentials
+	if err := readJSON(r, &c); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	u, err := s.createUser(c, true)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.startSession(w, r, u, c.Device)
+}
+
+func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
+	if s.St.GetSetting("accounts.signup", "") != "1" || s.St.CountUsers() == 0 {
+		writeErr(w, http.StatusForbidden, "ask the admin to make you an account")
+		return
+	}
+	ip := "ip:" + clientIP(r)
+	if s.limiter.Blocked(ip) {
+		writeErr(w, http.StatusTooManyRequests, "too many tries; wait 15 minutes")
+		return
+	}
+	var c credentials
+	if err := readJSON(r, &c); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.limiter.Fail(ip) // count sign-ups too, so nobody can mass-create accounts
+	u, err := s.createUser(c, false)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.startSession(w, r, u, c.Device)
+}
+
+func (s *Server) createUser(c credentials, admin bool) (*store.User, error) {
+	c.Username = strings.TrimSpace(c.Username)
+	if err := auth.CheckUsername(c.Username); err != nil {
+		return nil, err
+	}
+	hash, err := auth.HashPassword(c.Password)
+	if err != nil {
+		return nil, err
+	}
+	color := userColors[s.St.CountUsers()%len(userColors)]
+	return s.St.CreateUser(c.Username, strings.TrimSpace(c.DisplayName), hash, admin, color)
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	var c credentials
+	if err := readJSON(r, &c); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ip, name := "ip:"+clientIP(r), "user:"+strings.ToLower(strings.TrimSpace(c.Username))
+	if s.limiter.Blocked(ip, name) {
+		writeErr(w, http.StatusTooManyRequests, "too many wrong tries; wait 15 minutes and try again")
+		return
+	}
+	u, err := s.St.UserByName(c.Username)
+	if err != nil {
+		auth.CheckDummy(c.Password)
+		s.limiter.Fail(ip, name)
+		writeErr(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	if !auth.CheckPassword(c.Password, u.PwHash) {
+		s.limiter.Fail(ip, name)
+		writeErr(w, http.StatusUnauthorized, "wrong username or password")
+		return
+	}
+	if u.Disabled {
+		writeErr(w, http.StatusForbidden, "this account is turned off; ask the admin")
+		return
+	}
+	s.limiter.Reset(name)
+	s.startSession(w, r, u, c.Device)
+}
+
+func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.User, device string) {
+	tok := auth.NewToken("kps_")
+	if device == "" {
+		device = deviceLabel(r)
+	}
+	if len(device) > 80 {
+		device = device[:80]
+	}
+	if err := s.St.CreateSession(auth.HashToken(tok), u.ID, device, sessionTTL); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: isSecure(r),
+		SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds())})
+	writeJSON(w, http.StatusOK, map[string]any{"user": u, "token": tok})
+}
+
+func deviceLabel(r *http.Request) string {
+	ua := r.UserAgent()
+	switch {
+	case strings.Contains(ua, "KaffepratAndroid"):
+		return "Android app"
+	case strings.Contains(ua, "KaffepratDesktop"):
+		return "Desktop app"
+	case strings.Contains(ua, "Android"):
+		return "Android browser"
+	case strings.Contains(ua, "iPhone"), strings.Contains(ua, "iPad"):
+		return "iPhone/iPad browser"
+	case strings.Contains(ua, "Windows"):
+		return "Windows browser"
+	case strings.Contains(ua, "Mac OS"):
+		return "Mac browser"
+	}
+	return "Browser"
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if h := currentSession(r); h != "" {
+		s.St.DeleteSession(h)
+	}
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	ok(w)
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request, u *store.User) {
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		DisplayName string `json:"displayName"`
+		Color       string `json:"color"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if n := strings.TrimSpace(in.DisplayName); n != "" && len(n) <= 60 {
+		u.DisplayName = n
+	}
+	if len(in.Color) == 7 && in.Color[0] == '#' {
+		u.Color = in.Color
+	}
+	if err := s.St.UpdateUser(u); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Old string `json:"old"`
+		New string `json:"new"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	key := "user:" + strings.ToLower(u.Username)
+	if s.limiter.Blocked(key) {
+		writeErr(w, http.StatusTooManyRequests, "too many wrong tries; wait 15 minutes")
+		return
+	}
+	if !auth.CheckPassword(in.Old, u.PwHash) {
+		s.limiter.Fail(key)
+		writeErr(w, http.StatusUnauthorized, "your current password is wrong")
+		return
+	}
+	hash, err := auth.HashPassword(in.New)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = s.St.SetPassword(u.ID, hash)
+	s.St.DeleteUserSessions(u.ID, currentSession(r))
+	ok(w)
+}
+
+func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request, u *store.User) {
+	list, err := s.St.ListSessions(u.ID, currentSession(r))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request, u *store.User) {
+	_ = s.St.DeleteSessionByPrefix(u.ID, r.PathValue("id"))
+	ok(w)
+}
+
+func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request, u *store.User) {
+	list, err := s.St.ListAPIKeys(u.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Name string `json:"name"`
+	}
+	_ = readJSON(r, &in)
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" {
+		in.Name = "My key"
+	}
+	tok := auth.NewToken("kp_")
+	k, err := s.St.CreateAPIKey(u.ID, in.Name, tok[:9]+"…", auth.HashToken(tok))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"key": k, "secret": tok})
+}
+
+func (s *Server) handleDeleteKey(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	_ = s.St.DeleteAPIKey(u.ID, id)
+	ok(w)
+}
+
+// handlePeople lists other accounts by name, for choosing who to share with.
+func (s *Server) handlePeople(w http.ResponseWriter, r *http.Request, u *store.User) {
+	list, err := s.St.ListUsers()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	type person struct {
+		ID          int64  `json:"id"`
+		Username    string `json:"username"`
+		DisplayName string `json:"displayName"`
+		Color       string `json:"color"`
+	}
+	out := []person{}
+	for _, x := range list {
+		if x.ID != u.ID && !x.Disabled {
+			out = append(out, person{x.ID, x.Username, x.DisplayName, x.Color})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleHistorySharing(w http.ResponseWriter, r *http.Request, u *store.User) {
+	viewers, _ := s.St.HistoryViewers(u.ID)
+	owners, _ := s.St.HistoryOwners(u.ID)
+	writeJSON(w, http.StatusOK, map[string]any{"sharedWith": viewers, "sharedWithMe": owners})
+}
+
+func (s *Server) handleSetHistorySharing(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Viewers []int64 `json:"viewers"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.St.SetHistoryViewers(u.ID, in.Viewers); err != nil {
+		writeErr(w, http.StatusBadRequest, "couldn't save sharing")
+		return
+	}
+	s.handleHistorySharing(w, r, u)
+}
+
+// --- admin: accounts ---
+
+func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request, u *store.User) {
+	list, err := s.St.ListUsers()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if list == nil {
+		list = []store.User{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, admin *store.User) {
+	var in struct {
+		credentials
+		IsAdmin bool `json:"isAdmin"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	u, err := s.createUser(in.credentials, in.IsAdmin)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, admin *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	u, err := s.St.UserByID(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no such account")
+		return
+	}
+	var in struct {
+		DisplayName *string `json:"displayName"`
+		IsAdmin     *bool   `json:"isAdmin"`
+		Disabled    *bool   `json:"disabled"`
+		Password    string  `json:"password"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.DisplayName != nil && strings.TrimSpace(*in.DisplayName) != "" {
+		u.DisplayName = strings.TrimSpace(*in.DisplayName)
+	}
+	removingAdmin := (in.IsAdmin != nil && !*in.IsAdmin && u.IsAdmin) || (in.Disabled != nil && *in.Disabled && u.IsAdmin)
+	if removingAdmin && s.St.CountAdmins() <= 1 {
+		writeErr(w, http.StatusBadRequest, "there must always be at least one admin")
+		return
+	}
+	if in.IsAdmin != nil {
+		u.IsAdmin = *in.IsAdmin
+	}
+	if in.Disabled != nil {
+		u.Disabled = *in.Disabled
+	}
+	if in.Password != "" {
+		hash, err := auth.HashPassword(in.Password)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		_ = s.St.SetPassword(u.ID, hash)
+		s.St.DeleteUserSessions(u.ID, "")
+	}
+	if u.Disabled {
+		s.St.DeleteUserSessions(u.ID, "")
+	}
+	if err := s.St.UpdateUser(u); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, u)
+}
+
+func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, admin *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	u, err := s.St.UserByID(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no such account")
+		return
+	}
+	if u.IsAdmin && s.St.CountAdmins() <= 1 {
+		writeErr(w, http.StatusBadRequest, "there must always be at least one admin")
+		return
+	}
+	_ = s.St.DeleteUser(id)
+	ok(w)
+}

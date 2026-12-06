@@ -1,0 +1,205 @@
+# Builds Kaffeprat for Windows (installer + portable) and Android, and runs the tests.
+# Every push makes downloadable test builds (see the run's "Artifacts").
+# Pushing a version tag such as v0.1.0 also publishes a GitHub Release with the files.
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Check formatting
+        run: test -z "$(gofmt -l cmd internal web)"
+      - name: Vet
+        run: go vet ./... && GOOS=windows go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Check the interface scripts
+        run: node --check web/static/app.js && node --check android/app/src/main/assets/start.js
+
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+      llama: ${{ steps.llama.outputs.tag }}
+    steps:
+      - id: v
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF#refs/tags/v}"; else v="0.1.0-dev.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - id: llama
+        name: Newest llama.cpp release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo ggml-org/llama.cpp --json tagName -q .tagName)" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: [test, version]
+    runs-on: windows-latest
+    env:
+      KP_VERSION: ${{ needs.version.outputs.version }}
+      LLAMA_TAG: ${{ needs.version.outputs.llama }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Icon and version details
+        shell: bash
+        run: |
+          go install github.com/tc-hib/go-winres@latest
+          numeric="${KP_VERSION%%-*}"
+          go-winres make --in windows/winres.json --out cmd/kaffeprat/rsrc --arch amd64 --product-version "$numeric" --file-version "$numeric"
+      - name: Build Kaffeprat.exe
+        shell: bash
+        run: |
+          mkdir -p dist/win
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
+            -ldflags "-H windowsgui -s -w -X github.com/Kabifff/Kaffeprat/internal/config.Version=$KP_VERSION" \
+            -o dist/win/Kaffeprat.exe ./cmd/kaffeprat
+      - name: Include the llama.cpp engine (Vulkan build, works on AMD, NVIDIA and Intel)
+        shell: bash
+        run: |
+          gh release download "$LLAMA_TAG" --repo ggml-org/llama.cpp --pattern "llama-$LLAMA_TAG-bin-win-vulkan-x64.zip" --dir dl
+          mkdir -p dist/win/engine
+          unzip -q "dl/llama-$LLAMA_TAG-bin-win-vulkan-x64.zip" -d dist/win/engine
+          echo "$LLAMA_TAG vulkan" > dist/win/engine/version.txt
+          test -f dist/win/engine/llama-server.exe || find dist/win/engine -name llama-server.exe | grep -q .
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
+          & $iscc "/DAppVersion=$env:KP_VERSION" windows\kaffeprat.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Portable zip
+        shell: pwsh
+        run: |
+          $p = "dist\Kaffeprat-Portable-$env:KP_VERSION"
+          New-Item -ItemType Directory -Force $p | Out-Null
+          Copy-Item dist\win\Kaffeprat.exe $p
+          Copy-Item -Recurse dist\win\engine $p\engine
+          Copy-Item windows\portable.txt $p
+          Copy-Item windows\portable-readme.txt "$p\README.txt"
+          Copy-Item LICENSE "$p\LICENSE.txt"
+          Copy-Item THIRD_PARTY_NOTICES.md $p
+          Compress-Archive -Path "$p\*" -DestinationPath "dist\Kaffeprat-Portable-$env:KP_VERSION-win-x64.zip"
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $proc = Start-Process dist\win\Kaffeprat.exe -ArgumentList "--data","$env:RUNNER_TEMP\kp","serve" -PassThru
+          Start-Sleep -Seconds 4
+          $r = Invoke-RestMethod http://127.0.0.1:11500/api/status
+          if ($r.name -ne "Kaffeprat") { throw "server didn't answer" }
+          Stop-Process $proc
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaffeprat-windows
+          path: |
+            dist/Kaffeprat-Setup-*.exe
+            dist/Kaffeprat-Portable-*-win-x64.zip
+
+  android:
+    needs: [test, version]
+    runs-on: ubuntu-latest
+    env:
+      KP_VERSION: ${{ needs.version.outputs.version }}
+      KP_VERSION_CODE: ${{ needs.version.outputs.code }}
+      LLAMA_TAG: ${{ needs.version.outputs.llama }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Build the on-phone server
+        run: |
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a
+          CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -tags notailscale -trimpath \
+            -ldflags "-s -w -X github.com/Kabifff/Kaffeprat/internal/config.Version=$KP_VERSION" \
+            -o android/app/src/main/jniLibs/arm64-v8a/libkaffeprat.so ./cmd/kaffeprat
+      - name: Include the llama.cpp engine for Android
+        run: |
+          gh release download "$LLAMA_TAG" --repo ggml-org/llama.cpp --pattern "llama-$LLAMA_TAG-bin-android-arm64.tar.gz" --dir dl
+          mkdir -p dl/x && tar -xzf "dl/llama-$LLAMA_TAG-bin-android-arm64.tar.gz" -C dl/x
+          bin=$(find dl/x -name llama-server -type f | head -1)
+          test -n "$bin"
+          libs=android/app/src/main/jniLibs/arm64-v8a
+          cp "$bin" "$libs/libllama_server.so"
+          find "$(dirname "$bin")" -maxdepth 1 -name 'lib*.so' -exec cp {} "$libs/" \;
+          ls -la "$libs"
+      - name: Signing key (if set up)
+        env:
+          KEYSTORE_B64: ${{ secrets.KP_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kaffeprat.jks"
+            echo "KP_KEYSTORE=$RUNNER_TEMP/kaffeprat.jks" >> "$GITHUB_ENV"
+          fi
+      - name: Build the APK
+        working-directory: android
+        env:
+          KP_KEYSTORE_PASSWORD: ${{ secrets.KP_KEYSTORE_PASSWORD }}
+          KP_KEY_ALIAS: ${{ secrets.KP_KEY_ALIAS }}
+          KP_KEY_PASSWORD: ${{ secrets.KP_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          mkdir -p ../dist
+          if [ -n "${KP_KEYSTORE:-}" ]; then
+            ./gradlew --no-daemon assembleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../dist/Kaffeprat-$KP_VERSION-android.apk"
+          else
+            # No signing key yet: a debug build still installs, but each new one may need the old one removed first.
+            ./gradlew --no-daemon assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../dist/Kaffeprat-$KP_VERSION-android-test.apk"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaffeprat-android
+          path: dist/*.apk
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android, version]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Kaffeprat ${{ needs.version.outputs.version }}
+          generate_release_notes: true
+          body: |
+            **Windows:** download `Kaffeprat-Setup-…exe` (installer) or `Kaffeprat-Portable-…zip` (no install; runs from any folder or USB stick).
+            **Android:** download the `.apk` on your phone and open it.
+            Free and open source (AGPL-3.0). No ads, no accounts with outside companies, no payments.
+          files: dist/*

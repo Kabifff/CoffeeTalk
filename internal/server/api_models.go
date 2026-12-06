@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+package server
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/Kabifff/Kaffeprat/internal/engine"
+	"github.com/Kabifff/Kaffeprat/internal/models"
+	"github.com/Kabifff/Kaffeprat/internal/store"
+)
+
+type modelView struct {
+	store.Model
+	Loaded bool `json:"loaded"`
+	Vision bool `json:"vision"`
+}
+
+func (s *Server) installedModels() []modelView {
+	list, _ := s.St.ListModels()
+	loaded := map[string]bool{}
+	for _, r := range s.Eng.Status().Running {
+		loaded[r.ModelID] = true
+	}
+	out := []modelView{}
+	for _, m := range list {
+		out = append(out, modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""})
+	}
+	return out
+}
+
+func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request, u *store.User) {
+	views := s.installedModels()
+	if !u.IsAdmin {
+		for i := range views {
+			views[i].Path, views[i].MMProj = "", "" // file paths are only for admins
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": views, "default": s.St.GetSetting("models.default", "")})
+}
+
+func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request, u *store.User) {
+	installed := map[string]bool{}
+	list, _ := s.St.ListModels()
+	for _, m := range list {
+		if m.CatalogID != "" {
+			installed[m.CatalogID] = true
+		}
+	}
+	type entry struct {
+		models.Entry
+		Installed bool `json:"installed"`
+	}
+	out := []entry{}
+	for _, e := range models.Catalog() {
+		out = append(out, entry{e, installed[e.ID]})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var req models.Request
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id, err := s.Models.Start(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"id": id})
+}
+
+func (s *Server) handleDownloads(w http.ResponseWriter, r *http.Request, u *store.User) {
+	writeJSON(w, http.StatusOK, s.Models.Jobs())
+}
+
+func (s *Server) handleCancelDownload(w http.ResponseWriter, r *http.Request, u *store.User) {
+	s.Models.Cancel(r.PathValue("id"))
+	ok(w)
+}
+
+func (s *Server) handleUpdateModel(w http.ResponseWriter, r *http.Request, u *store.User) {
+	m, err := s.St.GetModel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "model not found")
+		return
+	}
+	var in struct {
+		Name     *string               `json:"name"`
+		Settings *engine.ModelSettings `json:"settings"`
+		Default  *bool                 `json:"default"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
+		m.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Settings != nil {
+		b, _ := json.Marshal(in.Settings)
+		m.Settings = string(b)
+		s.Eng.Stop(m.ID) // reload with the new settings next time
+	}
+	if in.Default != nil && *in.Default {
+		_ = s.St.SetSetting("models.default", m.ID)
+	}
+	if err := s.St.SaveModel(m); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id := r.PathValue("id")
+	s.Eng.Stop(id)
+	if err := s.Models.Delete(id); err != nil {
+		writeErr(w, http.StatusNotFound, "model not found")
+		return
+	}
+	if s.St.GetSetting("models.default", "") == id {
+		_ = s.St.SetSetting("models.default", "")
+	}
+	ok(w)
+}
+
+func (s *Server) handleLoadModel(w http.ResponseWriter, r *http.Request, u *store.User) {
+	m, err := s.St.GetModel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "model not found")
+		return
+	}
+	if _, err := s.Eng.Ensure(r.Context(), m); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	ok(w)
+}
+
+func (s *Server) handleUnloadModel(w http.ResponseWriter, r *http.Request, u *store.User) {
+	s.Eng.Stop(r.PathValue("id"))
+	ok(w)
+}
+
+func (s *Server) handleModelLogs(w http.ResponseWriter, r *http.Request, u *store.User) {
+	writeJSON(w, http.StatusOK, map[string]string{"log": s.Eng.Logs(r.PathValue("id"))})
+}
+
+func (s *Server) handleImportOllama(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Dir string `json:"dir"`
+	}
+	_ = readJSON(r, &in)
+	added, err := s.Models.ImportOllama(in.Dir)
+	if err != nil && len(added) == 0 {
+		writeErr(w, http.StatusBadRequest, "couldn't find Ollama models on this computer")
+		return
+	}
+	writeJSON(w, http.StatusOK, added)
+}
+
+func (s *Server) handleImportFile(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if !IsLocal(r) {
+		writeErr(w, http.StatusForbidden, "add files from the computer running Kaffeprat")
+		return
+	}
+	var in struct {
+		Path string `json:"path"`
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	m, err := s.Models.ImportFile(strings.Trim(strings.TrimSpace(in.Path), `"`), in.Name)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
+func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request, u *store.User) {
+	res, err := s.Models.SearchHub(r.Context(), r.URL.Query().Get("q"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) handleHubFiles(w http.ResponseWriter, r *http.Request, u *store.User) {
+	res, err := s.Models.HubFiles(r.Context(), r.URL.Query().Get("repo"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// --- engine ---
+
+func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request, u *store.User) {
+	writeJSON(w, http.StatusOK, s.Eng.Status())
+}
+
+func (s *Server) handleEngineInstall(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Variant string `json:"variant"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.Eng.Install(in.Variant); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ok(w)
+}
+
+func (s *Server) handleEngineLimits(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		MaxLoaded   int `json:"maxLoaded"`
+		IdleMinutes int `json:"idleMinutes"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.Eng.SetLimits(in.MaxLoaded, in.IdleMinutes)
+	writeJSON(w, http.StatusOK, s.Eng.Status())
+}
+
+// --- settings ---
+
+// Settings an admin may read and change. Secrets are write-only.
+var publicSettings = []string{"accounts.signup", "chat.systemPrompt", "models.default", "api.ollamaLocal"}
+var secretSettings = []string{"hf.token"}
+
+func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
+	out := map[string]any{}
+	for _, k := range publicSettings {
+		out[k] = s.St.GetSetting(k, defaultSetting(k))
+	}
+	for _, k := range secretSettings {
+		out[k+".set"] = s.St.GetSetting(k, "") != ""
+	}
+	out["dataDir"] = s.Opts.DataDir
+	out["listen"] = s.Opts.Listen
+	writeJSON(w, http.StatusOK, out)
+}
+
+func defaultSetting(k string) string {
+	switch k {
+	case "api.ollamaLocal":
+		return "1"
+	}
+	return ""
+}
+
+func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in map[string]string
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	allowed := map[string]bool{}
+	for _, k := range append(publicSettings, secretSettings...) {
+		allowed[k] = true
+	}
+	for k, v := range in {
+		if allowed[k] {
+			_ = s.St.SetSetting(k, strings.TrimSpace(v))
+		}
+	}
+	s.handleGetSettings(w, r, u)
+}
+
+// --- remote access ---
+
+func (s *Server) handleRemoteStatus(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if s.Remote == nil {
+		writeErr(w, http.StatusNotFound, "remote access isn't available here")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Remote.Status())
+}
+
+func (s *Server) handleRemoteSave(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if s.Remote == nil {
+		writeErr(w, http.StatusNotFound, "remote access isn't available here")
+		return
+	}
+	var in struct {
+		Tailscale *struct {
+			Enabled  bool   `json:"enabled"`
+			Hostname string `json:"hostname"`
+			AuthKey  string `json:"authKey"`
+		} `json:"tailscale"`
+		LAN *struct {
+			Enabled bool `json:"enabled"`
+		} `json:"lan"`
+		Cloudflare *struct {
+			Enabled bool   `json:"enabled"`
+			Mode    string `json:"mode"`
+			Token   string `json:"token"`
+			URL     string `json:"url"`
+		} `json:"cloudflare"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	b := func(v bool) string {
+		if v {
+			return "1"
+		}
+		return "0"
+	}
+	if t := in.Tailscale; t != nil {
+		_ = s.St.SetSetting("remote.tailscale.enabled", b(t.Enabled))
+		if h := strings.ToLower(strings.TrimSpace(t.Hostname)); h != "" {
+			_ = s.St.SetSetting("remote.tailscale.hostname", h)
+		}
+		if k := strings.TrimSpace(t.AuthKey); k != "" {
+			_ = s.St.SetSetting("remote.tailscale.authkey", k)
+		}
+	}
+	if c := in.Cloudflare; c != nil {
+		_ = s.St.SetSetting("remote.cloudflare.enabled", b(c.Enabled))
+		if c.Mode == "quick" || c.Mode == "token" {
+			_ = s.St.SetSetting("remote.cloudflare.mode", c.Mode)
+		}
+		if t := strings.TrimSpace(c.Token); t != "" {
+			// People often paste the whole install command; keep just the token.
+			if f := strings.Fields(t); len(f) > 1 {
+				t = f[len(f)-1]
+			}
+			_ = s.St.SetSetting("remote.cloudflare.token", t)
+		}
+		if u := strings.TrimSpace(c.URL); u != "" {
+			if !strings.HasPrefix(u, "https://") {
+				u = "https://" + strings.TrimPrefix(u, "http://")
+			}
+			_ = s.St.SetSetting("remote.cloudflare.url", strings.TrimRight(u, "/"))
+		}
+	}
+	if in.LAN != nil {
+		_ = s.St.SetSetting("remote.lan.enabled", b(in.LAN.Enabled))
+		s.Remote.ApplyLAN()
+	}
+	if in.Tailscale != nil {
+		go s.Remote.ApplyTailscale()
+	}
+	if in.Cloudflare != nil {
+		go s.Remote.ApplyCloudflare()
+	}
+	writeJSON(w, http.StatusOK, s.Remote.Status())
+}
+
+func (s *Server) handleTailscaleLogout(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if s.Remote != nil {
+		_ = s.Remote.LogoutTailscale()
+	}
+	ok(w)
+}

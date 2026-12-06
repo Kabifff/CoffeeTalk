@@ -1,0 +1,341 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"strings"
+)
+
+// Access levels for a chat.
+const (
+	NoAccess = 0
+	CanRead  = 1
+	CanWrite = 2
+	IsOwner  = 3
+)
+
+// Chat is a conversation.
+type Chat struct {
+	ID           string `json:"id"`
+	OwnerID      int64  `json:"ownerId"`
+	OwnerName    string `json:"ownerName"`
+	Title        string `json:"title"`
+	Model        string `json:"model"`
+	AssistantID  string `json:"assistantId"`
+	SystemPrompt string `json:"systemPrompt"`
+	Params       string `json:"params"`
+	Pinned       bool   `json:"pinned"`
+	CreatedAt    int64  `json:"createdAt"`
+	UpdatedAt    int64  `json:"updatedAt"`
+	Access       int    `json:"access"`
+}
+
+// Message is one turn in a chat.
+type Message struct {
+	ID        int64    `json:"id"`
+	ChatID    string   `json:"chatId"`
+	UserID    int64    `json:"userId"`
+	Author    string   `json:"author"`
+	Role      string   `json:"role"`
+	Content   string   `json:"content"`
+	Reasoning string   `json:"reasoning"`
+	Model     string   `json:"model"`
+	Tokens    int      `json:"tokens"`
+	TPS       float64  `json:"tps"`
+	Images    []string `json:"images"` // data: URLs of attached pictures
+	CreatedAt int64    `json:"createdAt"`
+}
+
+// The access expression: owner, explicit per-chat share, or a whole-history share.
+const accessExpr = `CASE WHEN c.owner_id=:uid THEN 3
+  WHEN cs.can_write=1 THEN 2
+  WHEN cs.user_id IS NOT NULL OR hs.viewer_id IS NOT NULL THEN 1 ELSE 0 END`
+
+const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
+FROM chats c JOIN users u ON u.id=c.owner_id
+LEFT JOIN chat_shares cs ON cs.chat_id=c.id AND cs.user_id=:uid
+LEFT JOIN history_shares hs ON hs.owner_id=c.owner_id AND hs.viewer_id=:uid `
+
+func scanChat(r interface{ Scan(...any) error }) (*Chat, error) {
+	c := &Chat{}
+	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.CreatedAt, &c.UpdatedAt, &c.Access)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return c, err
+}
+
+// CreateChat starts a new chat owned by userID.
+func (s *Store) CreateChat(userID int64, title, model, assistantID, systemPrompt, params string) (*Chat, error) {
+	if title == "" {
+		title = "New chat"
+	}
+	if params == "" {
+		params = "{}"
+	}
+	id := NewID()
+	t := now()
+	_, err := s.DB.Exec(`INSERT INTO chats(id,owner_id,title,model,assistant_id,system_prompt,params,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		id, userID, title, model, assistantID, systemPrompt, params, t, t)
+	if err != nil {
+		return nil, err
+	}
+	return s.GetChat(userID, id)
+}
+
+// GetChat returns a chat if userID may at least read it.
+func (s *Store) GetChat(userID int64, id string) (*Chat, error) {
+	c, err := scanChat(s.DB.QueryRow(chatSelect+`WHERE c.id=:cid`, sql.Named("uid", userID), sql.Named("cid", id)))
+	if err != nil {
+		return nil, err
+	}
+	if c.Access == NoAccess {
+		return nil, ErrNotFound
+	}
+	return c, nil
+}
+
+// ListChats returns every chat the user owns or can see, newest first.
+func (s *Store) ListChats(userID int64) ([]Chat, error) {
+	rows, err := s.DB.Query(`SELECT * FROM (`+chatSelect+`) WHERE lvl>0 ORDER BY pinned DESC, updated_at DESC LIMIT 2000`, sql.Named("uid", userID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Chat{}
+	for rows.Next() {
+		c, err := scanChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	return out, rows.Err()
+}
+
+// UpdateChat saves title, model, prompt, params and pin. Caller checks write access.
+func (s *Store) UpdateChat(c *Chat) error {
+	_, err := s.DB.Exec(`UPDATE chats SET title=?,model=?,assistant_id=?,system_prompt=?,params=?,pinned=?,updated_at=? WHERE id=?`,
+		c.Title, c.Model, c.AssistantID, c.SystemPrompt, c.Params, c.Pinned, now(), c.ID)
+	return err
+}
+
+// TouchChat bumps the chat's updated time.
+func (s *Store) TouchChat(id string) {
+	_, _ = s.DB.Exec(`UPDATE chats SET updated_at=? WHERE id=?`, now(), id)
+}
+
+// DeleteChat removes a chat. Only the owner may do this.
+func (s *Store) DeleteChat(userID int64, id string) error {
+	res, err := s.DB.Exec(`DELETE FROM chats WHERE id=? AND owner_id=?`, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// AddMessage appends a message.
+func (s *Store) AddMessage(m *Message) error {
+	m.CreatedAt = now()
+	if m.Images == nil {
+		m.Images = []string{}
+	}
+	imgs, _ := json.Marshal(m.Images)
+	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+		m.ChatID, m.UserID, m.Role, m.Content, m.Reasoning, m.Model, m.Tokens, m.TPS, string(imgs), m.CreatedAt)
+	if err != nil {
+		return err
+	}
+	m.ID, _ = res.LastInsertId()
+	s.TouchChat(m.ChatID)
+	return nil
+}
+
+// UpdateMessage rewrites a message's text (used when a reply finishes streaming).
+func (s *Store) UpdateMessage(m *Message) error {
+	_, err := s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=? WHERE id=? AND chat_id=?`, m.Content, m.Reasoning, m.Tokens, m.TPS, m.ID, m.ChatID)
+	return err
+}
+
+// Messages lists a chat's messages in order. Caller checks read access.
+func (s *Store) Messages(chatID string) ([]Message, error) {
+	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.created_at
+FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m.id`, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Message{}
+	for rows.Next() {
+		var m Message
+		var imgs string
+		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &m.CreatedAt); err != nil {
+			return nil, err
+		}
+		_ = json.Unmarshal([]byte(imgs), &m.Images)
+		if m.Images == nil {
+			m.Images = []string{}
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// TruncateFrom deletes a message and everything after it (for edit and regenerate).
+func (s *Store) TruncateFrom(chatID string, messageID int64) error {
+	_, err := s.DB.Exec(`DELETE FROM messages WHERE chat_id=? AND id>=?`, chatID, messageID)
+	return err
+}
+
+// --- sharing ---
+
+// Share is one person a chat is shared with.
+type Share struct {
+	UserID      int64  `json:"userId"`
+	Username    string `json:"username"`
+	DisplayName string `json:"displayName"`
+	CanWrite    bool   `json:"canWrite"`
+}
+
+// ChatShares lists who a chat is shared with.
+func (s *Store) ChatShares(chatID string) ([]Share, error) {
+	rows, err := s.DB.Query(`SELECT u.id,u.username,u.display_name,cs.can_write FROM chat_shares cs JOIN users u ON u.id=cs.user_id WHERE cs.chat_id=? ORDER BY u.username`, chatID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Share{}
+	for rows.Next() {
+		var x Share
+		if err := rows.Scan(&x.UserID, &x.Username, &x.DisplayName, &x.CanWrite); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// SetChatShares replaces a chat's share list. Caller must be the owner.
+func (s *Store) SetChatShares(chatID string, ownerID int64, shares []Share) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM chat_shares WHERE chat_id=?`, chatID); err != nil {
+		return err
+	}
+	for _, x := range shares {
+		if x.UserID == ownerID {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT OR REPLACE INTO chat_shares(chat_id,user_id,can_write) VALUES(?,?,?)`, chatID, x.UserID, x.CanWrite); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// HistoryViewers lists who may read all of ownerID's chats.
+func (s *Store) HistoryViewers(ownerID int64) ([]Share, error) {
+	return s.shareList(`SELECT u.id,u.username,u.display_name,0 FROM history_shares h JOIN users u ON u.id=h.viewer_id WHERE h.owner_id=? ORDER BY u.username`, ownerID)
+}
+
+// HistoryOwners lists whose whole history viewerID may read.
+func (s *Store) HistoryOwners(viewerID int64) ([]Share, error) {
+	return s.shareList(`SELECT u.id,u.username,u.display_name,0 FROM history_shares h JOIN users u ON u.id=h.owner_id WHERE h.viewer_id=? ORDER BY u.username`, viewerID)
+}
+
+func (s *Store) shareList(q string, id int64) ([]Share, error) {
+	rows, err := s.DB.Query(q, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Share{}
+	for rows.Next() {
+		var x Share
+		if err := rows.Scan(&x.UserID, &x.Username, &x.DisplayName, &x.CanWrite); err != nil {
+			return nil, err
+		}
+		out = append(out, x)
+	}
+	return out, rows.Err()
+}
+
+// SetHistoryViewers replaces who may read all of ownerID's chats.
+func (s *Store) SetHistoryViewers(ownerID int64, viewers []int64) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`DELETE FROM history_shares WHERE owner_id=?`, ownerID); err != nil {
+		return err
+	}
+	for _, v := range viewers {
+		if v == ownerID {
+			continue
+		}
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO history_shares(owner_id,viewer_id) VALUES(?,?)`, ownerID, v); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// SearchHit is a chat matching a search.
+type SearchHit struct {
+	ChatID  string `json:"chatId"`
+	Title   string `json:"title"`
+	Snippet string `json:"snippet"`
+}
+
+// Search finds text in chats the user can see.
+func (s *Store) Search(userID int64, q string) ([]SearchHit, error) {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return []SearchHit{}, nil
+	}
+	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
+	rows, err := s.DB.Query(`SELECT a.id,a.title,COALESCE((SELECT content FROM messages m WHERE m.chat_id=a.id AND m.content LIKE :q ESCAPE '\' LIMIT 1),'')
+FROM (`+chatSelect+`) a WHERE a.lvl>0 AND (a.title LIKE :q ESCAPE '\' OR EXISTS(SELECT 1 FROM messages m WHERE m.chat_id=a.id AND m.content LIKE :q ESCAPE '\'))
+ORDER BY a.updated_at DESC LIMIT 50`, sql.Named("uid", userID), sql.Named("q", like))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SearchHit{}
+	for rows.Next() {
+		var h SearchHit
+		if err := rows.Scan(&h.ChatID, &h.Title, &h.Snippet); err != nil {
+			return nil, err
+		}
+		h.Snippet = snippet(h.Snippet, q)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+func snippet(text, q string) string {
+	i := strings.Index(strings.ToLower(text), strings.ToLower(q))
+	if i < 0 {
+		i = 0
+	}
+	start := i - 60
+	if start < 0 {
+		start = 0
+	}
+	r := []rune(text[start:])
+	if len(r) > 180 {
+		r = r[:180]
+	}
+	return strings.TrimSpace(string(r))
+}
