@@ -148,7 +148,8 @@ jobs:
           test -n "$bin"
           libs=android/app/src/main/jniLibs/arm64-v8a
           cp "$bin" "$libs/libllama_server.so"
-          find "$(dirname "$bin")" -maxdepth 1 -name 'lib*.so' -exec cp {} "$libs/" \;
+          # Copy the shared libraries, skipping the ones only other llama.cpp tools use.
+          find "$(dirname "$bin")" -maxdepth 1 -name 'lib*.so' ! \( -name 'lib*-impl.so' ! -name 'libllama-server-impl.so' \) -exec cp {} "$libs/" \;
           ls -la "$libs"
       - name: Signing key (if set up)
         env:
