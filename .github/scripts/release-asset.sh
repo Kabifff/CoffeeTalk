@@ -6,6 +6,6 @@ set -euo pipefail
 repo="$1"
 suffix="$2"
 gh api "repos/$repo/releases?per_page=30" --jq "
-  [ .[] | select(.draft | not) | select(.prerelease | not)
+  [ .[] | select(.draft | not)
     | { tag: .tag_name, url: ([ .assets[] | select(.name | endswith(\"$suffix\")) | .browser_download_url ][0]) }
     | select(.url != null) ][0] | \"\(.tag) \(.url)\""
