@@ -1,1 +1,8 @@
-This file tells Kaffeprat to keep all its data in the data folder beside it.
+This file makes Kaffeprat portable: it keeps everything next to itself instead of in your user profile.
+
+Kaffeprat asks where to keep things the first time it starts, and you can change them any time
+under Settings -> Folders. You can also edit the lines below. A path that doesn't start with a
+drive letter is inside this folder, so it keeps working when a USB stick gets another letter.
+
+data=data
+# temp=  (empty: a "temp" folder inside the data folder)

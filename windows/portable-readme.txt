@@ -5,10 +5,18 @@ Free, private AI chat that runs on your own computer. No installation needed.
 
 1. Unzip this folder anywhere: a USB stick, your Documents, an external drive.
 2. Double-click Kaffeprat.exe.
+3. The first time, Kaffeprat asks where to keep three things. Keep them as they
+   are, or pick other folders:
+   - Program: Kaffeprat itself and its engines (this folder, about 200 MB).
+   - Your data: accounts, chats and downloaded models. It starts as the "data"
+     folder next to Kaffeprat.exe.
+   - Temporary files: downloads in progress and unpacking. It starts as a
+     "temp" folder inside the data folder.
 
-Everything Kaffeprat keeps (accounts, chats, downloaded models) goes in the
-"data" folder next to Kaffeprat.exe, because of the portable.txt file here.
-Delete portable.txt to keep data in your user profile instead.
+You can change all three later under Settings -> Folders. Kaffeprat copies what
+needs copying and restarts from the new place. Your choices are kept in
+portable.txt next to Kaffeprat.exe; delete that file to keep data in your user
+profile instead, like the installed version.
 
 Models are large (2–30 GB each), so pick a drive with room to spare.
 

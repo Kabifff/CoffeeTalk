@@ -86,8 +86,12 @@ func (m *Manager) ensureRuntime(ctx context.Context, name string) (string, error
 	}
 	m.rtNote.Store("Downloading " + info.name + " (needed to run this tool server, one time only)…")
 	defer m.rtNote.Store("")
-	tmp := filepath.Join(m.runtimesDir(), "download-"+filepath.Base(info.url))
-	if err := os.MkdirAll(m.runtimesDir(), 0o755); err != nil {
+	archives := m.ArchiveDir
+	if archives == "" {
+		archives = m.runtimesDir()
+	}
+	tmp := filepath.Join(archives, "runtime-"+filepath.Base(info.url))
+	if err := os.MkdirAll(archives, 0o755); err != nil {
 		return "", err
 	}
 	if err := download.File(ctx, info.url, tmp, nil, nil); err != nil {

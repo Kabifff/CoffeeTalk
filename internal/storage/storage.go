@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Kabifff and the Kaffeprat contributors
 
-// Package storage moves Kaffeprat's data folder (chats, accounts, models) somewhere else, such as
-// a bigger drive. It copies everything with progress while Kaffeprat keeps running, makes a clean
-// copy of the database last, remembers the new place and restarts. The old copy stays until the
-// person deletes it, so nothing is lost if anything goes wrong.
+// Package storage moves Kaffeprat's folders: the data folder (chats, accounts, models), the
+// portable program folder, and the temporary files folder. Data is copied with progress while
+// Kaffeprat keeps running, with a clean copy of the database made last; then the new place is
+// remembered and Kaffeprat restarts. The old data stays until the person deletes it, so nothing is
+// lost if anything goes wrong.
 package storage
 
 import (
@@ -22,7 +23,8 @@ import (
 
 // Status is what the settings page shows.
 type Status struct {
-	State string `json:"state"` // idle, copying, done, error
+	State string `json:"state"`          // idle, copying, done, error
+	Step  string `json:"step,omitempty"` // what's happening, like "Copying your data"
 	From  string `json:"from,omitempty"`
 	To    string `json:"to,omitempty"`
 	Done  int64  `json:"done"`
@@ -30,10 +32,39 @@ type Status struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Mover copies a data folder.
+// Mover copies folders and keeps track of how far it has got.
 type Mover struct {
 	mu sync.Mutex
 	st Status
+}
+
+// Begin starts a move made of one or more steps.
+func (m *Mover) Begin() { m.set(func(s *Status) { *s = Status{State: "copying"} }) }
+
+// SetStep says what the move is doing now.
+func (m *Mover) SetStep(step, from, to string, total int64) {
+	m.set(func(s *Status) { s.Step, s.From, s.To, s.Done, s.Total = step, from, to, 0, total })
+}
+
+// Progress reports how far the current step has got.
+func (m *Mover) Progress(done, total int64) {
+	m.set(func(s *Status) {
+		s.Done = done
+		if total > 0 {
+			s.Total = total
+		}
+	})
+}
+
+// End finishes the move: "done" (a restart follows) or "error".
+func (m *Mover) End(err error) {
+	m.set(func(s *Status) {
+		if err != nil {
+			s.State, s.Error = "error", err.Error()
+		} else {
+			s.State, s.Done = "done", s.Total
+		}
+	})
 }
 
 func (m *Mover) Status() Status {
@@ -51,12 +82,14 @@ func (m *Mover) set(fn func(*Status)) { m.mu.Lock(); fn(&m.st); m.mu.Unlock() }
 func (m *Mover) Busy() bool { st := m.Status().State; return st == "copying" || st == "done" }
 
 // skip lists what isn't copied: the database (copied cleanly at the end), its journal files,
-// downloaded updates and the crash file this run is writing to.
+// downloaded updates, temporary files and the crash file this run is writing to.
 func skip(rel string) bool {
 	rel = filepath.ToSlash(rel)
 	switch {
 	case rel == "kaffeprat.db", rel == "kaffeprat.db-wal", rel == "kaffeprat.db-shm", rel == "kaffeprat.db-journal",
 		rel == "updates" || strings.HasPrefix(rel, "updates/"),
+		rel == "temp" || strings.HasPrefix(rel, "temp/"),
+		rel == "moved-from.txt",
 		rel == "reports/last-crash.txt":
 		return true
 	}
@@ -121,22 +154,18 @@ func inside(p, dir string) bool {
 	return err == nil && rel != "." && !strings.HasPrefix(rel, "..")
 }
 
-// Copy copies the data folder from → to, then makes a clean copy of the open database with
-// VACUUM INTO. db is the open database. It reports progress through Status.
+// Copy is a move with one step: copying the data folder (see CopyData).
 func (m *Mover) Copy(db *sql.DB, from, to string) error {
-	m.set(func(s *Status) { *s = Status{State: "copying", From: from, To: to} })
-	err := m.copy(db, from, to)
-	m.set(func(s *Status) {
-		if err != nil {
-			s.State, s.Error = "error", err.Error()
-		} else {
-			s.State = "done"
-		}
-	})
+	m.Begin()
+	err := m.CopyData(db, from, to)
+	m.End(err)
 	return err
 }
 
-func (m *Mover) copy(db *sql.DB, from, to string) error {
+// CopyData copies the data folder from → to, then makes a clean copy of the open database with
+// VACUUM INTO. db is the open database. It reports progress through Status.
+func (m *Mover) CopyData(db *sql.DB, from, to string) error {
+	m.SetStep("Copying your data", from, to, 0)
 	var total int64
 	_ = filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {
 		rel, _ := filepath.Rel(from, p)
@@ -152,6 +181,9 @@ func (m *Mover) copy(db *sql.DB, from, to string) error {
 		return fmt.Errorf("that drive has %s free, but Kaffeprat's data needs %s", human(int64(free)), human(total+dbSize+200<<20))
 	}
 	m.set(func(s *Status) { s.Total = total + dbSize })
+	if err := os.MkdirAll(to, 0o755); err != nil {
+		return fmt.Errorf("couldn't make %s: %w", to, err)
+	}
 	var done int64
 	buf := make([]byte, 4<<20)
 	err := filepath.WalkDir(from, func(p string, d fs.DirEntry, err error) error {

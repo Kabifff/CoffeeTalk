@@ -253,6 +253,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *st
 		out[k+".set"] = s.St.GetSetting(k, "") != ""
 	}
 	out["dataDir"] = s.Opts.DataDir
+	out["tempDir"] = s.Opts.TempDir
 	out["listen"] = s.Opts.Listen
 	writeJSON(w, http.StatusOK, out)
 }

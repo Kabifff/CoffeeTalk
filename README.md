@@ -37,8 +37,8 @@ Go to **[Releases](https://github.com/Kabifff/Kaffeprat/releases)** and pick:
 
 | You have | Download |
 | --- | --- |
-| Windows 10 or 11 | `Kaffeprat-Setup-….exe` (installs for you only by default, so no admin password is needed; you pick the program folder and where your data goes) |
-| Windows, no install | `Kaffeprat-Portable-…-win-x64.zip` (unzip anywhere, even a USB stick; data stays in the folder) |
+| Windows 10 or 11 | `Kaffeprat-Setup-….exe` (installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go) |
+| Windows, no install | `Kaffeprat-Portable-…-win-x64.zip` (unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files) |
 | Android 9 or newer (64-bit) | `Kaffeprat-…-android.apk` |
 | Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | `Kaffeprat-…-wear-os.apk`, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch)) |
 
@@ -49,10 +49,21 @@ Test builds from every change are under the **Actions** tab → newest **Build**
 
 ## First run (Windows)
 
-The installer asks two things you can leave as they are:
+The installer asks three things you can leave as they are:
 
 - **Where to install Kaffeprat** (the program, about 200 MB). It goes in your own `AppData\Local\Programs` folder unless you choose **Install for all users** at the start, which puts it in `Program Files` (updates then show a Windows admin prompt).
-- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. Pick a roomy drive if you like, such as `D:\Kaffeprat`. You can move it later under **Settings → Where your data is kept**; Kaffeprat copies everything, restarts from the new place, and keeps the old copy until you delete it.
+- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. Pick a roomy drive if you like, such as `D:\Kaffeprat`.
+- **Where to keep temporary files**: downloads in progress, files being unpacked and updates waiting to install. The usual place is a `temp` folder inside your data folder, so big downloads finish on the same drive as your models. If you pick a folder that already holds other things, such as `D:\Temp`, Kaffeprat makes a `Kaffeprat` folder inside it and only ever touches that.
+
+The **portable version** asks the same three things the first time it starts, and keeps your answers in `portable.txt` beside `Kaffeprat.exe`. Paths inside the Kaffeprat folder are kept relative to it, so a USB stick still works when it gets another drive letter.
+
+You can change all three later under **Settings → Folders**:
+
+- **Program:** the installed version downloads its own installer for the same version from the Releases page (checked against its checksum), closes, reinstalls itself into the new folder (moving the Start menu and desktop shortcuts) and starts again. The portable version copies itself to the new folder, starts from there and removes the old program files; if its data is in the Kaffeprat folder, the data comes along.
+- **Your data:** Kaffeprat copies everything, restarts from the new place, and keeps the old copy until you delete it.
+- **Temporary files:** Kaffeprat restarts using the new folder. Downloads that are part-way done come along when the new folder is on the same drive. **Empty temporary files** frees the space right away.
+
+Silent installs can set the folders too: `Kaffeprat-Setup-….exe /VERYSILENT /DIR="D:\Programs\Kaffeprat" /DATADIR="D:\Kaffeprat" /TEMPDIR="E:\Kaffeprat temp"`.
 
 Then:
 
@@ -159,7 +170,7 @@ Kaffeprat can send crash and bug reports to its developer ([kabifff@gmail.com](m
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
 - Kaffeprat only listens on the computer itself unless you turn on one of the remote options.
-- Your data lives in `%LOCALAPPDATA%\Kaffeprat` unless you chose another folder (see **Settings → Where your data is kept**), or in the portable `data` folder: `kaffeprat.db` for chats and accounts, `models` for model files.
+- Your data lives in `%LOCALAPPDATA%\Kaffeprat` unless you chose another folder (see **Settings → Folders**), or in the portable `data` folder: `kaffeprat.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another; uninstalling removes them but keeps your data.
 
 ## Connect other apps
 
@@ -181,7 +192,7 @@ kaffeprat launch claude        run Claude Code on your local models
 kaffeprat reset-password NAME  if someone forgets their password
 ```
 
-Options: `--data FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`.
+Options: `--data FOLDER`, `--temp FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`. The environment variables `KAFFEPRAT_HOME` and `KAFFEPRAT_TEMP` do the same as `--data` and `--temp`; folders set either way can't be changed from Settings.
 
 ## Building from source
 
@@ -211,7 +222,7 @@ The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (se
 | `internal/mcp` | MCP tool servers (programs and web addresses) |
 | `internal/update` | Checking for, downloading and installing updates |
 | `internal/report` | Crash and bug reports |
-| `internal/storage` | Moving the data folder |
+| `internal/storage` | Moving the program, data and temporary files folders |
 | `internal/desktop` | Windows window and tray |
 | `web/static` | The interface (shared by Windows, Android and browsers) |
 | `android/app` | The Android phone app |

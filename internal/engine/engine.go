@@ -100,6 +100,7 @@ func (r *Runner) Base() string { return "http://127.0.0.1:" + strconv.Itoa(r.Por
 // Manager owns the engine install and running models.
 type Manager struct {
 	Dir         string        // where builds are unpacked
+	ArchiveDir  string        // where downloads wait to be unpacked (in the temporary files folder)
 	FixedBinary string        // set on Android, where the engine ships inside the app
 	MaxLoaded   int           // how many models may stay loaded at once
 	IdleTimeout time.Duration // unload a model after this long unused
@@ -319,7 +320,10 @@ func (m *Manager) doInstall(v Variant) error {
 		return fmt.Errorf("couldn't find a recent llama.cpp release with a %s build", v.Label)
 	}
 	target := filepath.Join(m.Dir, rel.TagName+"-"+v.ID)
-	tmp := filepath.Join(m.Dir, "downloads")
+	tmp := m.ArchiveDir
+	if tmp == "" {
+		tmp = filepath.Join(m.Dir, "downloads")
+	}
 	archive := filepath.Join(tmp, name)
 	m.setStage("Downloading "+name, 0, 0)
 	if err := download.File(ctx, url, archive, nil, func(d, t int64) { m.setStage("Downloading "+name, d, t) }); err != nil {

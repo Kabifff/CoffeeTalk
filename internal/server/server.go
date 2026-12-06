@@ -44,8 +44,11 @@ type Server struct {
 	Reports *report.Manager
 	// Restart quits Kaffeprat and starts it again (after the data folder moves).
 	Restart func()
-	limiter *auth.Limiter
-	mover   storage.Mover
+	// RestartFrom quits and starts the Kaffeprat program at exe (after the portable program moves).
+	RestartFrom func(exe string)
+	limiter     *auth.Limiter
+	mover       storage.Mover
+	started     int64 // when this run began, so pages can tell Kaffeprat has restarted
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -69,7 +72,7 @@ const sessionTTL = 60 * 24 * time.Hour
 // New builds the server. static is the web interface files.
 func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models.Manager, static fs.FS) *Server {
 	s := &Server{Opts: opts, St: st, Eng: eng, Models: mods, static: static,
-		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux()}
+		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux(), started: time.Now().UnixNano()}
 	s.routes()
 	return s
 }
@@ -168,9 +171,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/reports/page-error", s.user(s.reportsOn(s.handlePageCrash)))
 	m.HandleFunc("POST /api/reports/bug", s.user(s.reportsOn(s.handleBugReport)))
 	// Where the data folder is, and moving it
-	m.HandleFunc("GET /api/storage", s.admin(s.handleStorage))
+	m.HandleFunc("GET /api/storage", s.adminOrFirstRun(s.handleStorage))
+	m.HandleFunc("POST /api/storage/paths", s.adminOrFirstRun(s.handleSetPaths))
 	m.HandleFunc("POST /api/storage/move", s.admin(s.handleMoveData))
 	m.HandleFunc("DELETE /api/storage/old", s.admin(s.handleDeleteOldData))
+	m.HandleFunc("DELETE /api/storage/temp", s.admin(s.handleClearTemp))
 	// Compatible APIs for other programs
 	m.HandleFunc("GET /v1/models", s.apiUser(s.handleOAIModels))
 	m.HandleFunc("POST /v1/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))
@@ -204,6 +209,14 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
 		next.ServeHTTP(w, r)
 	})
+}
+
+// fromKaffeprat reports whether a request that changes something came from Kaffeprat's own page
+// (or another app on purpose), not from a form on some other website that the browser would send
+// to this computer without asking: browsers only add a custom header like this after asking
+// Kaffeprat, which never says yes to other sites. Reading (GET) is always fine.
+func fromKaffeprat(r *http.Request) bool {
+	return r.Method == http.MethodGet || r.Method == http.MethodHead || r.Header.Get("X-Kaffeprat") == "1"
 }
 
 // IsLocal reports whether a request came from this same computer (not through a tunnel).

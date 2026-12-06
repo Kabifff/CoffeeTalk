@@ -5,32 +5,53 @@
 
 package config
 
-import "golang.org/x/sys/windows/registry"
+import (
+	"errors"
 
-// The chosen data folder is kept in the registry, where the installer also writes it:
-// HKEY_CURRENT_USER\Software\Kaffeprat, value DataDir.
+	"golang.org/x/sys/windows/registry"
+)
+
+// The chosen folders are kept in the registry, where the installer also writes them:
+// HKEY_CURRENT_USER\Software\Kaffeprat, values DataDir and TempDir.
 const regKey = `Software\Kaffeprat`
 
-// SavedDataDir is the data folder chosen in the installer or in Settings, or "".
-func SavedDataDir() string {
+func savedValue(name string) string {
 	k, err := registry.OpenKey(registry.CURRENT_USER, regKey, registry.QUERY_VALUE)
 	if err != nil {
 		return ""
 	}
 	defer k.Close()
-	v, _, err := k.GetStringValue("DataDir")
+	v, _, err := k.GetStringValue(name)
 	if err != nil {
 		return ""
 	}
 	return v
 }
 
-// SaveDataDir remembers a new data folder for next time.
-func SaveDataDir(dir string) error {
+// saveValue stores a folder, or removes the value when dir is "" (back to the usual place).
+func saveValue(name, dir string) error {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, regKey, registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer k.Close()
-	return k.SetStringValue("DataDir", dir)
+	if dir == "" {
+		if err := k.DeleteValue(name); err != nil && !errors.Is(err, registry.ErrNotExist) {
+			return err
+		}
+		return nil
+	}
+	return k.SetStringValue(name, dir)
 }
+
+// SavedDataDir is the data folder chosen in the installer or in Settings, or "".
+func SavedDataDir() string { return savedValue("DataDir") }
+
+// SaveDataDir remembers a new data folder for next time ("" for the usual place).
+func SaveDataDir(dir string) error { return saveValue("DataDir", dir) }
+
+// SavedTempDir is the temporary files folder chosen in the installer or in Settings, or "".
+func SavedTempDir() string { return savedValue("TempDir") }
+
+// SaveTempDir remembers a new temporary files folder ("" for the temp folder inside the data folder).
+func SaveTempDir(dir string) error { return saveValue("TempDir", dir) }

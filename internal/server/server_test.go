@@ -146,7 +146,7 @@ func newHarness(t *testing.T) *harness {
 	eng := engine.New(filepath.Join(dir, "engine"), self, st)
 	t.Cleanup(eng.StopAll)
 	mods := models.NewManager(filepath.Join(dir, "models"), st)
-	opts := config.Options{DataDir: dir, Listen: "127.0.0.1:0"}
+	opts := config.Options{DataDir: dir, TempDir: filepath.Join(dir, "temp"), Listen: "127.0.0.1:0"}
 	srv := New(opts, st, eng, mods, web.Static())
 	srv.Voice = voice.New(dir, self, false, st)
 	t.Cleanup(srv.Voice.Stop)
@@ -744,5 +744,133 @@ func TestMoveData(t *testing.T) {
 	h.srv.Opts.DataFixed = true
 	if code := admin.do("POST", "/api/storage/move", map[string]string{"path": t.TempDir()}, nil); code != 400 {
 		t.Fatalf("fixed move answered %d", code)
+	}
+}
+
+func TestFolders(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	h := newHarness(t)
+	restarted := make(chan struct{}, 1)
+	h.srv.Restart = func() { restarted <- struct{}{} }
+	waitRestart := func() {
+		t.Helper()
+		select {
+		case <-restarted:
+		case <-time.After(20 * time.Second):
+			t.Fatalf("no restart; status %+v", h.srv.mover.Status())
+		}
+	}
+	person := h.client()
+
+	// Before the first account exists, the person at this computer can see and choose folders
+	// (the portable version asks on its first run).
+	h.srv.Opts.Portable = true
+	var st struct {
+		ChooseFolders bool  `json:"chooseFolders"`
+		Boot          int64 `json:"boot"`
+	}
+	person.do("GET", "/api/status", nil, &st)
+	if !st.ChooseFolders || st.Boot == 0 {
+		t.Fatalf("status %+v", st)
+	}
+	var info struct {
+		Dir  string `json:"dir"`
+		Temp struct {
+			Dir         string `json:"dir"`
+			FollowsData bool   `json:"followsData"`
+		} `json:"temp"`
+		Program struct {
+			Dir     string `json:"dir"`
+			CanMove bool   `json:"canMove"`
+		} `json:"program"`
+	}
+	if code := person.do("GET", "/api/storage", nil, &info); code != 200 || info.Dir != h.dir || !info.Temp.FollowsData || info.Program.Dir == "" {
+		t.Fatalf("first-run storage %d %+v", code, info)
+	}
+	// A form on another website can't send these (browsers only add the custom header for
+	// Kaffeprat's own page).
+	for _, path := range []string{"/api/storage/paths", "/api/setup"} {
+		resp, err := http.Post(h.ts.URL+path, "text/plain", strings.NewReader(`{"data":"/tmp/x","username":"evil","password":"coffee-and-radio"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusForbidden {
+			t.Fatalf("cross-site %s answered %d", path, resp.StatusCode)
+		}
+	}
+	// Keeping the folders as they are answers the question without a restart.
+	var res struct {
+		Restart bool `json:"restart"`
+	}
+	if code := person.do("POST", "/api/storage/paths", map[string]any{}, &res); code != 200 || res.Restart {
+		t.Fatalf("keep folders: %d %+v", code, res)
+	}
+	person.do("GET", "/api/status", nil, &st)
+	if st.ChooseFolders {
+		t.Fatal("asked again after answering")
+	}
+	h.srv.Opts.Portable = false
+
+	// After setup it's admins only.
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	if code := h.client().do("GET", "/api/storage", nil, nil); code != 401 {
+		t.Fatalf("signed-out storage answered %d", code)
+	}
+
+	// This copy wasn't installed with the installer or the portable zip, so the program can't move.
+	if code := admin.do("POST", "/api/storage/paths", map[string]string{"program": t.TempDir()}, nil); code != 400 {
+		t.Fatalf("program move answered %d", code)
+	}
+	// The temporary files folder can't be the data folder itself.
+	if code := admin.do("POST", "/api/storage/paths", map[string]string{"temp": h.dir}, nil); code != 400 {
+		t.Fatalf("temp = data answered %d", code)
+	}
+
+	// A new temporary files folder: remembered, downloads in progress go along, then a restart.
+	partial := filepath.Join(h.dir, "temp", config.TempPartial, "x-m.gguf.part")
+	os.MkdirAll(filepath.Dir(partial), 0o755)
+	os.WriteFile(partial, []byte("half a model"), 0o644)
+	os.Chtimes(partial, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)) // a paused download
+	newTemp := filepath.Join(t.TempDir(), "Kaffeprat temp")
+	if code := admin.do("POST", "/api/storage/paths", map[string]string{"temp": newTemp}, nil); code != 202 {
+		t.Fatalf("temp change answered %d", code)
+	}
+	waitRestart()
+	if got := config.SavedTempDir(); got != newTemp {
+		t.Fatalf("saved temp folder %q", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(newTemp, config.TempPartial, "x-m.gguf.part")); string(b) != "half a model" {
+		t.Fatal("download in progress not moved")
+	}
+
+	// Next start: the new folder is in use. Clear it, then put it back inside the data folder.
+	h2 := newHarness(t)
+	h2.srv.Opts.TempDir = newTemp
+	restarted2 := make(chan struct{}, 1)
+	h2.srv.Restart = func() { restarted2 <- struct{}{} }
+	admin2 := h2.client()
+	admin2.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	var cleared struct {
+		Freed int64 `json:"freed"`
+	}
+	if code := admin2.do("DELETE", "/api/storage/temp", nil, &cleared); code != 200 || cleared.Freed == 0 {
+		t.Fatalf("clear temp: %d %+v", code, cleared)
+	}
+	if code := admin2.do("POST", "/api/storage/paths", map[string]bool{"tempDefault": true}, nil); code != 202 {
+		t.Fatalf("temp reset answered %d", code)
+	}
+	select {
+	case <-restarted2:
+	case <-time.After(20 * time.Second):
+		t.Fatal("no restart after reset")
+	}
+	if got := config.SavedTempDir(); got != "" {
+		t.Fatalf("temp folder still saved: %q", got)
+	}
+	if _, err := os.Stat(newTemp); err == nil {
+		t.Fatal("the emptied old temporary files folder was left behind")
 	}
 }

@@ -20,11 +20,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"name":          config.AppName,
 		"version":       config.Version,
+		"boot":          s.started,
 		"setupNeeded":   s.St.CountUsers() == 0,
 		"setupAllowed":  IsLocal(r),
 		"signupAllowed": s.St.GetSetting("accounts.signup", "") == "1",
 		"mobile":        s.Opts.Mobile,
 		"portable":      s.Opts.Portable,
+		"chooseFolders": s.chooseFolders() && IsLocal(r), // the portable version's first run
 		"local":         IsLocal(r),
 		"user":          u,
 	}
@@ -48,6 +50,10 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "finish setup on the computer running Kaffeprat")
 		return
 	}
+	if !fromKaffeprat(r) {
+		writeErr(w, http.StatusForbidden, "this request didn't come from Kaffeprat's own page")
+		return
+	}
 	var c credentials
 	if err := readJSON(r, &c); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -58,6 +64,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	go s.forgetFirstRunCopy()
 	s.startSession(w, r, u, c.Device)
 }
 

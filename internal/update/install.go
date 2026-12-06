@@ -14,14 +14,18 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kabifff/Kaffeprat/internal/config"
 	"github.com/Kabifff/Kaffeprat/internal/proc"
 )
 
 // runInstaller starts Kaffeprat-Setup quietly. It reinstalls over the old version (keeping the
-// person's choices, like the desktop icon) and then starts Kaffeprat again.
-func runInstaller(file, relaunch, logPath string) error {
-	cmd := exec.Command(file, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
-		"/RELAUNCH="+relaunch, "/LOG="+logPath)
+// person's choices, like the desktop icon) and then starts Kaffeprat again. extra can hold /DIR=
+// to install into another folder.
+func runInstaller(file, relaunch, logPath string, extra ...string) error {
+	args := append([]string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
+		"/RELAUNCH=" + relaunch, "/LOG=" + logPath}, extra...)
+	cmd := exec.Command(file, args...)
+	cmd.Env = proc.OriginalEnv() // the installer unpacks into the usual Windows temp folder
 	proc.Detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("couldn't start the installer: %w", err)
@@ -30,7 +34,7 @@ func runInstaller(file, relaunch, logPath string) error {
 }
 
 // The files and folders of a portable copy that an update replaces. The data folder is never touched.
-var portableParts = []string{"Kaffeprat.exe", "engine", "whisper", "README.txt", "LICENSE.txt", "THIRD_PARTY_NOTICES.md"}
+var portableParts = config.PortableParts
 
 // swapPortable moves the new version from staged into dir, keeping the old files as *.old until the
 // new version starts, and starts the new version.

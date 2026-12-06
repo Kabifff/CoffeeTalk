@@ -9,6 +9,8 @@ import (
 	"archive/zip"
 	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,13 +34,48 @@ var Client = &http.Client{Transport: &http.Transport{
 // Progress is called with bytes done and total (total is 0 when unknown).
 type Progress func(done, total int64)
 
-// File downloads url to dest. It resumes from dest+".part" when possible and only
-// renames to dest once complete. headers may carry an Authorization token.
+// PartDir is the temporary files folder for downloads in progress. When it's "", a download in
+// progress sits beside where it's going, as dest+".part".
+var PartDir string
+
+// PartFile is where the download in progress for dest is kept. The name comes from dest, so a
+// download carries on from where it stopped, even after a restart.
+func PartFile(dest string) string {
+	if PartDir == "" {
+		return dest + ".part"
+	}
+	abs, err := filepath.Abs(dest)
+	if err != nil {
+		abs = dest
+	}
+	sum := sha256.Sum256([]byte(strings.ToLower(abs)))
+	name := filepath.Base(dest)
+	if len(name) > 80 {
+		name = name[:80]
+	}
+	return filepath.Join(PartDir, hex.EncodeToString(sum[:6])+"-"+name+".part")
+}
+
+// File downloads url to dest. It resumes from the part file (see PartFile) when possible and only
+// moves it to dest once complete. headers may carry an Authorization token.
 func File(ctx context.Context, url, dest string, headers map[string]string, progress Progress) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	part := dest + ".part"
+	part := PartFile(dest)
+	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
+		return err
+	}
+	if old := dest + ".part"; old != part {
+		// Carry on with a download an older Kaffeprat started beside the file.
+		if _, err := os.Stat(part); os.IsNotExist(err) {
+			if _, err := os.Stat(old); err == nil {
+				if Move(old, part) != nil {
+					part = old
+				}
+			}
+		}
+	}
 	var have int64
 	if st, err := os.Stat(part); err == nil {
 		have = st.Size()
@@ -69,7 +106,7 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 		flags |= os.O_TRUNC
 	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && have > 0:
 		// The part file is already complete.
-		return os.Rename(part, dest)
+		return Move(part, dest)
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("the server refused the download (%s); this model may need you to accept its license on huggingface.co and add a Hugging Face token in Settings", resp.Status)
 	default:
@@ -116,7 +153,39 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 	if progress != nil {
 		progress(done, total)
 	}
-	return os.Rename(part, dest)
+	return Move(part, dest)
+}
+
+// Move renames a file, or copies it and deletes the original when the two places are on
+// different drives (the temporary files folder can be on another drive than the models).
+func Move(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	tmp := dst + ".moving"
+	out, err := os.Create(tmp)
+	if err != nil {
+		in.Close()
+		return err
+	}
+	_, err = io.CopyBuffer(out, in, make([]byte, 4<<20))
+	in.Close()
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		_ = os.Remove(dst)
+		err = os.Rename(tmp, dst)
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("couldn't move the download into place: %w", err)
+	}
+	return os.Remove(src)
 }
 
 // Extract unpacks a .zip or .tar.gz archive into dir, refusing paths that escape it.

@@ -78,6 +78,7 @@ type Progress struct {
 // Manager owns the whisper-server process and voice models.
 type Manager struct {
 	Dir         string // data folder for voice models and engine
+	ArchiveDir  string // where downloads wait to be unpacked (in the temporary files folder)
 	FixedBinary string // Android ships whisper-server inside the app
 	Mobile      bool
 	st          *store.Store
@@ -313,7 +314,11 @@ func (m *Manager) installEngine() error {
 			if a.Name != "whisper-bin-x64.zip" {
 				continue
 			}
-			arch := filepath.Join(m.Dir, "downloads", a.Name)
+			archives := m.ArchiveDir
+			if archives == "" {
+				archives = filepath.Join(m.Dir, "downloads")
+			}
+			arch := filepath.Join(archives, a.Name)
 			if err := download.File(ctx, a.URL, arch, nil, func(d, t int64) {
 				m.setProgress(func(p *Progress) { p.Done, p.Total = d, t })
 			}); err != nil {

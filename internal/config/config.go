@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Kabifff and the Kaffeprat contributors
 
-// Package config works out where Kaffeprat keeps its data.
+// Package config works out where Kaffeprat keeps its program, its data and its temporary files.
 package config
 
 import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 )
 
 // Version is set at build time with -ldflags "-X github.com/Kabifff/Kaffeprat/internal/config.Version=…".
@@ -19,14 +20,27 @@ const AppName = "Kaffeprat"
 // Options are the paths and switches the program starts with.
 type Options struct {
 	DataDir       string // where the database, models and engine live
-	Portable      bool   // true when data sits next to the program (portable Windows build)
+	TempDir       string // temporary files: downloads in progress, unpacking, updates, scratch space for engines and tools
+	Portable      bool   // true for the portable Windows build (its folder choices live in portable.txt)
 	Listen        string // host:port for the local web server
 	LlamaServer   string // fixed llama-server path (Android bundles its own)
 	WhisperServer string // fixed whisper-server path (Android bundles its own)
 	Mobile        bool   // running inside the Android app
 	// DataFixed is true when the data folder was given on the command line or in KAFFEPRAT_HOME,
-	// or is the portable data folder: then it can't be moved from inside Kaffeprat.
+	// or on the phone: then it can't be moved from inside Kaffeprat.
 	DataFixed bool
+	// TempFixed is the same for the temporary files folder (--temp or KAFFEPRAT_TEMP, or a data
+	// folder that's fixed, which temporary files then follow).
+	TempFixed bool
+}
+
+// ExeDir is the folder holding the running program.
+func ExeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return filepath.Dir(exe)
 }
 
 // IsPortable reports whether a portable marker file sits next to the executable.
@@ -47,8 +61,11 @@ func IsPortable() bool {
 // DefaultDataDir picks the data folder for this platform.
 func DefaultDataDir(portable bool) string {
 	if portable {
-		if exe, err := os.Executable(); err == nil {
-			return filepath.Join(filepath.Dir(exe), "data")
+		if dir := ExeDir(); dir != "" {
+			if data, _ := ReadPortable(dir); data != "" { // chosen on the first run or in Settings
+				return data
+			}
+			return filepath.Join(dir, "data")
 		}
 	}
 	if v := os.Getenv("KAFFEPRAT_HOME"); v != "" {
@@ -80,6 +97,93 @@ func StandardDataDir() string {
 	}
 	return "kaffeprat-data"
 }
+
+// DefaultTempDir picks the temporary files folder. Unless someone chose another, it's the "temp"
+// folder inside the data folder, so big downloads finish on the same drive the models go to.
+// useSaved is false when the data folder came from the command line, so a test copy never shares
+// the installed copy's temporary files.
+func DefaultTempDir(dataDir string, portable, useSaved bool) string {
+	if v := os.Getenv("KAFFEPRAT_TEMP"); v != "" {
+		return v
+	}
+	if portable {
+		if dir := ExeDir(); dir != "" {
+			if _, temp := ReadPortable(dir); temp != "" {
+				return temp
+			}
+		}
+	} else if useSaved {
+		if v := SavedTempDir(); v != "" {
+			return v
+		}
+	}
+	return StandardTempDir(dataDir)
+}
+
+// StandardTempDir is the usual temporary files folder for a data folder.
+func StandardTempDir(dataDir string) string { return filepath.Join(dataDir, "temp") }
+
+// RememberFolders saves the data and temporary files folders for the next start: in portable.txt
+// beside the program for the portable version (exeDir is where that copy of the program is),
+// otherwise in the registry on Windows or a small settings file elsewhere. temp "" means
+// "the temp folder inside the data folder".
+func RememberFolders(portable bool, exeDir, data, temp string) error {
+	if portable {
+		return WritePortable(exeDir, data, temp)
+	}
+	if temp != "" && SameFolder(temp, StandardTempDir(data)) {
+		temp = ""
+	}
+	if SameFolder(data, StandardDataDir()) {
+		data = ""
+	}
+	if err := SaveDataDir(data); err != nil {
+		return err
+	}
+	return SaveTempDir(temp)
+}
+
+// SameFolder reports whether two paths name the same folder (ignoring case, as Windows does).
+func SameFolder(a, b string) bool {
+	return a != "" && b != "" && strings.EqualFold(filepath.Clean(a), filepath.Clean(b))
+}
+
+// Inside reports whether p is somewhere inside dir (and isn't dir itself).
+func Inside(p, dir string) bool {
+	if p == "" || dir == "" {
+		return false
+	}
+	rel, err := filepath.Rel(strings.ToLower(filepath.Clean(dir)), strings.ToLower(filepath.Clean(p)))
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+}
+
+// The folders inside the temporary files folder. Kaffeprat only ever makes, empties or deletes
+// these, so the temporary files folder can be one that other programs use too.
+const (
+	TempScratch  = "tmp"      // TEMP and TMP for Kaffeprat and the programs it starts; emptied at every start
+	TempPartial  = "partial"  // downloads in progress, so they can carry on after a restart
+	TempArchives = "archives" // engine, speech and tool downloads waiting to be unpacked
+	TempUpdates  = "updates"  // downloaded updates and installers
+)
+
+// PortableParts are the files and folders that make up a portable copy of the program. The data
+// folder is never among them, even when it sits beside the program.
+var PortableParts = []string{"Kaffeprat.exe", "engine", "whisper", "README.txt", "LICENSE.txt", "THIRD_PARTY_NOTICES.md"}
+
+// TempParts lists the folders above.
+var TempParts = []string{TempScratch, TempPartial, TempArchives, TempUpdates}
+
+// ScratchDir is where Kaffeprat and the programs it starts keep short-lived files.
+func (o Options) ScratchDir() string { return filepath.Join(o.TempDir, TempScratch) }
+
+// PartialDir is where downloads in progress are kept.
+func (o Options) PartialDir() string { return filepath.Join(o.TempDir, TempPartial) }
+
+// ArchivesDir is where downloaded archives wait to be unpacked.
+func (o Options) ArchivesDir() string { return filepath.Join(o.TempDir, TempArchives) }
+
+// UpdatesDir is where downloaded updates wait to be installed.
+func (o Options) UpdatesDir() string { return filepath.Join(o.TempDir, TempUpdates) }
 
 // ModelsDir is where downloaded model files go.
 func (o Options) ModelsDir() string { return filepath.Join(o.DataDir, "models") }

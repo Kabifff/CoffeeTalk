@@ -305,6 +305,8 @@ textarea.input { resize: vertical; min-height: 6em; }
 .callout { border-radius: 16px; padding: .9em 1.1em; background: color-mix(in srgb, var(--gold) 16%, var(--card)); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
 .callout.green { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .callout.blue { background: color-mix(in srgb, var(--river) 12%, var(--card)); border-color: color-mix(in srgb, var(--river) 40%, transparent); }
+.folders .folder-part + .folder-part { margin-top: 1.1rem; padding-top: 1.1rem; border-top: 1px dashed var(--line); }
+.folders h3 { margin: 0 0 .45rem; }
 .accent-dots { display: flex; gap: .5rem; flex-wrap: wrap; }
 .accent-dots button { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--card); box-shadow: 0 0 0 2px var(--line); cursor: pointer; }
 .accent-dots button.on { box-shadow: 0 0 0 3px var(--ink); }

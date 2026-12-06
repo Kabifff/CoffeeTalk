@@ -229,6 +229,7 @@
       h('div', { class: 'card' }, ...kids)));
   }
   function renderSetup() {
+    if (state.status.chooseFolders) { renderFolderChoice().catch((e) => toast(e.message, 'err')); return; }
     if (!state.status.setupAllowed) {
       $('#app').replaceChildren(welcome(h('h2', {}, 'Almost ready'), h('p', {}, 'Finish setting up Kaffeprat on the computer where it runs. Then come back here and sign in.')));
       return;
@@ -1401,7 +1402,7 @@
       kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
       kids.push(sectionTitle('General'), h('div', { id: 'general-box' }));
       kids.push(sectionTitle('Updates'), h('div', { id: 'update-box' }));
-      if (!state.status.mobile) kids.push(sectionTitle('Where your data is kept'), h('div', { id: 'storage-box' }));
+      if (!state.status.mobile) kids.push(sectionTitle('Folders'), h('div', { id: 'storage-box' }));
     } else {
       kids.push(h('p', { class: 'hint' }, 'Engine, remote access and accounts are managed by an admin.'));
     }
@@ -1454,76 +1455,201 @@
         }) }, icon('down'), 'Update now') : null,
         u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download') : null)));
   }
-  // ---------- data folder ----------
+  // ---------- folders: program, data, temporary files ----------
   // Windows' own folder box, when this page is in the Kaffeprat window on the PC.
   const canPickFolder = () => typeof window.kaffepratPickFolder === 'function';
-  function pickFolder(start) {
+  function pickFolder(start, title) {
     return new Promise((done) => {
       window.kaffepratFolderPicked = (path) => { window.kaffepratFolderPicked = null; done(path || ''); };
-      window.kaffepratPickFolder(start || '');
+      window.kaffepratPickFolder(start || '', title || '');
     });
   }
+  // A path box with a Choose… button (in the Kaffeprat window) and, optionally, a button that uses it.
+  function folderInput(value, placeholder, pickTitle) {
+    const input = h('input', { class: 'input', placeholder, spellcheck: 'false', value: value || '' });
+    const choose = canPickFolder() ? h('button', { class: 'btn', type: 'button', onclick: safe(async () => {
+      const p = await pickFolder(input.value, pickTitle);
+      if (p) { input.value = p; input.dispatchEvent(new Event('input')); }
+    }) }, 'Choose…') : null;
+    return { input, row: (...buttons) => h('div', { class: 'row' }, h('div', { style: { flex: 1, minWidth: '12em' } }, input), choose, ...buttons) };
+  }
+  const pathSep = (p) => (p.includes('\\') ? '\\' : '/');
+  const joinPath = (a, b) => a.replace(/[\\/]+$/, '') + pathSep(a) + b;
+  const samePath = (a, b) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
+  function insidePath(p, dir) {
+    const d = dir.replace(/[\\/]+$/, '').toLowerCase() + pathSep(dir);
+    return p.toLowerCase().startsWith(d) ? p.slice(d.length) : null;
+  }
+  function moveProgress(mv) {
+    const pct = mv.total ? Math.round((mv.done / mv.total) * 100) : 0;
+    return h('div', {},
+      h('b', {}, (mv.step || 'Copying') + (mv.to ? ' to ' + mv.to : '') + '… ' + (mv.total ? pct + '%' : '')),
+      h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (mv.total ? pct : 3) + '%' } })),
+      h('p', { class: 'hint' }, 'Kaffeprat restarts from the new folders when this is done. Chatting is paused until then.'));
+  }
+  // Ask for new folders, then wait for Kaffeprat to come back and reload the page.
+  async function changeFolders(body) {
+    const boot = state.status.boot;
+    const r = await api('POST', '/api/storage/paths', body);
+    if (r.restart) waitForBoot(boot);
+    return r;
+  }
+  function waitForBoot(boot) {
+    const t = setInterval(async () => {
+      try {
+        const st = await fetch('api/status', { credentials: 'same-origin' }).then((r) => r.json());
+        if (st.boot && st.boot !== boot) { clearInterval(t); location.reload(); return; }
+        const s = await fetch('api/storage', { credentials: 'same-origin', headers: { 'X-Kaffeprat': '1' } }).then((r) => r.json());
+        if (s.move && s.move.state === 'error') clearInterval(t);
+      } catch (_) { /* restarting */ }
+    }, 2500);
+  }
+
   let storageDrawn = '';
   async function drawStorage() {
     const box = $('#storage-box');
     if (!box || box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     const s = await api('GET', '/api/storage');
-    const key = JSON.stringify([s.dir, s.move, s.oldDir, s.fixed]);
+    const mv = s.move || {};
+    const key = JSON.stringify([s.dir, s.temp.dir, s.program.dir, mv.state, mv.step, mv.state === 'copying' ? Math.round((mv.done / (mv.total || 1)) * 50) : 0, s.oldDir, s.temp.size > 0]);
     if (key === storageDrawn && box.firstChild) return;
     storageDrawn = key;
-    const mv = s.move || {};
-    const kids = [
-      h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, s.dir)),
-      h('p', { class: 'hint' }, 'Chats, accounts, settings and downloaded models live here. They use ' + fmtBytes(s.size) + (s.free ? '; the drive has ' + fmtBytes(s.free) + ' free.' : '.')),
-    ];
-    if (mv.state === 'copying') {
-      kids.push(h('b', {}, 'Copying to ' + mv.to + '… ' + (mv.total ? Math.round((mv.done / mv.total) * 100) + '%' : '')),
-        h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (mv.total ? (mv.done / mv.total) * 100 : 3) + '%' } })),
-        h('p', { class: 'hint' }, 'Kaffeprat restarts from the new folder when the copy is done. Chatting is paused until then.'));
-    } else if (mv.state === 'done') {
-      kids.push(h('b', {}, 'Copied. Kaffeprat is restarting from ' + mv.to + '…'));
-    } else if (s.fixed) {
-      kids.push(h('p', { class: 'hint', style: { margin: 0 } }, s.portable
-        ? 'This is the portable Kaffeprat, so its data stays in the “data” folder next to it. To keep it somewhere else, move the whole Kaffeprat folder.'
-        : 'This folder was chosen when Kaffeprat was started (with --data or KAFFEPRAT_HOME), so it can’t be changed here.'));
-    } else {
-      if (mv.state === 'error') kids.push(h('div', { class: 'callout', style: { marginBottom: '.6em' } }, 'The last move didn’t work: ' + mv.error + '. Nothing was changed; your data is still here.'));
-      const path = h('input', { class: 'input', placeholder: 'For example D:\\Kaffeprat', spellcheck: 'false' });
-      const move = safe(async () => {
-        const to = path.value.trim();
-        if (!to) { path.focus(); return; }
+    const redraw = () => { storageDrawn = ''; drawStorage(); };
+    const moving = mv.state === 'copying' || mv.state === 'done';
+    const kids = [];
+    if (mv.state === 'copying') kids.push(h('div', { class: 'callout blue', style: { marginBottom: '1rem' } }, moveProgress(mv)));
+    else if (mv.state === 'done') kids.push(h('div', { class: 'callout green', style: { marginBottom: '1rem' } }, h('b', {}, 'Done. Kaffeprat is restarting from its new folders…')));
+    else if (mv.state === 'error') kids.push(h('div', { class: 'callout', style: { marginBottom: '1rem' } }, 'The last change didn’t work: ' + mv.error + '. Nothing was changed; everything is still where it was.'));
+
+    // The program.
+    const prog = s.program;
+    const progKids = [h('h3', {}, 'Program'), h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, prog.dir)),
+      h('p', { class: 'hint' }, 'Kaffeprat itself and its engines. ' + prog.note)];
+    if (prog.canMove && !moving) {
+      const f = folderInput('', prog.kind === 'portable' ? 'For example E:\\Kaffeprat' : 'For example D:\\Programs\\Kaffeprat', 'Choose a folder for the Kaffeprat program');
+      const dataGoes = prog.kind === 'portable' && insidePath(s.dir, prog.dir) !== null;
+      progKids.push(field('Move it to another folder', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
+        const to = f.input.value.trim();
+        if (!to) { f.input.focus(); return; }
+        const text = prog.kind === 'installer'
+          ? 'Kaffeprat downloads its installer for this version from GitHub, closes, installs itself in ' + to + ' (moving the Start menu and desktop shortcuts too) and starts again. Your chats, accounts and models stay where they are.'
+          : 'Kaffeprat copies itself to ' + to + ', restarts from there and removes the old program files.' + (dataGoes ? ' Your data is in the Kaffeprat folder, so it’s copied along; the old copy stays until you delete it.' : ' Your data stays where it is.');
+        if (!(await confirmDialog('Move Kaffeprat?', text, 'Move'))) return;
+        await changeFolders({ program: to }); redraw();
+      }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
+    }
+
+    // The data.
+    const dataKids = [h('h3', {}, 'Your data'), h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, s.dir)),
+      h('p', { class: 'hint' }, 'Chats, accounts, settings and downloaded models. They use ' + fmtBytes(s.size) + (s.free ? '; the drive has ' + fmtBytes(s.free) + ' free.' : '.'))];
+    if (s.fixed) {
+      dataKids.push(h('p', { class: 'hint', style: { margin: 0 } }, 'This folder was chosen when Kaffeprat was started (with --data or KAFFEPRAT_HOME), so it can’t be changed here.'));
+    } else if (!moving) {
+      const f = folderInput('', 'For example D:\\Kaffeprat', 'Choose where Kaffeprat keeps its data');
+      dataKids.push(field('Move it to another folder or drive', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
+        const to = f.input.value.trim();
+        if (!to) { f.input.focus(); return; }
         if (!(await confirmDialog('Move Kaffeprat’s data?', 'Everything is copied to ' + to + ', then Kaffeprat restarts from there. Chatting pauses while it copies; big models can take a few minutes. The old copy stays until you delete it.', 'Move'))) return;
-        await api('POST', '/api/storage/move', { path: to });
-        storageDrawn = '';
-        drawStorage();
-        waitForMove(s.dir);
-      });
-      kids.push(field('Move it to another folder or drive', h('div', { class: 'row' },
-        h('div', { style: { flex: 1 } }, path),
-        canPickFolder() ? h('button', { class: 'btn', onclick: safe(async () => { const p = await pickFolder(path.value || s.dir); if (p) path.value = p; }) }, 'Choose…') : null,
-        h('button', { class: 'btn primary', onclick: move }, 'Move')),
-        canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
-      if (s.dir !== s.standard) kids.push(h('p', { class: 'hint' }, 'The usual place is ' + s.standard + '.'));
+        await changeFolders({ data: to }); redraw();
+      }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
+      if (!samePath(s.dir, s.standard)) dataKids.push(h('p', { class: 'hint' }, 'The usual place is ' + s.standard + '.'));
     }
     if (s.oldDir && mv.state !== 'copying') {
-      kids.push(h('div', { class: 'callout', style: { marginTop: '.6em' } },
+      dataKids.push(h('div', { class: 'callout', style: { marginTop: '.6em' } },
         h('div', {}, 'The old copy is still in ', h('b', { style: { wordBreak: 'break-all' } }, s.oldDir), ' (' + fmtBytes(s.oldSize) + '). Once you’ve checked your chats are all here, you can delete it.'),
         h('div', { class: 'row', style: { marginTop: '.5em' } }, h('button', { class: 'btn small danger', onclick: safe(async () => {
           if (!(await confirmDialog('Delete the old copy?', 'This deletes Kaffeprat’s files in ' + s.oldDir + '. Anything else you keep there is left alone.', 'Delete', true))) return;
-          await api('DELETE', '/api/storage/old'); toast('Old copy deleted', 'good'); storageDrawn = ''; drawStorage();
+          await api('DELETE', '/api/storage/old'); toast('Old copy deleted', 'good'); redraw();
         }) }, 'Delete old copy'))));
     }
-    box.replaceChildren(h('div', { class: 'card' }, ...kids));
+
+    // Temporary files.
+    const t = s.temp;
+    const tempKids = [h('h3', {}, 'Temporary files'), h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, t.dir)),
+      h('p', { class: 'hint' }, 'Downloads in progress, files being unpacked, updates waiting to install, and scratch space for the engines and tools. ' +
+        (t.followsData ? 'They’re in the data folder, the usual place. ' : '') + 'Now ' + fmtBytes(t.size) + (t.free ? '; the drive has ' + fmtBytes(t.free) + ' free.' : '.'))];
+    if (t.fixed) {
+      tempKids.push(h('p', { class: 'hint', style: { margin: 0 } }, 'This folder was chosen when Kaffeprat was started (with --data, --temp, KAFFEPRAT_HOME or KAFFEPRAT_TEMP), so it can’t be changed here.'));
+    } else if (!moving) {
+      const f = folderInput('', 'For example D:\\Kaffeprat temp', 'Choose where Kaffeprat keeps temporary files');
+      tempKids.push(field('Use another folder', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
+        const to = f.input.value.trim();
+        if (!to) { f.input.focus(); return; }
+        if (!(await confirmDialog('Use this folder for temporary files?', 'Kaffeprat restarts to start using ' + to + ' (or a “Kaffeprat” folder inside it, if it already holds other things). Downloads that are part-way done move along when it’s on the same drive; otherwise they start again.', 'Use it'))) return;
+        await changeFolders({ temp: to }); redraw();
+      }) }, 'Use')), 'Big model downloads finish fastest on the same drive as your data.'));
+    }
+    tempKids.push(h('div', { class: 'row' },
+      !t.followsData && !t.fixed && !moving ? h('button', { class: 'btn small', onclick: safe(async () => {
+        if (!(await confirmDialog('Put temporary files back in the data folder?', 'Kaffeprat restarts and uses ' + t.standard + ' again.', 'Put them back'))) return;
+        await changeFolders({ tempDefault: true }); redraw();
+      }) }, 'Back to the data folder') : null,
+      t.size > 0 && !moving ? h('button', { class: 'btn small', onclick: safe(async () => {
+        const r = await api('DELETE', '/api/storage/temp');
+        toast(r.freed ? 'Freed ' + fmtBytes(r.freed) : 'Nothing to clear right now', 'good'); redraw();
+      }) }, icon('trash'), 'Empty temporary files') : null));
+
+    box.replaceChildren(h('div', { class: 'card folders' }, ...kids, h('div', { class: 'folder-part' }, ...progKids), h('div', { class: 'folder-part' }, ...dataKids), h('div', { class: 'folder-part' }, ...tempKids)));
   }
-  // After a move starts, wait for Kaffeprat to come back from the new folder, then reload.
-  function waitForMove(from) {
-    const t = setInterval(async () => {
+
+  // The portable version's first run: where should the program, data and temporary files go?
+  async function renderFolderChoice() {
+    const s = await api('GET', '/api/storage');
+    const err = h('div', { class: 'error-text' });
+    const prog = folderInput(s.program.dir, 'E:\\Kaffeprat', 'Choose a folder for the Kaffeprat program');
+    const data = folderInput(s.dir, 'E:\\Kaffeprat\\data', 'Choose where Kaffeprat keeps its data');
+    const temp = folderInput(s.temp.dir, 'E:\\Kaffeprat\\data\\temp', 'Choose where Kaffeprat keeps temporary files');
+    // Data in the program folder moves with it, and temporary files in the data folder move with
+    // that, until someone types their own.
+    const dataRel = insidePath(s.dir, s.program.dir);
+    let dataTouched = false, tempTouched = !s.temp.followsData;
+    prog.input.addEventListener('input', () => {
+      if (!dataTouched && dataRel !== null && prog.input.value.trim()) { data.input.value = joinPath(prog.input.value.trim(), dataRel); data.input.dispatchEvent(new Event('sync')); }
+    });
+    const syncTemp = () => { if (!tempTouched && data.input.value.trim()) temp.input.value = joinPath(data.input.value.trim(), 'temp'); };
+    data.input.addEventListener('input', () => { dataTouched = true; syncTemp(); });
+    data.input.addEventListener('sync', syncTemp);
+    temp.input.addEventListener('input', () => { tempTouched = true; });
+    const box = h('div', {});
+    const progress = async () => {
+      const st = await fetch('api/storage', { credentials: 'same-origin', headers: { 'X-Kaffeprat': '1' } }).then((r) => r.json()).catch(() => null);
+      if (!st || !box.isConnected) return;
+      const mv = st.move || {};
+      if (mv.state === 'error') { clearInterval(timer); err.textContent = mv.error; box.replaceChildren(form); return; }
+      box.replaceChildren(h('h2', {}, 'Moving Kaffeprat'), mv.state === 'done' ? h('p', {}, 'Done. Kaffeprat is starting from its new folders…') : moveProgress(mv));
+    };
+    let timer;
+    const go = (body) => safe(async () => {
+      err.textContent = '';
       try {
-        const s = await fetch('api/storage', { credentials: 'same-origin', headers: { 'X-Kaffeprat': '1' } }).then((r) => r.json());
-        if (s.dir && s.dir !== from) { clearInterval(t); location.reload(); }
-        if (s.move && s.move.state === 'error') clearInterval(t);
-      } catch (_) { /* restarting */ }
-    }, 3000);
+        const r = await changeFolders(body);
+        if (!r.restart) { boot(); return; }
+        progress(); timer = setInterval(progress, 1000);
+      } catch (x) { err.textContent = x.message; }
+    });
+    const form = h('div', {},
+      h('h2', {}, 'Where should Kaffeprat live?'),
+      h('p', { class: 'hint' }, 'This is the portable Kaffeprat, so it keeps everything next to itself unless you choose otherwise. You can change these later in Settings → Folders.'),
+      field('Program', prog.row(), 'Kaffeprat itself and its engines, about 200 MB. A USB stick works.'),
+      field('Your data', data.row(), 'Chats, accounts and AI models. Models are 2–30 GB each, so pick a roomy drive.'),
+      field('Temporary files', temp.row(), 'Downloads in progress and unpacking. The same drive as your data is fastest.'),
+      canPickFolder() ? null : h('p', { class: 'hint' }, 'Type folders on the computer running Kaffeprat.'),
+      err,
+      h('div', { class: 'row', style: { marginTop: '.6rem' } },
+        h('button', { class: 'btn', onclick: go({}) }, 'Keep these'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn primary', onclick: () => {
+          const body = {};
+          const p = prog.input.value.trim(), d = data.input.value.trim(), tt = temp.input.value.trim();
+          if (p && !samePath(p, s.program.dir)) body.program = p;
+          if (d && !samePath(d, s.dir) && (dataTouched || !body.program)) body.data = d;
+          if (tt && !samePath(tt, s.temp.dir)) {
+            if (d && samePath(tt, joinPath(d, 'temp'))) { if (!s.temp.followsData) body.tempDefault = true; } else body.temp = tt;
+          }
+          go(body)();
+        } }, 'Use these folders')));
+    box.append(form);
+    $('#app').replaceChildren(welcome(box));
   }
   // After starting an update, wait for the new version and reload.
   function waitForRestart(from) {
@@ -1821,7 +1947,7 @@
       field('Hugging Face token (optional)', hf, 'Only needed for models that ask you to accept a license on huggingface.co first.'),
       h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, ollama, 'Let apps on this computer use the Ollama-style API without a key'),
       h('p', { class: 'hint' }, 'Apps made for Ollama can connect to ', h('code', {}, location.origin), '. From other devices they need an API key.'),
-      h('dl', { class: 'kv' }, h('dt', {}, 'Data folder'), h('dd', {}, s.dataDir), h('dt', {}, 'Listening on'), h('dd', {}, s.listen)),
+      h('dl', { class: 'kv' }, h('dt', {}, 'Data folder'), h('dd', {}, s.dataDir), h('dt', {}, 'Temporary files'), h('dd', {}, s.tempDir || ''), h('dt', {}, 'Listening on'), h('dd', {}, s.listen)),
       h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
         const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0' };
         if (hf.value) body['hf.token'] = hf.value;

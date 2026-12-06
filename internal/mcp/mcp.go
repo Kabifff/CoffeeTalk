@@ -81,9 +81,11 @@ type Settings interface {
 
 // Manager keeps the enabled tool servers running.
 type Manager struct {
-	Dir    string // data folder (runtimes and tool data live under it)
-	Mobile bool   // on a phone only network servers work
-	st     Settings
+	Dir string // data folder (runtimes and tool data live under it)
+	// ArchiveDir is where runtime downloads wait to be unpacked (in the temporary files folder).
+	ArchiveDir string
+	Mobile     bool // on a phone only network servers work
+	st         Settings
 
 	mu      sync.Mutex
 	clients map[string]*client

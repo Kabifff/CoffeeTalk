@@ -26,6 +26,7 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/auth"
 	"github.com/Kabifff/Kaffeprat/internal/config"
 	"github.com/Kabifff/Kaffeprat/internal/desktop"
+	"github.com/Kabifff/Kaffeprat/internal/download"
 	"github.com/Kabifff/Kaffeprat/internal/engine"
 	"github.com/Kabifff/Kaffeprat/internal/mcp"
 	"github.com/Kabifff/Kaffeprat/internal/models"
@@ -33,6 +34,7 @@ import (
 	"github.com/Kabifff/Kaffeprat/internal/remote"
 	"github.com/Kabifff/Kaffeprat/internal/report"
 	"github.com/Kabifff/Kaffeprat/internal/server"
+	"github.com/Kabifff/Kaffeprat/internal/storage"
 	"github.com/Kabifff/Kaffeprat/internal/store"
 	"github.com/Kabifff/Kaffeprat/internal/update"
 	"github.com/Kabifff/Kaffeprat/internal/voice"
@@ -81,6 +83,7 @@ func main() {
 	var noWindow, trayOnly bool
 	var afterUpdate string
 	flag.StringVar(&opts.DataDir, "data", "", "data folder (default: per-user app data, or ./data in portable mode)")
+	flag.StringVar(&opts.TempDir, "temp", "", `temporary files folder (default: a "temp" folder inside the data folder)`)
 	flag.StringVar(&opts.Listen, "listen", "", fmt.Sprintf("address to listen on (default 127.0.0.1:%d)", DefaultPort))
 	flag.BoolVar(&opts.Portable, "portable", false, "keep all data next to the program")
 	flag.StringVar(&opts.LlamaServer, "llama-server", "", "use this llama-server program instead of installing one")
@@ -97,9 +100,22 @@ func main() {
 	if !opts.Portable {
 		opts.Portable = config.IsPortable()
 	}
-	opts.DataFixed = opts.DataDir != "" || opts.Portable || opts.Mobile || os.Getenv("KAFFEPRAT_HOME") != ""
+	// The portable version keeps its folder choices in portable.txt, so KAFFEPRAT_HOME doesn't fix them.
+	opts.DataFixed = opts.DataDir != "" || opts.Mobile || (!opts.Portable && os.Getenv("KAFFEPRAT_HOME") != "")
+	// With a data folder from --data or KAFFEPRAT_HOME, temporary files always follow it (a test
+	// copy never shares the installed copy's), so they can't be changed from Settings either.
+	opts.TempFixed = opts.TempDir != "" || opts.Mobile || os.Getenv("KAFFEPRAT_TEMP") != "" || (opts.DataFixed && !opts.Portable)
 	if opts.DataDir == "" {
 		opts.DataDir = config.DefaultDataDir(opts.Portable)
+	}
+	if abs, err := filepath.Abs(opts.DataDir); err == nil {
+		opts.DataDir = abs
+	}
+	if opts.TempDir == "" {
+		opts.TempDir = config.DefaultTempDir(opts.DataDir, opts.Portable, !opts.DataFixed)
+	}
+	if abs, err := filepath.Abs(opts.TempDir); err == nil {
+		opts.TempDir = abs
 	}
 	if opts.Listen == "" {
 		opts.Listen = "127.0.0.1:" + strconv.Itoa(DefaultPort)
@@ -107,6 +123,17 @@ func main() {
 	if err := os.MkdirAll(opts.DataDir, 0o755); err != nil {
 		fatal(err)
 	}
+	if err := os.MkdirAll(opts.ScratchDir(), 0o755); err != nil {
+		// A temporary files folder on a drive that isn't plugged in: use the usual one for now.
+		std := config.StandardTempDir(opts.DataDir)
+		log.Printf("Can't use the temporary files folder %s (%v); using %s this time", opts.TempDir, err, std)
+		opts.TempDir = std
+		if err := os.MkdirAll(opts.ScratchDir(), 0o755); err != nil {
+			fatal(err)
+		}
+	}
+	proc.UseTemp(opts.ScratchDir())
+	download.PartDir = opts.PartialDir()
 	fixAndroidNetwork()
 
 	cmd := flag.Arg(0)
@@ -167,11 +194,14 @@ func open(opts config.Options) (*app, error) {
 	port, _ := strconv.Atoi(portStr)
 	a := &app{opts: opts, st: st, port: port}
 	a.eng = engine.New(opts.EngineDir(), opts.LlamaServer, st)
+	a.eng.ArchiveDir = opts.ArchivesDir()
 	a.mods = models.NewManager(opts.ModelsDir(), st)
 	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())
 	a.voice = voice.New(opts.DataDir, opts.WhisperServer, opts.Mobile, st)
+	a.voice.ArchiveDir = opts.ArchivesDir()
 	a.srv.Voice = a.voice
 	a.mcp = mcp.New(opts.DataDir, opts.Mobile, st)
+	a.mcp.ArchiveDir = opts.ArchivesDir()
 	a.srv.MCP = a.mcp
 	a.upd = update.New(opts, st)
 	a.upd.Busy = a.srv.Busy
@@ -227,7 +257,11 @@ func (a *app) run(withWindow bool) error {
 		}
 	}()
 	url := "http://" + a.opts.Listen + "/"
-	log.Printf("Kaffeprat %s is running at %s (data: %s)", config.Version, url, a.opts.DataDir)
+	log.Printf("Kaffeprat %s is running at %s (data: %s, temporary files: %s)", config.Version, url, a.opts.DataDir, a.opts.TempDir)
+	go func() {
+		storage.TidyTemp(a.opts.TempDir, a.opts.DataDir)
+		storage.FinishProgramMove(a.opts.DataDir, config.ExeDir()) // after the portable program moved
+	}()
 	a.mcp.Start()
 	a.upd.Exit = func(after func()) {
 		a.afterExit = after
@@ -238,18 +272,29 @@ func (a *app) run(withWindow bool) error {
 		}
 	}
 	a.upd.Start()
-	a.srv.Restart = func() {
+	// restartFrom quits and starts Kaffeprat again: the same program, or exe after the portable
+	// program has been copied to a new folder.
+	restartFrom := func(exe string) {
 		mode := "window"
 		if !withWindow || !desktop.Visible() {
 			mode = "tray"
 		}
 		a.upd.Exit(func() {
 			_ = a.st.Close()
-			if err := proc.StartAgain(restartArgs(os.Args[1:], withWindow, mode)); err != nil {
+			args := restartArgs(os.Args[1:], withWindow, mode)
+			var err error
+			if exe == "" {
+				err = proc.StartAgain(args)
+			} else {
+				err = proc.StartProgram(exe, args)
+			}
+			if err != nil {
 				log.Println("couldn't start Kaffeprat again:", err)
 			}
 		})
 	}
+	a.srv.Restart = func() { restartFrom("") }
+	a.srv.RestartFrom = restartFrom
 
 	shutdown := func() {
 		if a.remote != nil {

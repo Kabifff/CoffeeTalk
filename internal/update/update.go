@@ -85,10 +85,11 @@ type Settings interface {
 
 // Manager checks for and installs updates.
 type Manager struct {
-	Kind    string
-	DataDir string
-	ExeDir  string
-	st      Settings
+	Kind       string
+	DataDir    string
+	ExeDir     string
+	UpdatesDir string // where downloads wait to be installed (in the temporary files folder)
+	st         Settings
 	// Busy reports whether now is a bad time to restart (a reply is being written, a download is running).
 	Busy func() bool
 	// Exit is called to quit Kaffeprat; after runs once everything has stopped.
@@ -105,7 +106,10 @@ type Manager struct {
 // New makes a Manager for this install.
 func New(opts config.Options, st Settings) *Manager {
 	exe, _ := os.Executable()
-	m := &Manager{Kind: DetectKind(opts), DataDir: opts.DataDir, ExeDir: filepath.Dir(exe), st: st, kick: make(chan struct{}, 1)}
+	m := &Manager{Kind: DetectKind(opts), DataDir: opts.DataDir, ExeDir: filepath.Dir(exe), UpdatesDir: opts.UpdatesDir(), st: st, kick: make(chan struct{}, 1)}
+	if opts.TempDir == "" {
+		m.UpdatesDir = filepath.Join(opts.DataDir, "updates")
+	}
 	m.status = Status{Current: config.Version, Kind: m.Kind, State: "idle"}
 	m.status.CanInstall = m.Kind == KindInstaller || m.Kind == KindPortable
 	m.status.LastCheck, _ = parseInt(st.GetSetting("update.lastCheck", "0"))
@@ -273,7 +277,14 @@ var (
 )
 
 func fetchLatest(ctx context.Context, kind string) (*Release, error) {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, API, nil)
+	return fetchRelease(ctx, API, kind)
+}
+
+// tagAPI is the GitHub address for one release, like v0.2.2.
+func tagAPI(tag string) string { return strings.TrimSuffix(API, "/latest") + "/tags/" + tag }
+
+func fetchRelease(ctx context.Context, api, kind string) (*Release, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, api, nil)
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", download.UserAgent)
 	resp, err := download.Client.Do(req)
@@ -282,6 +293,9 @@ func fetchLatest(ctx context.Context, kind string) (*Release, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
+		if api != API {
+			return nil, errors.New("this version isn't on the Releases page")
+		}
 		return nil, errors.New("no releases have been published yet")
 	}
 	if resp.StatusCode != 200 {
@@ -340,7 +354,65 @@ func lookupSum(ctx context.Context, url, name string) string {
 	return ""
 }
 
-func (m *Manager) updatesDir() string { return filepath.Join(m.DataDir, "updates") }
+func (m *Manager) updatesDir() string { return m.UpdatesDir }
+
+// GetInstaller downloads this version's installer from the Releases page and checks it against
+// its published checksum, to install Kaffeprat again into another folder.
+func (m *Manager) GetInstaller(ctx context.Context, progress download.Progress) (string, error) {
+	if m.Kind != KindInstaller {
+		return "", errors.New("only an installed Kaffeprat is moved with the installer")
+	}
+	if strings.Contains(config.Version, "-") {
+		return "", errors.New("this is a test build of Kaffeprat, so there's no installer for it on the Releases page; run a released installer and choose the new folder there")
+	}
+	rel, err := fetchRelease(ctx, tagAPI("v"+config.Version), KindInstaller)
+	if err != nil {
+		return "", fmt.Errorf("couldn't get the installer for Kaffeprat %s: %w", config.Version, err)
+	}
+	a := rel.Asset
+	if a == nil {
+		return "", errors.New("the Releases page has no installer for this version")
+	}
+	if len(a.SHA256) != 64 {
+		return "", errors.New("the installer for this version has no checksum, so Kaffeprat won't run it by itself")
+	}
+	if err := os.MkdirAll(m.updatesDir(), 0o755); err != nil {
+		return "", err
+	}
+	dest := filepath.Join(m.updatesDir(), a.Name)
+	if sumFile(dest) != a.SHA256 {
+		_ = os.Remove(dest)
+		if err := download.File(ctx, a.URL, dest, nil, progress); err != nil {
+			return "", fmt.Errorf("couldn't download the installer: %w", err)
+		}
+		if sumFile(dest) != a.SHA256 {
+			_ = os.Remove(dest)
+			return "", errors.New("the downloaded installer didn't match its checksum, so it was thrown away")
+		}
+	}
+	return dest, nil
+}
+
+// ReinstallTo quits Kaffeprat and runs the installer quietly into dir. The installer moves the
+// shortcuts, removes the old program folder and starts Kaffeprat from the new one. Data stays put.
+func (m *Manager) ReinstallTo(file, dir string) error {
+	if m.Exit == nil {
+		return errors.New("can't restart Kaffeprat from here")
+	}
+	relaunch := "tray"
+	if m.Relaunch != nil {
+		relaunch = m.Relaunch()
+	}
+	// Same version, so no "updated" note; it just tidies the downloaded installer away afterwards.
+	_ = os.WriteFile(filepath.Join(m.DataDir, "updated-from.txt"), []byte(config.Version), 0o644)
+	log.Printf("Installing Kaffeprat again in %s", dir)
+	m.Exit(func() {
+		if err := runInstaller(file, relaunch, filepath.Join(m.updatesDir(), "install.log"), "/DIR="+dir); err != nil {
+			log.Println("moving the program:", err)
+		}
+	})
+	return nil
+}
 
 // Download fetches and checks the new version, ready to install.
 func (m *Manager) Download(ctx context.Context) error {
@@ -463,6 +535,7 @@ func (m *Manager) afterUpdate() {
 		}
 		_ = os.Remove(marker)
 		_ = os.RemoveAll(m.updatesDir())
+		_ = os.RemoveAll(filepath.Join(m.DataDir, "updates")) // where versions before 0.2.2 kept them
 	}
 	if m.Kind == KindPortable {
 		cleanupPortable(m.ExeDir)

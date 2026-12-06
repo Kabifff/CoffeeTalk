@@ -69,7 +69,7 @@ func wstr(s string) uintptr {
 
 // pickFolder shows Windows' own "choose a folder" box and returns the folder, or "" if the
 // person cancels. It runs on its own thread so the Kaffeprat window keeps drawing.
-func pickFolder(owner uintptr, start string) string {
+func pickFolder(owner uintptr, start, title string) string {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	procCoInitializeEx.Call(0, 0x2|0x4) // apartment threaded, no OLE1
@@ -84,7 +84,10 @@ func pickFolder(owner uintptr, start string) string {
 	var opts uint32
 	comCall(dlg, vGetOptions, uintptr(unsafe.Pointer(&opts)))
 	comCall(dlg, vSetOptions, uintptr(opts|fosPickFolders|fosForceFileSystem|fosPathMustExist))
-	comCall(dlg, vSetTitle, wstr("Choose where Kaffeprat keeps its data"))
+	if title == "" {
+		title = "Choose a folder for Kaffeprat"
+	}
+	comCall(dlg, vSetTitle, wstr(title))
 	comCall(dlg, vSetOkLabel, wstr("Choose this folder"))
 	if start != "" {
 		var item unsafe.Pointer
@@ -109,13 +112,13 @@ func pickFolder(owner uintptr, start string) string {
 	return windows.UTF16PtrToString(name)
 }
 
-// bindFolderPicker gives the page kaffepratPickFolder(start). The answer comes back through
+// bindFolderPicker gives the page kaffepratPickFolder(start, title). The answer comes back through
 // window.kaffepratFolderPicked(path), because the box can't be shown while the page waits.
 func bindFolderPicker(w webview2.WebView) {
-	_ = w.Bind("kaffepratPickFolder", func(start string) {
+	_ = w.Bind("kaffepratPickFolder", func(start, title string) {
 		owner := uintptr(w.Window())
 		go func() {
-			path := pickFolder(owner, start)
+			path := pickFolder(owner, start, title)
 			b, _ := json.Marshal(path)
 			w.Dispatch(func() {
 				w.Eval("window.kaffepratFolderPicked && window.kaffepratFolderPicked(" + string(b) + ")")

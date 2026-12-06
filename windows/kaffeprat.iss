@@ -1,7 +1,9 @@
 ; Kaffeprat installer (Inno Setup 6). SPDX-License-Identifier: AGPL-3.0-or-later
 ; Installs for the current user by default, so no administrator password is needed; people can
-; choose "all users" (Program Files) instead, and pick both the program folder and the folder
-; where chats, accounts and models are kept.
+; choose "all users" (Program Files) instead, and pick the program folder, the folder where chats,
+; accounts and models are kept, and the folder for temporary files (downloads in progress,
+; unpacking, updates). All three can be changed later in Kaffeprat under Settings -> Folders.
+; Silent installs can set the folders with /DIR="…" /DATADIR="…" /TEMPDIR="…".
 ; Built by GitHub Actions: iscc /DAppVersion=0.1.0 windows\kaffeprat.iss
 
 #ifndef AppVersion
@@ -61,10 +63,12 @@ Name: "{autodesktop}\Kaffeprat"; Filename: "{app}\Kaffeprat.exe"; Tasks: desktop
 Name: "{userstartup}\Kaffeprat"; Filename: "{app}\Kaffeprat.exe"; Parameters: "--tray"; Tasks: startup
 
 [Registry]
-; Where Kaffeprat keeps its data, if someone chose a folder other than the usual one. Kaffeprat
-; reads this when it starts; Settings -> "Where your data is kept" can change it later. It stays
-; after uninstalling, like the data itself, so a reinstall finds everything again.
+; Where Kaffeprat keeps its data and temporary files, if someone chose folders other than the
+; usual ones. Kaffeprat reads these when it starts; Settings -> Folders can change them later. They
+; stay after uninstalling, like the data itself, so a reinstall finds everything again.
 Root: HKCU; Subkey: "Software\Kaffeprat"; ValueType: string; ValueName: "DataDir"; ValueData: "{code:GetDataDir}"; Check: ShouldSaveDataDir
+Root: HKCU; Subkey: "Software\Kaffeprat"; ValueType: string; ValueName: "TempDir"; ValueData: "{code:GetTempDir}"; Check: ShouldSaveTempDir
+Root: HKCU; Subkey: "Software\Kaffeprat"; ValueType: none; ValueName: "TempDir"; Flags: deletevalue; Check: ShouldClearTempDir
 
 [Run]
 Filename: "{app}\Kaffeprat.exe"; Description: "Open Kaffeprat now"; Flags: nowait postinstall skipifsilent
@@ -77,12 +81,16 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM llama-server.exe /F"; Flags: ru
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM whisper-server.exe /F"; Flags: runhidden; RunOnceId: "StopWhisper"
 
 [Messages]
-FinishedLabel=Kaffeprat is installed. Your chats, accounts and models are kept in their own folder, so they stay safe when you update or uninstall. You can see or change that folder in Kaffeprat's Settings.
+FinishedLabel=Kaffeprat is installed. Your chats, accounts and models are kept in their own folder, so they stay safe when you update or uninstall. You can see or change all of Kaffeprat's folders in its Settings, under Folders.
 
 [Code]
 var
-  DataPage: TInputDirWizardPage;
+  DataPage, TempPage: TInputDirWizardPage;
   HasData: Boolean;
+  // TempEdited is true once someone chooses their own temporary files folder (or passes
+  // /TEMPDIR=); until then it follows the data folder.
+  TempEdited: Boolean;
+  TempOffered: String;
 
 function StandardDataDir(): String;
 begin
@@ -101,6 +109,31 @@ begin
     Result := StandardDataDir();
 end;
 
+// The usual temporary files folder: a "temp" folder inside the data folder, so big downloads
+// finish on the same drive as the models.
+function StandardTempDir(Data: String): String;
+begin
+  Result := AddBackslash(Data) + 'temp';
+end;
+
+function ExistingTempDir(): String;
+var
+  V: String;
+begin
+  Result := '';
+  if RegQueryStringValue(HKCU, 'Software\Kaffeprat', 'TempDir', V) and (V <> '') then
+    Result := V;
+end;
+
+// The data folder Kaffeprat will use: the existing one, or the one chosen on the page.
+function ChosenDataDir(): String;
+begin
+  if HasData then
+    Result := ExistingDataDir()
+  else
+    Result := DataPage.Values[0];
+end;
+
 procedure InitializeWizard();
 begin
   HasData := ExistingDataDir() <> '';
@@ -108,22 +141,104 @@ begin
     'Where should Kaffeprat keep your data?',
     'Chats, accounts, settings and downloaded AI models are kept here.',
     'Models can be several gigabytes each, so a roomy drive is a good choice. Kaffeprat needs to be able to write here. ' +
+    'If the folder already holds other things, Kaffeprat makes a "Kaffeprat" folder inside it. ' +
     'You can move it later in Kaffeprat''s Settings.' + #13#10#13#10 +
     'To continue, click Next. To choose another folder, click Browse.',
     False, 'Kaffeprat');
   DataPage.Add('');
-  DataPage.Values[0] := StandardDataDir();
+  DataPage.Values[0] := ExpandConstant('{param:DATADIR|}');
+  if DataPage.Values[0] = '' then
+    DataPage.Values[0] := StandardDataDir();
+
+  TempPage := CreateInputDirPage(DataPage.ID,
+    'Where should Kaffeprat keep temporary files?',
+    'Downloads in progress, files being unpacked and updates waiting to install go here.',
+    'The usual place is a "temp" folder inside your data folder, so big model downloads finish on the same drive as your models. ' +
+    'You can choose another folder, such as a fast drive with plenty of room. If it already holds other things, Kaffeprat makes a ' +
+    '"Kaffeprat" folder inside it. You can change this later in Kaffeprat''s Settings.' + #13#10#13#10 +
+    'To continue, click Next. To choose another folder, click Browse.',
+    False, 'Kaffeprat temp');
+  TempPage.Add('');
+  TempEdited := ExpandConstant('{param:TEMPDIR|}') <> '';
+  if TempEdited then
+    TempPage.Values[0] := ExpandConstant('{param:TEMPDIR|}')
+  else
+    TempPage.Values[0] := StandardTempDir(ChosenDataDir());
+  TempOffered := TempPage.Values[0];
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
 begin
-  // Updating or reinstalling: the data stays where it is (it can be moved in Settings).
-  Result := (PageID = DataPage.ID) and HasData;
+  // Updating or reinstalling: the folders stay where they are (they can be changed in Settings).
+  Result := ((PageID = DataPage.ID) or (PageID = TempPage.ID)) and HasData;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  // Until someone picks their own, temporary files follow the data folder.
+  if (CurPageID = TempPage.ID) and not TempEdited then
+  begin
+    TempPage.Values[0] := StandardTempDir(ChosenDataDir());
+    TempOffered := TempPage.Values[0];
+  end;
 end;
 
 function SameFolder(A, B: String): Boolean;
 begin
   Result := CompareText(RemoveBackslashUnlessRoot(A), RemoveBackslashUnlessRoot(B)) = 0;
+end;
+
+function InsideFolder(Path, Dir: String): Boolean;
+begin
+  Result := Pos(Uppercase(AddBackslash(Dir)), Uppercase(AddBackslash(Path))) = 1;
+end;
+
+function IsFullPath(Dir: String): Boolean;
+begin
+  Result := (Dir <> '') and ((Pos(':', Dir) > 0) or (Copy(Dir, 1, 2) = '\\'));
+end;
+
+// EmptyOrKaffepratTemp is true for a folder that doesn't exist yet, is empty, or holds only
+// Kaffeprat's own temporary folders. Kaffeprat makes a "Kaffeprat" folder inside any other.
+function EmptyOrKaffepratTemp(Dir: String): Boolean;
+var
+  F: TFindRec;
+  N: String;
+begin
+  Result := True;
+  if FindFirst(AddBackslash(Dir) + '*', F) then
+  try
+    repeat
+      N := Lowercase(F.Name);
+      if (N <> '.') and (N <> '..') and (N <> 'tmp') and (N <> 'partial') and (N <> 'archives') and (N <> 'updates') then
+      begin
+        Result := False;
+        Exit;
+      end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
+end;
+
+// IsEmptyFolder is true for a folder that doesn't exist yet or has nothing in it.
+function IsEmptyFolder(Dir: String): Boolean;
+var
+  F: TFindRec;
+begin
+  Result := True;
+  if FindFirst(AddBackslash(Dir) + '*', F) then
+  try
+    repeat
+      if (F.Name <> '.') and (F.Name <> '..') then
+      begin
+        Result := False;
+        Exit;
+      end;
+    until not FindNext(F);
+  finally
+    FindClose(F);
+  end;
 end;
 
 function CanWriteTo(Dir: String): Boolean;
@@ -143,13 +258,54 @@ end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 var
-  Dir: String;
+  Dir, Data: String;
 begin
   Result := True;
+  if CurPageID = TempPage.ID then
+  begin
+    Dir := RemoveBackslashUnlessRoot(Trim(TempPage.Values[0]));
+    Data := ChosenDataDir();
+    if not IsFullPath(Dir) then
+    begin
+      MsgBox('Please choose a full folder path, like D:\Kaffeprat temp.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+    if SameFolder(Dir, Data) then
+    begin
+      MsgBox('Please choose a folder other than the data folder itself. A folder inside it, like ' + StandardTempDir(Data) + ', is fine.', mbError, MB_OK);
+      Result := False;
+      Exit;
+    end;
+    if not SameFolder(Dir, StandardTempDir(Data)) and not EmptyOrKaffepratTemp(Dir) then
+      Dir := AddBackslash(Dir) + 'Kaffeprat';
+    if SameFolder(Dir, Data) or InsideFolder(Data, Dir) then
+      MsgBox('Your data folder can''t be inside the temporary files folder. Please choose another folder.', mbError, MB_OK)
+    else if SameFolder(Dir, ExpandConstant('{app}')) or InsideFolder(Dir, ExpandConstant('{app}')) then
+      MsgBox('Please choose a folder outside the program folder, which updates replace.', mbError, MB_OK)
+    else if not EmptyOrKaffepratTemp(Dir) then
+      MsgBox(Dir + ' isn''t empty. Please choose an empty folder.', mbError, MB_OK)
+    else if not CanWriteTo(Dir) then
+      MsgBox('Kaffeprat can''t write to ' + Dir + '.' + #13#10 + 'Please choose a folder you own, like one in your user folder or on another drive.', mbError, MB_OK)
+    else
+    begin
+      if not SameFolder(Dir, TempOffered) then
+        TempEdited := True;
+      TempPage.Values[0] := Dir;
+      TempOffered := Dir;
+      Exit;
+    end;
+    Result := False;
+    Exit;
+  end;
   if CurPageID = DataPage.ID then
   begin
-    Dir := Trim(DataPage.Values[0]);
-    if (Dir = '') or (Pos(':', Dir) = 0) and (Copy(Dir, 1, 2) <> '\\') then
+    Dir := RemoveBackslashUnlessRoot(Trim(DataPage.Values[0]));
+    // A folder that already holds other things gets a Kaffeprat folder of its own inside it,
+    // unless it's Kaffeprat data from before.
+    if IsFullPath(Dir) and not IsEmptyFolder(Dir) and not FileExists(AddBackslash(Dir) + 'kaffeprat.db') then
+      Dir := AddBackslash(Dir) + 'Kaffeprat';
+    if not IsFullPath(Dir) then
     begin
       MsgBox('Please choose a full folder path, like D:\Kaffeprat.', mbError, MB_OK);
       Result := False;
@@ -157,6 +313,11 @@ begin
     else if SameFolder(Dir, ExpandConstant('{app}')) or (Pos(Uppercase(AddBackslash(ExpandConstant('{app}'))), Uppercase(AddBackslash(Dir))) = 1) then
     begin
       MsgBox('Please choose a folder outside the program folder, so updates and uninstalling never touch your data.', mbError, MB_OK);
+      Result := False;
+    end
+    else if not IsEmptyFolder(Dir) and not FileExists(AddBackslash(Dir) + 'kaffeprat.db') then
+    begin
+      MsgBox(Dir + ' isn''t empty. Please choose an empty folder.', mbError, MB_OK);
       Result := False;
     end
     else if not CanWriteTo(Dir) then
@@ -179,15 +340,38 @@ begin
   Result := (not HasData) and (not SameFolder(DataPage.Values[0], StandardDataDir()));
 end;
 
+function GetTempDir(Param: String): String;
+begin
+  Result := RemoveBackslashUnlessRoot(TempPage.Values[0]);
+end;
+
+// Only a folder someone chose is saved; otherwise temporary files follow the data folder.
+function ShouldSaveTempDir(): Boolean;
+begin
+  Result := TempEdited and (TempPage.Values[0] <> '') and not SameFolder(TempPage.Values[0], StandardTempDir(ChosenDataDir()));
+end;
+
+// A fresh install with the usual temporary files folder forgets one chosen for an earlier install.
+function ShouldClearTempDir(): Boolean;
+begin
+  Result := (not HasData) and (not ShouldSaveTempDir()) and (ExistingTempDir() <> '');
+end;
+
 function UpdateReadyMemo(Space, NewLine, MemoUserInfoInfo, MemoDirInfo, MemoTypeInfo, MemoComponentsInfo, MemoGroupInfo, MemoTasksInfo: String): String;
 var
-  Data: String;
+  Data, Temp: String;
 begin
-  if HasData then
-    Data := ExistingDataDir()
+  Data := ChosenDataDir();
+  if HasData and (ExistingTempDir() <> '') and not TempEdited then
+    Temp := ExistingTempDir()
+  else if TempEdited then
+    Temp := TempPage.Values[0]
   else
-    Data := DataPage.Values[0];
-  Result := MemoDirInfo + NewLine + NewLine + 'Your data (chats, accounts, models):' + NewLine + Space + Data;
+    Temp := StandardTempDir(Data);
+  Result := MemoDirInfo + NewLine + NewLine + 'Your data (chats, accounts, models):' + NewLine + Space + Data +
+    NewLine + NewLine + 'Temporary files (downloads in progress, unpacking, updates):' + NewLine + Space + Temp;
+  if HasData then
+    Result := Result + NewLine + NewLine + 'These stay where they are. You can change them in Kaffeprat''s Settings, under Folders.';
   if MemoTasksInfo <> '' then
     Result := Result + NewLine + NewLine + MemoTasksInfo;
 end;
@@ -212,4 +396,25 @@ begin
   DelTree(AddBackslash(Old) + 'engine', True, True, True);
   DelTree(AddBackslash(Old) + 'whisper', True, True, True);
   RemoveDir(Old);
+end;
+
+// Uninstalling keeps the data, but Kaffeprat's temporary files go: only its own folders are
+// deleted, and the folder itself if that leaves it empty.
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  T, D: String;
+begin
+  if CurUninstallStep <> usPostUninstall then
+    Exit;
+  if not RegQueryStringValue(HKCU, 'Software\Kaffeprat', 'TempDir', T) or (T = '') then
+  begin
+    if not RegQueryStringValue(HKCU, 'Software\Kaffeprat', 'DataDir', D) or (D = '') then
+      D := StandardDataDir();
+    T := StandardTempDir(D);
+  end;
+  DelTree(AddBackslash(T) + 'tmp', True, True, True);
+  DelTree(AddBackslash(T) + 'partial', True, True, True);
+  DelTree(AddBackslash(T) + 'archives', True, True, True);
+  DelTree(AddBackslash(T) + 'updates', True, True, True);
+  RemoveDir(T);
 end;

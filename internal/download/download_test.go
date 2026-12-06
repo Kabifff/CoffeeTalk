@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+
+package download
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPartFileInTempFolder(t *testing.T) {
+	content := bytes.Repeat([]byte("kaffeprat "), 50000)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, "m.gguf", time.Now(), bytes.NewReader(content))
+	}))
+	defer ts.Close()
+	old := PartDir
+	defer func() { PartDir = old }()
+	PartDir = filepath.Join(t.TempDir(), "partial")
+	dest := filepath.Join(t.TempDir(), "models", "m.gguf")
+
+	part := PartFile(dest)
+	if !strings.HasPrefix(part, PartDir) || !strings.HasSuffix(part, "-m.gguf.part") || PartFile(dest) != part {
+		t.Fatalf("part file %q", part)
+	}
+	// A download an older Kaffeprat started beside the file carries on from where it stopped.
+	os.MkdirAll(filepath.Dir(dest), 0o755)
+	os.WriteFile(dest+".part", content[:1000], 0o644)
+	if err := File(context.Background(), ts.URL, dest, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(dest); !bytes.Equal(got, content) {
+		t.Fatalf("downloaded %d bytes, want %d", len(got), len(content))
+	}
+	for _, p := range []string{part, dest + ".part"} {
+		if _, err := os.Stat(p); err == nil {
+			t.Fatalf("%s left behind", p)
+		}
+	}
+}
+
+func TestMove(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "a")
+	dst := filepath.Join(t.TempDir(), "b")
+	os.WriteFile(src, []byte("hello"), 0o644)
+	if err := Move(src, dst); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "hello" {
+		t.Fatal("not moved")
+	}
+	if _, err := os.Stat(src); err == nil {
+		t.Fatal("original still there")
+	}
+}
