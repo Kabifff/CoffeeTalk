@@ -511,8 +511,14 @@
     api('POST', '/api/chats/' + c.id + '/stop').catch((e) => toast(e.message, 'err'));
   }
 
+  // Tell the phone before the first request, including new-chat creation.
+  // A normal browser or an older app can still use the same server.
+  function phoneReply(active) {
+    try { window.KaffepratApp?.replyActive?.(active); } catch (_) { /* the server still saves the reply */ }
+  }
   async function startChat(text, images, opts = {}) {
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    phoneReply(true);
     try {
       const c = await api('POST', '/api/chats', { model: state.pendingModel || state.defaultModel || state.models[0].id, assistantId: state.pendingAssistant || '' });
       state.pendingAssistant = '';
@@ -524,7 +530,7 @@
       renderChatList();
       if (opts.noSend) return c;
       sendMessage(text, images, false);
-    } catch (e) { toast(e.message, 'err'); }
+    } catch (e) { phoneReply(false); toast(e.message, 'err'); }
   }
 
   async function showChat(id) {
@@ -575,14 +581,28 @@
     if (force || s.scrollHeight - s.scrollTop - s.clientHeight < 160) s.scrollTop = s.scrollHeight;
   }
 
-  // A reply that used tools: its words and tool cards in the order they happened.
-  function renderParts(el, parts, chatId, live) {
-    el.replaceChildren(...parts.map((p) => {
-      if (p.type === 'tool') return toolCard(p.tool, chatId, live);
-      const d = h('div');
-      renderMD(d, p.text);
-      return d;
-    }));
+  // Keep the answer selectable and independent of tool metadata. Rebuild
+  // tool controls only when their state changes, never for every token.
+  function renderTools(el, tools, chatId, live) {
+    const pending = tools.filter((t) => t.status === 'asking' || t.status === 'running');
+    const finished = tools.filter((t) => !pending.includes(t));
+    const open = !!el.querySelector('.tool-history[open]');
+    el.replaceChildren(...pending.map((t) => toolCard(t, chatId, live)));
+    if (finished.length) {
+      el.append(h('details', { class: 'tool-history', open },
+        h('summary', {}, 'Tool details (' + finished.length + ')'),
+        finished.map((t) => toolCard(t, chatId, false))));
+    }
+  }
+  // Older versions sometimes saved tool calls without any final text.
+  // Show a short plain-text result as such, never as model-authored Markdown.
+  function writtenReply(m, body, tools) {
+    const words = m.content?.trim() ? m.content : (m.parts || []).filter((p) => p.type === 'text').map((p) => p.text).join('').trim();
+    if (words) { renderMD(body, words); return words; }
+    const result = tools.filter((t) => t.status === 'done').map((t) => t.result?.trim())
+      .find((s) => s && s.length <= 600 && !/^[{[<]/.test(s));
+    body.textContent = result ? 'Saved tool result — ' + result : 'No written answer was saved.' + (tools.length ? ' You can review the tool details below.' : '');
+    return body.textContent;
   }
   const TOOL_STATUS = { asking: 'Waiting for your OK', running: 'Working…', done: 'Done', error: 'Didn’t work', denied: 'Not allowed' };
   function toolCard(t, chatId, live) {
@@ -613,6 +633,16 @@
     return h('details', { class: 'tool-card ' + t.status, open: t.status === 'asking' }, ...kids);
   }
 
+  // Per-page measurements include the connection, model load, and tool time.
+  const replyTimes = new Map();
+  function replyStats(m) {
+    const stats = [];
+    if (replyTimes.has(m.id)) stats.push(replyTimes.get(m.id) + ' s to first text');
+    if (m.tokens) stats.push(m.tokens + ' tokens');
+    if (m.tps) stats.push(m.tps.toFixed(1) + ' tokens/s');
+    return stats.length ? h('span', { class: 'stats' }, stats.join(' · ')) : null;
+  }
+
   function msgEl(m) {
     const mine = m.role === 'user' && m.userId === state.user.id;
     if (m.role === 'user') {
@@ -624,20 +654,25 @@
           h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(m.content) }, icon('copy'))) : null);
     }
     const body = h('div', { class: 'md' });
-    if ((m.parts || []).some((p) => p.type === 'tool')) renderParts(body, m.parts, state.chat && state.chat.id, false);
-    else renderMD(body, m.content);
+    const tools = (m.parts || []).filter((p) => p.type === 'tool' && p.tool).map((p) => p.tool);
+    const words = writtenReply(m, body, tools);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
     bubble.append(body);
+    if (tools.length) {
+      const details = h('div');
+      renderTools(details, tools, null, false);
+      bubble.append(details);
+    }
     return h('div', { class: 'msg assistant', 'data-id': m.id },
       h('div', { class: 'meta' }, h('b', {}, model ? model.name : (m.model || 'Assistant'))),
       bubble,
       h('div', { class: 'row' },
         h('div', { class: 'tools' },
-          h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(m.content) }, icon('copy')),
+          h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(words) }, icon('copy')),
           state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null),
-        m.tokens ? h('span', { class: 'stats' }, m.tokens + ' tokens' + (m.tps ? ' · ' + m.tps.toFixed(1) + ' per second' : '')) : null));
+        replyStats(m)));
   }
   const copyText = (t) => navigator.clipboard.writeText(t).then(() => toast('Copied', 'good'));
 
@@ -656,9 +691,12 @@
     sendMessage('', [], true);
   }
 
+  let resumeStream = null;
   async function sendMessage(text, images, regenerate, opts = {}) {
     const chat = state.chat;
     let final = null, dropped = false, answered = false;
+    const startedAt = performance.now();
+    let firstText = null;
     state.streaming = true;
     setSendButton();
     const ctrl = new AbortController();
@@ -671,9 +709,10 @@
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
     const body = h('div', { class: 'md' });
-    const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body));
+    const details = h('div');
+    const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
     let content = '', reasoning = '', drawQueued = false, pendingAdded = false;
-    const parts = []; // text and tool calls, in order, once the model uses a tool
+    const tools = new Map();
     const addPending = () => { if (!pendingAdded) { $('#msgs')?.append(pending); pendingAdded = true; } };
     if (regenerate) addPending();
     const draw = () => {
@@ -681,10 +720,11 @@
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
-        if (parts.some((p) => p.type === 'tool')) renderParts(body, parts, chat.id, true); else renderMD(body, content);
+        if (content) renderMD(body, content);
         thinkBox.textContent = reasoning; scrollDown();
       });
     };
+    phoneReply(true);
     try {
       const res = await fetch('/api/chats/' + chat.id + '/messages', {
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
@@ -694,6 +734,9 @@
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
       const reader = res.body.getReader();
+      // A suspended WebView can leave read() pending forever. On return,
+      // detach only this reader and follow the saved/live reply. Never resend.
+      if (!opts.voice) resumeStream = () => { if (!final) reader.cancel().catch(() => {}); };
       const dec = new TextDecoder();
       let buf = '';
       for (;;) {
@@ -706,25 +749,31 @@
           const line = chunk.split('\n').find((l) => l.startsWith('data:'));
           if (!line) continue;
           const ev = JSON.parse(line.slice(5));
+          if (ev.type === 'delta' && firstText === null && ev.text.trim()) firstText = ((performance.now() - startedAt) / 1000).toFixed(1);
           if (ev.type === 'delta' && opts.onDelta) opts.onDelta(ev.text);
-          if (ev.type === 'done') final = ev.message;
+          if (ev.type === 'done') {
+            final = ev.message;
+            if (firstText !== null) {
+              replyTimes.set(final.id, firstText);
+              if (replyTimes.size > 100) replyTimes.delete(replyTimes.keys().next().value);
+            }
+          }
           if (ev.type === 'error' && opts.onError) opts.onError(ev.text);
           if (state.chat !== chat) continue; // the person switched chats; the server still saves it
           switch (ev.type) {
             case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
-            case 'status': statusLine.lastChild.textContent = ev.text; break;
-            case 'start': break;
+            case 'status': statusLine.style.display = ''; statusLine.lastChild.textContent = ev.text; break;
+            case 'start': statusLine.lastChild.textContent = 'Thinking…'; break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
             case 'delta': {
               content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through';
-              const lastPart = parts[parts.length - 1];
-              if (lastPart && lastPart.type === 'text') lastPart.text += ev.text; else parts.push({ type: 'text', text: ev.text });
               draw(); break;
             }
             case 'tool': {
-              statusLine.style.display = 'none';
-              const at = parts.findIndex((p) => p.type === 'tool' && p.tool.id === ev.tool.id);
-              if (at >= 0) parts[at].tool = ev.tool; else parts.push({ type: 'tool', tool: ev.tool });
+              tools.set(ev.tool.id, ev.tool);
+              renderTools(details, [...tools.values()], chat.id, true);
+              statusLine.style.display = ['asking', 'running'].includes(ev.tool.status) ? 'none' : '';
+              statusLine.lastChild.textContent = 'Writing the answer…';
               if (ev.tool.status === 'asking') toast('Kaffeprat wants to use a tool. Check the chat to allow it.', 'good');
               draw(); break;
             }
@@ -753,6 +802,8 @@
         toast('Couldn’t reach Kaffeprat. Check the connection and try again.', 'err');
       }
     } finally {
+      resumeStream = null;
+      if (!dropped || !answered || state.chat !== chat) phoneReply(false);
       state.streaming = false;
       state.abort = null;
       // Carry on following the reply live, as written on the computer, instead of an error.
@@ -766,10 +817,12 @@
           const giveBack = dropped && !answered && (text || images.length) && (!last || last.content !== text);
           if (giveBack && images.length && !state.attachments.length) state.attachments = images.slice();
           showChatData(d);
+          if (dropped && !d.live) phoneReply(false);
           const ta = $('.composer textarea');
           if (giveBack && text && ta && !ta.value) { ta.value = text; ta.dispatchEvent(new Event('input')); }
         } else if (!d && dropped && answered && state.chat === chat) {
           // Not reachable right now; live sync catches up when the connection is back.
+          phoneReply(false);
           statusLine.style.display = '';
           statusLine.lastChild.textContent = 'Still writing on the computer. Reconnecting…';
         }
@@ -850,6 +903,7 @@
         if (window.kpLinked) window.kpLinked(ev.text);
         return;
     }
+    if (ev.type === 'reply' && adopted === ev.chatId && !state.streaming && ['done', 'error', 'end'].includes(ev.kind)) phoneReply(false);
     if ((ev.origin === clientId && adopted !== ev.chatId) || !viewing(ev.chatId) || state.streaming) return;
     if (ev.type === 'chat') {
       if (ev.deleted) { watching = null; toast('This chat was deleted on another device.', 'err'); location.hash = '#/'; return; }
@@ -873,10 +927,11 @@
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
     const body = h('div', { class: 'md' });
-    const el = h('div', { class: 'msg assistant live' }, meta, h('div', { class: 'bubble' }, think, statusLine, body));
+    const details = h('div');
+    const el = h('div', { class: 'msg assistant live' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
     $('#msgs')?.querySelector('.empty')?.remove();
     $('#msgs')?.append(el);
-    watching = { chatId, messageId: 0, content: '', reasoning: '', tools: [], status: '', el, body, think, thinkBox, statusLine, queued: false };
+    watching = { chatId, messageId: 0, content: '', reasoning: '', tools: [], status: '', el, body, details, toolsDirty: true, think, thinkBox, statusLine, queued: false };
     setSendButton();
     return watching;
   }
@@ -887,20 +942,14 @@
     requestAnimationFrame(() => {
       w.queued = false;
       if (watching !== w) return;
-      if (w.tools.length) {
-        // Words and tool cards in the order they happened.
-        const parts = [];
-        let pos = 0;
-        [...w.tools].sort((a, b) => a.at - b.at).forEach((t) => {
-          if (t.at > pos) parts.push({ type: 'text', text: w.content.slice(pos, t.at) });
-          parts.push({ type: 'tool', tool: t.tool });
-          pos = Math.max(pos, t.at);
-        });
-        if (pos < w.content.length) parts.push({ type: 'text', text: w.content.slice(pos) });
-        renderParts(w.body, parts, w.chatId, true);
-      } else renderMD(w.body, w.content);
-      w.statusLine.style.display = w.content || w.reasoning || w.tools.length ? 'none' : '';
-      if (w.status) w.statusLine.lastChild.textContent = w.status;
+      if (w.toolsDirty) {
+        renderTools(w.details, w.tools.map((t) => t.tool), w.chatId, true);
+        w.toolsDirty = false;
+      }
+      if (w.content) renderMD(w.body, w.content);
+      const last = w.tools.at(-1)?.tool;
+      w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
+      w.statusLine.lastChild.textContent = w.status || 'Thinking…';
       if (w.reasoning) { w.think.style.display = ''; w.thinkBox.textContent = w.reasoning; if (w.content) w.think.firstChild.textContent = '💭 Thought it through'; }
       scrollDown();
     });
@@ -925,15 +974,17 @@
     const w = watchReply(ev.chatId, ev.message && ev.message.model);
     const off = ev.offset || 0;
     switch (ev.kind) {
-      case 'start': if (ev.message) w.messageId = ev.message.id; break;
+      case 'start': w.status = ''; if (ev.message) w.messageId = ev.message.id; break;
       case 'status': w.status = ev.text || ''; break;
       case 'delta':
         if (off > w.content.length) { reloadChat(); return; } // missed a piece: load it as it stands
         w.content = w.content.slice(0, off) + ev.text; w.status = ''; break;
       case 'reasoning':
         if (off > w.reasoning.length) { reloadChat(); return; }
-        w.reasoning = w.reasoning.slice(0, off) + ev.text; break;
+        w.reasoning = w.reasoning.slice(0, off) + ev.text; w.status = ''; break;
       case 'tool': {
+        w.toolsDirty = true;
+        w.status = ['asking', 'running'].includes(ev.tool.tool.status) ? '' : 'Writing the answer…';
         const at = w.tools.findIndex((t) => t.tool.id === ev.tool.tool.id);
         if (at >= 0) w.tools[at] = ev.tool; else w.tools.push(ev.tool);
         if (ev.tool.tool.status === 'asking') toast('Kaffeprat wants to use a tool. Check the chat to allow it.', 'good');
@@ -956,8 +1007,13 @@
     if (hiddenAt) { catchUp(); hiddenAt = 0; }
   });
   // The phone app says so itself when it goes to the background and comes back.
-  window.kaffepratPaused = () => { hiddenAt = Date.now(); };
-  window.kaffepratResumed = () => { if (hiddenAt) { catchUp(); hiddenAt = 0; } };
+  let phonePaused = false;
+  window.kaffepratPaused = () => { phonePaused = true; hiddenAt = Date.now(); };
+  window.kaffepratResumed = () => {
+    if (phonePaused && resumeStream) resumeStream();
+    phonePaused = false;
+    if (hiddenAt) { catchUp(); hiddenAt = 0; }
+  };
   window.addEventListener('online', () => { if (state.user) catchUp(); });
 
   // ---------- voice ----------
@@ -1205,9 +1261,12 @@
     const prompt = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: You are a patient tutor. Keep answers short.', disabled: !canWrite });
     prompt.value = c.systemPrompt || '';
     const temp = h('input', { class: 'input', type: 'number', step: '0.1', min: '0', max: '2', placeholder: 'model default', value: params.temperature ?? '', disabled: !canWrite });
+    const thinking = h('input', { type: 'checkbox', checked: params.thinking === true, disabled: !canWrite });
     const maxTok = h('input', { class: 'input', type: 'number', min: '1', placeholder: 'no limit', value: params.max_tokens ?? '', disabled: !canWrite });
     const d = dialog(h('h2', {}, 'Chat options'),
       field('Title', title),
+      h('label', { class: 'row' }, thinking, 'Use the model’s usual thinking mode'),
+      h('p', { class: 'hint' }, 'Leave this off for quicker answers on supported models. Turn it on for harder questions.'),
       field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
       h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, field('Creativity (temperature)', temp, '0 = focused, 1 = creative')), h('div', { style: { flex: 1 } }, field('Longest reply (tokens)', maxTok))),
       h('div', { class: 'row', style: { marginBottom: '1rem' } },
@@ -1222,7 +1281,7 @@
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
         canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
-          const p = { ...params };
+          const p = { ...params, thinking: thinking.checked };
           temp.value === '' ? delete p.temperature : (p.temperature = Number(temp.value));
           maxTok.value === '' ? delete p.max_tokens : (p.max_tokens = Number(maxTok.value));
           state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p });

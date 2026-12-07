@@ -7,6 +7,7 @@
     <!-- Keeps the on-phone AI server running while you chat; shown as a notification. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Talking to Kaffeprat ("Hey Kaffeprat", voice chats, dictation). Only used while the app is open. -->
@@ -60,6 +61,12 @@
         </service>
 
         <receiver android:name=".UpdateReceiver" android:exported="false" />
+
+        <service
+            android:name=".ReplyService"
+            android:exported="false"
+            android:stopWithTask="true"
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".LocalServerService"

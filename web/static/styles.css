@@ -388,6 +388,8 @@ dialog .dlg h2 { margin-bottom: .8rem; }
 :root[data-theme="dark"] .tools-btn.on { color: var(--accent); }
 .tools-btn .count { position: absolute; top: -2px; right: -2px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 99px; background: var(--warm); color: #2A1600; font-size: .68rem; font-weight: 800; display: grid; place-items: center; }
 .tools-btn:not(.on) .count { background: var(--line); color: var(--muted); }
+.tool-history { margin-top: .55em; }
+.tool-history > summary { color: var(--muted); cursor: pointer; font-size: .85rem; }
 .tool-card { margin: .55em 0; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--river) 35%, transparent); background: color-mix(in srgb, var(--river) 7%, var(--card)); overflow: hidden; }
 .tool-card > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: .55em; padding: .5em .8em; font-size: .9rem; }
 .tool-card > summary::-webkit-details-marker { display: none; }
