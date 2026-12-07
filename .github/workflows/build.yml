@@ -272,6 +272,19 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: Copies without the version in their names, for the README's always-newest download links
+        # .../releases/latest/download/Kaffeprat-Setup.exe and so on. The updaters only look at the
+        # names with a version number, so these copies are never mistaken for updates.
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          cd dist
+          copy() { if [ -f "$1" ]; then cp -- "$1" "$2"; else echo "::warning::$1 is missing, so $2 isn't in this release"; fi; }
+          copy "Kaffeprat-Setup-$V.exe" Kaffeprat-Setup.exe
+          copy "Kaffeprat-Portable-$V-win-x64.zip" Kaffeprat-Portable-win-x64.zip
+          copy "Kaffeprat-$V-android.apk" Kaffeprat-android.apk
+          copy "Kaffeprat-$V-wear-os.apk" Kaffeprat-wear-os.apk
+          ls -la
       - name: Checksums (the apps check downloaded updates against these)
         run: |
           cd dist
@@ -287,6 +300,7 @@ jobs:
             **Windows:** download `Kaffeprat-Setup-…exe` (installer) or `Kaffeprat-Portable-…zip` (no install; runs from any folder or USB stick).
             **Android:** download the `…-android.apk` on your phone and open it.
             **Galaxy Watch / Wear OS:** install the `…-wear-os.apk` on your watch (see the README for the steps).
+            Each file is here twice, with and without the version number in its name. They're identical; the ones without it are what the README's download links point to.
             Already have Kaffeprat? It updates itself (Settings → Updates on the computer, the Updates card on the phone).
             Free and open source (AGPL-3.0). No ads, no accounts with outside companies, no payments.
           files: dist/*

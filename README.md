@@ -33,14 +33,16 @@ Kaffeprat has no paid version, no ads, no tip jar, no telemetry and no limits. E
 
 ## Download
 
-Go to **[Releases](https://github.com/Kabifff/Kaffeprat/releases)** and pick:
+These links always get the newest version:
 
 | You have | Download |
 | --- | --- |
-| Windows 10 or 11 | `Kaffeprat-Setup-….exe` (installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go) |
-| Windows, no install | `Kaffeprat-Portable-…-win-x64.zip` (unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files) |
-| Android 9 or newer (64-bit) | `Kaffeprat-…-android.apk` |
-| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | `Kaffeprat-…-wear-os.apk`, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch)) |
+| Windows 10 or 11 | **[Kaffeprat for Windows (installer)](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-Setup.exe)**, about 35 MB. Installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go. |
+| Windows, no install | **[Kaffeprat for Windows (portable zip)](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-Portable-win-x64.zip)**, about 60 MB. Unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files. |
+| Android 9 or newer (64-bit) | **[Kaffeprat for Android](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-android.apk)**, about 95 MB. Open the link on the phone. |
+| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | **[Kaffeprat for Wear OS](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-wear-os.apk)**, about 20 MB, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch) for how to put it on the watch). |
+
+Every version, with its release notes and checksums (`SHA256SUMS.txt`), is on the **[Releases](https://github.com/Kabifff/Kaffeprat/releases)** page. Each release has the same files twice: once with the version number in the name (like `Kaffeprat-Setup-0.2.4.exe`) and once without it (the links above). They're identical.
 
 Test builds from every change are under the **Actions** tab → newest **Build** run → **Artifacts**.
 
@@ -124,7 +126,7 @@ The watch app asks your Kaffeprat computer questions by voice. It talks to the c
    termux-setup-storage
    adb pair WATCH-IP:PAIR-PORT          # type the pairing code the watch shows
    adb connect WATCH-IP:PORT            # the address on the Wireless debugging screen
-   adb install ~/storage/downloads/Kaffeprat-…-wear-os.apk
+   adb install ~/storage/downloads/Kaffeprat-wear-os.apk
    ```
    (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
 4. Turn **Wireless debugging** back off on the watch when you're done.
