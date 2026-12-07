@@ -5,8 +5,20 @@ package org.kaffeprat.wear
 import android.content.Context
 import org.json.JSONArray
 
-/** A Kaffeprat computer the phone has set the watch up for. */
-data class Server(val name: String, val url: String, val token: String)
+/**
+ * A Kaffeprat computer the phone has set the watch up for: its addresses (home Wi-Fi, Tailscale,
+ * Cloudflare), the watch's key, and whose account that key is for.
+ */
+data class Server(
+    val name: String,
+    val url: String,
+    val token: String,
+    val urls: List<String> = listOf(url),
+    val user: String = "",
+) {
+    /** "Chris · Office PC", or just the computer's name. */
+    val label: String get() = if (user.isNotEmpty()) "$user · $name" else name
+}
 
 /** The watch's small amount of saved state. */
 object Saved {
@@ -21,8 +33,12 @@ object Saved {
             val o = list.optJSONObject(i) ?: return@mapNotNull null
             val url = o.optString("url").trimEnd('/') + "/"
             val token = o.optString("token")
+            val urls = mutableListOf(url)
+            o.optJSONArray("urls")?.let { a ->
+                for (j in 0 until a.length()) a.optString(j).takeIf { it.startsWith("http") }?.let { urls.add(it.trimEnd('/') + "/") }
+            }
             if (!url.startsWith("http") || token.isEmpty()) null
-            else Server(o.optString("name").ifEmpty { url }, url, token)
+            else Server(o.optString("name").ifEmpty { url }, url, token, urls.distinct(), o.optString("user"))
         }
     }
 

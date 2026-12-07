@@ -114,8 +114,10 @@
   }
 
   class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; this.fromServer = true; } }
+  // Each open page names itself, so live updates about what it did itself can be skipped.
+  const clientId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
   async function api(method, path, body) {
-    const opt = { method, headers: { 'X-Kaffeprat': '1' }, credentials: 'same-origin' };
+    const opt = { method, headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId }, credentials: 'same-origin' };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     const res = await fetch(path, opt);
     let data = null;
@@ -182,6 +184,7 @@
   // ---------- start ----------
   async function boot() {
     clearTimers();
+    stopSync();
     try {
       state.status = await api('GET', '/api/status');
     } catch (e) {
@@ -194,6 +197,7 @@
     await loadBasics();
     renderShell();
     route();
+    startSync();
     startWakeWord();
     setTimeout(() => updateNotice().catch(() => {}), 1500);
     setTimeout(() => crashNotice().catch(() => {}), 2500);
@@ -289,6 +293,7 @@
         h('nav', { class: 'chat-list', id: 'chat-list' }),
         h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: u.color || 'var(--accent)' } }, initials(u.displayName)),
           h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, u.displayName),
+          h('span', { class: 'live-dot ' + liveState, id: 'live-dot', title: LIVE_TITLES[liveState], role: 'status', 'aria-label': LIVE_TITLES[liveState] }),
           u.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null),
         h('nav', { class: 'side-nav' }, navLink('#/models', 'models', 'Models'), navLink('#/assistants', 'bot', 'Assistants'), navLink('#/tools', 'tool', 'Tools'), navLink('#/settings', 'gear', 'Settings'), navLink('#/account', 'user', 'Account'))),
       h('div', { class: 'scrim', onclick: closeNav }),
@@ -515,13 +520,24 @@
 
   async function showChat(id) {
     if (state.chat && state.chat.id === id && state.streaming) return drawChat();
+    let d;
     try {
-      const d = await api('GET', '/api/chats/' + id);
-      state.chat = d.chat;
-      state.messages = d.messages;
+      d = await api('GET', '/api/chats/' + id);
     } catch (e) { toast(e.message, 'err'); location.hash = '#/'; return; }
+    showChatData(d);
     renderChatList();
+  }
+  // Draws a chat as the server sent it, including a reply another device is waiting on.
+  function showChatData(d) {
+    state.chat = d.chat;
+    state.messages = d.live ? d.messages.filter((m) => m.id !== d.live.messageId) : d.messages;
+    watching = null;
     drawChat();
+    if (d.live) {
+      const w = watchReply(d.chat.id, d.live.model);
+      Object.assign(w, { messageId: d.live.messageId, content: d.live.content || '', reasoning: d.live.reasoning || '', tools: d.live.tools || [], status: d.live.status || '' });
+      drawWatched();
+    }
   }
 
   function drawChat() {
@@ -662,7 +678,7 @@
     try {
       const res = await fetch('/api/chats/' + chat.id + '/messages', {
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
-        headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1' },
+        headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         body: JSON.stringify({ content: text, images, regenerate, voice: !!opts.voice, tools: toolsOn() }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
@@ -729,6 +745,166 @@
     }
     return final;
   }
+
+  // ---------- live sync ----------
+  // Every page signed in to this account keeps one connection to Kaffeprat open. Chats, messages
+  // and replies being written on the computer, the phone or a browser show up everywhere at once.
+  const LIVE_TITLES = { on: 'Live: changes on your other devices show up here straight away', wait: 'Reconnecting…', off: 'Not connected' };
+  let events = null, liveState = 'off', syncTimer = null, hiddenAt = 0, helloCount = 0;
+  let watching = null; // a reply another device is waiting on, in the open chat
+  function setLiveState(v) {
+    liveState = v;
+    const d = $('#live-dot');
+    if (d) { d.className = 'live-dot ' + v; d.title = LIVE_TITLES[v]; d.setAttribute('aria-label', LIVE_TITLES[v]); }
+  }
+  function stopSync() {
+    if (events) events.close();
+    events = null;
+    clearTimeout(syncTimer);
+    setLiveState('off');
+  }
+  function startSync() {
+    stopSync();
+    if (!window.EventSource || !state.user) return;
+    helloCount = 0;
+    const es = new EventSource('/api/events');
+    events = es;
+    es.onmessage = (m) => { let ev; try { ev = JSON.parse(m.data); } catch (_) { return; } onSync(ev); };
+    es.onerror = () => {
+      if (events !== es) return;
+      setLiveState('wait'); // the browser tries again by itself every few seconds
+      if (es.readyState === EventSource.CLOSED) {
+        // Refused outright: signed out, or Kaffeprat restarted. Check, then start again.
+        clearTimeout(syncTimer);
+        syncTimer = setTimeout(() => { api('GET', '/api/me').then(() => { if (events === es) startSync(); }).catch(() => {}); }, 4000);
+      }
+    };
+  }
+  let chatsQueued = false;
+  function chatsChanged() {
+    if (chatsQueued) return;
+    chatsQueued = true;
+    setTimeout(() => { chatsQueued = false; refreshChats().catch(() => {}); }, 300);
+  }
+  // Loads the open chat again (after missing something, or a change made elsewhere).
+  async function reloadChat() {
+    const c = state.chat;
+    if (!c || state.streaming) return;
+    const d = await api('GET', '/api/chats/' + c.id).catch(() => null);
+    if (!d || state.chat !== c || state.streaming) return;
+    const s = $('#scroller');
+    const atBottom = !s || s.scrollHeight - s.scrollTop - s.clientHeight < 160;
+    const top = s ? s.scrollTop : 0;
+    showChatData(d);
+    if (!atBottom && $('#scroller')) $('#scroller').scrollTop = top;
+  }
+  const viewing = (chatId) => state.chat && state.chat.id === chatId && (location.hash || '').startsWith('#/c/');
+  function onSync(ev) {
+    switch (ev.type) {
+      case 'hello':
+        setLiveState('on');
+        // Back after a gap: catch up on anything missed.
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); }
+        return;
+      case 'chats': chatsChanged(); return;
+      case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
+      case 'linked':
+        toast('📱 ' + (ev.text || 'A phone') + ' is now linked to your account', 'good');
+        if (window.kpLinked) window.kpLinked(ev.text);
+        return;
+    }
+    if (ev.origin === clientId || !viewing(ev.chatId) || state.streaming) return;
+    if (ev.type === 'chat') {
+      if (ev.deleted) { watching = null; toast('This chat was deleted on another device.', 'err'); location.hash = '#/'; return; }
+      reloadChat();
+    } else if (ev.type === 'message') {
+      if (state.messages.some((m) => m.id === ev.message.id)) return;
+      state.messages.push(ev.message);
+      $('#msgs')?.querySelector('.empty')?.remove();
+      $('#msgs')?.append(msgEl(ev.message));
+      scrollDown(true);
+    } else if (ev.type === 'reply') {
+      watchedEvent(ev);
+    }
+  }
+  // A reply being written on another device: shown word by word, like one written here.
+  function watchReply(chatId, model) {
+    if (watching && watching.chatId === chatId) return watching;
+    const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === model) || {}).name || 'Assistant'), h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'from another device'));
+    const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
+    const thinkBox = h('div');
+    const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
+    const body = h('div', { class: 'md' });
+    const el = h('div', { class: 'msg assistant live' }, meta, h('div', { class: 'bubble' }, think, statusLine, body));
+    $('#msgs')?.querySelector('.empty')?.remove();
+    $('#msgs')?.append(el);
+    watching = { chatId, messageId: 0, content: '', reasoning: '', tools: [], status: '', el, body, think, thinkBox, statusLine, queued: false };
+    return watching;
+  }
+  function drawWatched() {
+    const w = watching;
+    if (!w || w.queued) return;
+    w.queued = true;
+    requestAnimationFrame(() => {
+      w.queued = false;
+      if (watching !== w) return;
+      if (w.tools.length) {
+        // Words and tool cards in the order they happened.
+        const parts = [];
+        let pos = 0;
+        [...w.tools].sort((a, b) => a.at - b.at).forEach((t) => {
+          if (t.at > pos) parts.push({ type: 'text', text: w.content.slice(pos, t.at) });
+          parts.push({ type: 'tool', tool: t.tool });
+          pos = Math.max(pos, t.at);
+        });
+        if (pos < w.content.length) parts.push({ type: 'text', text: w.content.slice(pos) });
+        renderParts(w.body, parts, w.chatId, true);
+      } else renderMD(w.body, w.content);
+      w.statusLine.style.display = w.content || w.reasoning || w.tools.length ? 'none' : '';
+      if (w.status) w.statusLine.lastChild.textContent = w.status;
+      if (w.reasoning) { w.think.style.display = ''; w.thinkBox.textContent = w.reasoning; if (w.content) w.think.firstChild.textContent = '💭 Thought it through'; }
+      scrollDown();
+    });
+  }
+  function watchedEvent(ev) {
+    if (ev.kind === 'done') {
+      const w = watching;
+      watching = null;
+      if (ev.message && !state.messages.some((m) => m.id === ev.message.id)) state.messages.push(ev.message);
+      const el = ev.message ? msgEl(ev.message) : null;
+      if (w && w.el.isConnected && el) w.el.replaceWith(el); else if (el) $('#msgs')?.append(el);
+      if (ev.title && state.chat && ev.title !== state.chat.title) { state.chat.title = ev.title; const t = $('.topbar .title'); if (t) t.textContent = ev.title; }
+      scrollDown();
+      return;
+    }
+    if (ev.kind === 'error' || ev.kind === 'end') { watching = null; reloadChat(); return; }
+    const w = watchReply(ev.chatId, ev.message && ev.message.model);
+    const off = ev.offset || 0;
+    switch (ev.kind) {
+      case 'start': if (ev.message) w.messageId = ev.message.id; break;
+      case 'status': w.status = ev.text || ''; break;
+      case 'delta':
+        if (off > w.content.length) { reloadChat(); return; } // missed a piece: load it as it stands
+        w.content = w.content.slice(0, off) + ev.text; w.status = ''; break;
+      case 'reasoning':
+        if (off > w.reasoning.length) { reloadChat(); return; }
+        w.reasoning = w.reasoning.slice(0, off) + ev.text; break;
+      case 'tool': {
+        const at = w.tools.findIndex((t) => t.tool.id === ev.tool.tool.id);
+        if (at >= 0) w.tools[at] = ev.tool; else w.tools.push(ev.tool);
+        if (ev.tool.tool.status === 'asking') toast('Kaffeprat wants to use a tool. Check the chat to allow it.', 'good');
+        break;
+      }
+    }
+    drawWatched();
+  }
+  // Coming back to the page (a phone waking up, a window shown again): reconnect if needed and catch up.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (!state.user) return;
+    if (!events || events.readyState === EventSource.CLOSED) { startSync(); return; }
+    if (hiddenAt && Date.now() - hiddenAt > 20000) { chatsChanged(); reloadChat(); }
+  });
 
   // ---------- voice ----------
   const voicePref = (k, d) => { const v = localStorage.getItem('kp_' + k); return v === null ? d : v; };
@@ -1527,12 +1703,12 @@
       h('p', { class: 'hint' }, 'Kaffeprat itself and its engines. ' + prog.note)];
     if (prog.canMove && !moving) {
       const f = folderInput('', prog.kind === 'portable' ? 'For example E:\\Kaffeprat' : 'For example D:\\Programs\\Kaffeprat', 'Choose a folder for the Kaffeprat program');
-      const dataGoes = prog.kind === 'portable' && insidePath(s.dir, prog.dir) !== null;
+      const dataGoes = insidePath(s.dir, prog.dir) !== null;
       progKids.push(field('Move it to another folder', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
         const to = f.input.value.trim();
         if (!to) { f.input.focus(); return; }
         const text = prog.kind === 'installer'
-          ? 'Kaffeprat downloads its installer for this version from GitHub, closes, installs itself in ' + to + ' (moving the Start menu and desktop shortcuts too) and starts again. Your chats, accounts and models stay where they are.'
+          ? 'Kaffeprat downloads its installer for this version from GitHub, closes, installs itself in ' + to + ' (moving the Start menu and desktop shortcuts too) and starts again.' + (dataGoes ? ' Your data is in the program folder, so it’s copied along first; the old copy stays until you delete it.' : ' Your chats, accounts and models stay where they are.')
           : 'Kaffeprat copies itself to ' + to + ', restarts from there and removes the old program files.' + (dataGoes ? ' Your data is in the Kaffeprat folder, so it’s copied along; the old copy stays until you delete it.' : ' Your data stays where it is.');
         if (!(await confirmDialog('Move Kaffeprat?', text, 'Move'))) return;
         await changeFolders({ program: to }); redraw();
@@ -1552,7 +1728,13 @@
         if (!(await confirmDialog('Move Kaffeprat’s data?', 'Everything is copied to ' + to + ', then Kaffeprat restarts from there. Chatting pauses while it copies; big models can take a few minutes. The old copy stays until you delete it.', 'Move'))) return;
         await changeFolders({ data: to }); redraw();
       }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
-      if (!samePath(s.dir, s.standard)) dataKids.push(h('p', { class: 'hint' }, 'The usual place is ' + s.standard + '.'));
+      if (!samePath(s.dir, s.standard)) {
+        dataKids.push(h('div', { class: 'row' }, h('span', { class: 'hint', style: { flex: 1 } }, 'The default is ' + s.standard + (insidePath(s.standard, prog.dir) !== null ? ', inside the program folder.' : '.')),
+          h('button', { class: 'btn small', onclick: safe(async () => {
+            if (!(await confirmDialog('Move your data to the default folder?', 'Everything is copied to ' + s.standard + ', then Kaffeprat restarts from there. The old copy stays until you delete it.', 'Move'))) return;
+            await changeFolders({ data: s.standard }); redraw();
+          }) }, 'Move it there')));
+      }
     }
     if (s.oldDir && mv.state !== 'copying') {
       dataKids.push(h('div', { class: 'callout', style: { marginTop: '.6em' } },
@@ -1955,6 +2137,63 @@
       }) }, 'Save'))));
   }
 
+  // ---------- linking the phone app and watch ----------
+  const ADDRESS_KIND = { wifi: '🏠 Home Wi-Fi', tailscale: '🛡️ Tailscale', cloudflare: '🌐 Cloudflare' };
+  const inPhoneApp = () => !!(window.KaffepratApp && typeof window.KaffepratApp.setUpWatch === 'function');
+  function linkCard() {
+    const kids = [h('p', { class: 'hint', style: { marginTop: 0 } },
+      'Use this account in the Kaffeprat phone app, and on your Galaxy Watch through the phone. Everything runs on the computer with Kaffeprat: its models, tools and internet connection. Your chats are kept there, and they show up on every device as they happen.')];
+    if (inPhoneApp()) {
+      kids.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => {
+        window.kaffepratWatchResult = (r) => { toast(r.ok ? '⌚ ' + (r.note || 'Your watch is set up.') : (r.error || 'Couldn’t set up the watch.'), r.ok ? 'good' : 'err'); };
+        window.KaffepratApp.setUpWatch();
+        toast('Setting up your watch…', 'good');
+      } }, '⌚ Set up my watch'), h('span', { class: 'hint' }, 'Signs your Galaxy Watch in to this account, through this phone.')));
+    } else {
+      kids.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: safe(linkDialog) }, icon('phone'), 'Link a phone'),
+        h('span', { class: 'hint' }, 'Shows a code to scan with the phone. The watch gets set up from the phone afterwards.')));
+    }
+    return h('div', { class: 'card' }, ...kids);
+  }
+  async function linkDialog() {
+    const r = await api('POST', '/api/me/link');
+    const code = r.code;
+    const link = 'kaffeprat://connect?name=' + encodeURIComponent(r.computer) + r.addresses.map((a) => '&url=' + encodeURIComponent(a.url)).join('') + '&code=' + encodeURIComponent(code.replace('-', ''));
+    const left = h('span', {});
+    const tick = () => {
+      const s = Math.max(0, r.expires - Math.floor(Date.now() / 1000));
+      left.textContent = s ? 'Works once, for ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' more.' : 'This code has run out. Close this and make a new one.';
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    const addrs = r.addresses.length
+      ? h('div', {}, h('p', { class: 'hint', style: { marginBottom: '.3em' } }, 'The phone will reach this computer at:'),
+        h('ul', { class: 'hint', style: { marginTop: 0 } }, r.addresses.map((a) => h('li', {}, (ADDRESS_KIND[a.kind] || a.kind) + ': ' + a.url))),
+        h('p', { class: 'hint' }, 'It picks whichever works where you are: home Wi-Fi when you’re home, the others when you’re out.'))
+      : h('div', { class: 'callout', style: { margin: '.6em 0' } }, 'Your phone can’t reach this computer yet. ',
+        state.user.isAdmin ? h('span', {}, 'Turn on Home Wi-Fi, Tailscale or Cloudflare under ', h('a', { href: '#/settings', onclick: () => d.close() }, 'Settings → Reach this computer from anywhere'), ', then make a new code.')
+          : 'Ask an admin to turn on access from other devices (Settings → Reach this computer from anywhere), then make a new code.');
+    const body = h('div', {},
+      h('div', { class: 'row', style: { alignItems: 'flex-start', gap: '1.2rem' } },
+        r.addresses.length ? qrImg(link) : null,
+        h('div', { style: { flex: 1, minWidth: '220px' } },
+          h('ol', { style: { paddingLeft: '1.2em', marginTop: 0 } },
+            h('li', {}, 'Install the Kaffeprat app on your phone (the …-android.apk from the Releases page).'),
+            r.addresses.length ? h('li', {}, 'Scan this square with the phone’s camera. Or open the app, tap ', h('b', {}, 'Link with a code'), ', and type:')
+              : h('li', {}, 'Open the app, tap ', h('b', {}, 'Link with a code'), ', and type this computer’s address and:')),
+          h('div', { class: 'link-code', 'aria-label': 'Link code ' + code.split('').join(' ') }, code),
+          h('p', { class: 'hint' }, left))),
+      addrs);
+    const d = dialog(h('h2', {}, 'Link a phone to ' + state.user.displayName + '’s account'), body,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+    window.kpLinked = (device) => {
+      body.replaceChildren(h('div', { class: 'callout green' }, h('b', {}, '✓ ' + (device || 'Your phone') + ' is linked.'),
+        h('p', { style: { marginBottom: 0 } }, 'It uses this account now. To set up your watch, open Account in the phone app and tap ⌚ Set up my watch.')));
+      if ((location.hash || '').startsWith('#/account')) setTimeout(() => showAccount().catch(() => {}), 300);
+    };
+    d.addEventListener('close', () => { clearInterval(timer); window.kpLinked = null; });
+  }
+
   // ---------- account ----------
   async function showAccount() {
     const u = state.user;
@@ -1981,6 +2220,8 @@
         people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
         sharing.sharedWithMe.length ? h('p', { class: 'hint' }, 'Sharing all their chats with you: ' + sharing.sharedWithMe.map((x) => x.displayName).join(', ')) : null,
         people.length ? h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => { await api('PUT', '/api/me/history-sharing', { viewers: [...viewers] }); toast('Sharing saved', 'good'); }) }, 'Save sharing')) : null),
+      sectionTitle('Your phone and watch'),
+      linkCard(),
       sectionTitle('Signed-in devices'),
       h('div', { class: 'list' }, sessions.map((s) => h('div', { class: 'list-row' }, icon(/Android|phone/i.test(s.label) ? 'phone' : 'globe'), h('div', { class: 'grow' }, h('b', {}, s.label || 'Device'), s.current ? h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'this one') : null, h('div', { class: 'sub' }, 'Last used ' + ago(s.lastSeen))),
         s.current ? null : h('button', { class: 'btn small', onclick: safe(async () => { await api('DELETE', '/api/me/sessions/' + s.id); showAccount(); }) }, 'Sign out')))),

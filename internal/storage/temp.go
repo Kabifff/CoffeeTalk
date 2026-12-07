@@ -20,9 +20,9 @@ import (
 // "Kaffeprat" folder inside it, the same as for the data and program folders.
 
 // TempTarget checks a folder someone chose for temporary files and returns where they will
-// actually go. dataDir and exeDir are where the data and the program will be; installed is true
-// for a copy installed with the installer, whose program folder is replaced by updates.
-func TempTarget(chosen, dataDir, exeDir string, installed bool) (string, error) {
+// actually go. dataDir and exeDir are where the data and the program will be. Folders inside the
+// program folder are fine (the data folder usually is one), except the engine folders updates replace.
+func TempTarget(chosen, dataDir, exeDir string) (string, error) {
 	chosen = strings.TrimSpace(chosen)
 	if chosen == "" || !filepath.IsAbs(chosen) {
 		return "", errors.New(`choose a full folder path, like D:\Kaffeprat temp`)
@@ -47,8 +47,6 @@ func TempTarget(chosen, dataDir, exeDir string, installed bool) (string, error) 
 		return "", errors.New("the data folder can't be inside the temporary files folder; choose another folder")
 	case exeDir != "" && config.SameFolder(to, exeDir):
 		return "", errors.New("choose a folder other than the program folder")
-	case installed && exeDir != "" && config.Inside(to, exeDir):
-		return "", errors.New("choose a folder outside the program folder, which updates replace")
 	case exeDir != "" && (config.Inside(to, filepath.Join(exeDir, "engine")) || config.Inside(to, filepath.Join(exeDir, "whisper")) ||
 		config.SameFolder(to, filepath.Join(exeDir, "engine")) || config.SameFolder(to, filepath.Join(exeDir, "whisper"))):
 		return "", errors.New("choose a folder outside the program's own folders")

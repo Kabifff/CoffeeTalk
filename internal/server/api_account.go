@@ -318,10 +318,17 @@ func (s *Server) handleSetHistorySharing(w http.ResponseWriter, r *http.Request,
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	var before []int64
+	if old, err := s.St.HistoryViewers(u.ID); err == nil {
+		for _, v := range old {
+			before = append(before, v.UserID)
+		}
+	}
 	if err := s.St.SetHistoryViewers(u.ID, in.Viewers); err != nil {
 		writeErr(w, http.StatusBadRequest, "couldn't save sharing")
 		return
 	}
+	s.syncChats(append(append(before, in.Viewers...), u.ID)...)
 	s.handleHistorySharing(w, r, u)
 }
 

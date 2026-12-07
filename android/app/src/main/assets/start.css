@@ -57,3 +57,21 @@ select.input { appearance: auto; min-height: 40px; flex: 1 1 220px; }
 textarea.input { resize: vertical; min-height: 6em; }
 #report-pending .url { white-space: normal; }
 .notice .row { margin-top: .6rem; }
+
+/* Linking and the computer list */
+.steps { background: color-mix(in srgb, #0091D5 10%, transparent); border-radius: 14px; padding: .7em .9em; margin: .8em 0; font-size: .92rem; }
+.steps ol { margin: .4em 0 0; padding-left: 1.2em; }
+.steps li + li { margin-top: .3em; }
+.input.code { font-family: ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; font-size: 1.15rem; }
+.server .who { font-size: .85rem; margin-top: .15em; }
+#servers .server { flex-wrap: wrap; }
+#servers .server .grow { flex: 1 1 14em; }
+#servers .server .url { white-space: normal; }
+.state { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #bbb; margin-right: .35em; vertical-align: middle; }
+.state.ok { background: #10A250; box-shadow: 0 0 6px #10A25088; }
+.state.bad { background: #E8462E; }
+details.card > summary { list-style: none; cursor: pointer; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary h2 { display: inline; }
+details.card > summary::after { content: '▸'; float: right; opacity: .5; }
+details.card[open] > summary::after { content: '▾'; }

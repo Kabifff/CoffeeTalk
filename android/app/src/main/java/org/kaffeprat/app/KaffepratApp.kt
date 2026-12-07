@@ -22,8 +22,10 @@ class KaffepratApp : Application() {
         fun savedHosts(ctx: Context): List<String> {
             val prefs = ctx.getSharedPreferences("kaffeprat", Context.MODE_PRIVATE)
             val list = runCatching { JSONArray(prefs.getString("servers", "[]")) }.getOrDefault(JSONArray())
-            val urls = (0 until list.length()).map { list.optJSONObject(it)?.optString("url").orEmpty() } + (prefs.getString("last", "") ?: "")
-            val names = (0 until list.length()).map { list.optJSONObject(it)?.optString("name").orEmpty() }
+            val computers = (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+            val urls = computers.flatMap { Computers.urlsOf(it) } + (prefs.getString("last", "") ?: "")
+            // Names, the account each computer is linked to, and the phone's sign-ins stay out too.
+            val names = computers.flatMap { listOf(it.optString("name"), it.optString("user"), it.optString("username"), it.optString("token")) }
             return (urls.mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() } + names).filter { it.length >= 3 }.distinct()
         }
     }

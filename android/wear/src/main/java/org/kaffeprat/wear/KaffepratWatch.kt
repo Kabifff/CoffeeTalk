@@ -13,7 +13,9 @@ class KaffepratWatch : Application() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "?"
         Reports.install(this, "wear-os", version)
         Reports.hide = {
-            Saved.servers(this).flatMap { listOfNotNull(runCatching { Uri.parse(it.url).host }.getOrNull(), it.name, it.token) }
+            Saved.servers(this).flatMap { s ->
+                s.urls.mapNotNull { runCatching { Uri.parse(it).host }.getOrNull() } + listOf(s.name, s.token, s.user)
+            }
                 .filter { it.length >= 3 }
         }
         Reports.sendPendingInBackground(this) // only if the person chose "always send"

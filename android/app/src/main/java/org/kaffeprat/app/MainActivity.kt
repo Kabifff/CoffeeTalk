@@ -44,7 +44,8 @@ import kotlin.concurrent.thread
 
 /**
  * The Kaffeprat app is a window onto a Kaffeprat server: the one on your computer (reached over
- * home Wi-Fi, Tailscale or a Cloudflare address) or the one running on this phone.
+ * home Wi-Fi, Tailscale or a Cloudflare address, signed in to the same account as the computer,
+ * with chats kept on the computer and kept in step live) or the one running on this phone.
  * The start screen (assets/start.html) picks which.
  */
 class MainActivity : ComponentActivity() {
@@ -129,8 +130,10 @@ class MainActivity : ComponentActivity() {
         if (!handleLink(intent)) {
             val last = prefs.getString("last", "") ?: ""
             val auto = prefs.getBoolean("auto", true)
+            val computer = if (last.startsWith("http")) Computers.indexOf(this, last) else -1
             when {
                 auto && last == "local" -> loadStart("?local=1")
+                auto && computer >= 0 -> openComputer(computer)
                 auto && last.isNotEmpty() -> web.loadUrl(last)
                 else -> loadStart()
             }
@@ -182,18 +185,74 @@ class MainActivity : ComponentActivity() {
         handleLink(intent)
     }
 
-    /** kaffeprat://connect?url=https://… comes from the QR code shown on the computer. */
+    /**
+     * kaffeprat://connect?name=…&url=…&url=…&code=… comes from the QR code on the computer
+     * (Account → Your phone and watch). With a code, the phone links to that account and opens it;
+     * without one (an older QR code), the computer is just saved and asks for a password.
+     */
     private fun handleLink(intent: Intent?): Boolean {
         val data = intent?.data ?: return false
         if (data.scheme != "kaffeprat" || data.host != "connect") return false
-        val url = data.getQueryParameter("url") ?: return false
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return false
-        addServer(Uri.parse(url).host ?: "My computer", url)
-        loadStart("?added=" + Uri.encode(url))
+        val urls = data.getQueryParameters("url").filter { it.startsWith("http://") || it.startsWith("https://") }
+        if (urls.isEmpty()) return false
+        val code = data.getQueryParameter("code") ?: ""
+        val name = data.getQueryParameter("name") ?: ""
+        if (code.isNotEmpty()) {
+            linkAndOpen(urls, code, name)
+            return true
+        }
+        addServer(name.ifEmpty { Uri.parse(urls[0]).host ?: "My computer" }, urls[0])
+        loadStart("?added=" + Uri.encode(urls[0]))
         return true
     }
 
     private fun loadStart(query: String = "") = web.loadUrl(startUrl + query)
+
+    /** Links this phone with a code from the computer, sets up the watch if there is one, and opens it. */
+    private fun linkAndOpen(urls: List<String>, code: String, name: String) {
+        loadStart("?linking=" + Uri.encode(name.ifEmpty { "your computer" }))
+        thread(name = "kaffeprat-link") {
+            val result = runCatching { Computers.link(applicationContext, urls, code, name) }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                result.onSuccess { i ->
+                    val c = Computers.get(this, i)
+                    val who = c?.optString("user")?.takeIf { it.isNotEmpty() }
+                    Toast.makeText(this, "Linked" + (who?.let { " as $it" } ?: "") + ". Your chats from the computer are here now.", Toast.LENGTH_LONG).show()
+                    setUpWatchQuietly(i)
+                    openComputer(i)
+                }.onFailure { e -> loadStart("?error=" + Uri.encode(e.message ?: "Couldn't link this phone.")) }
+            }
+        }
+    }
+
+    /** After linking: if a watch is paired with this phone, signs it in too. */
+    private fun setUpWatchQuietly(index: Int) {
+        val c = Computers.get(this, index) ?: return
+        thread(name = "kaffeprat-watch-setup", isDaemon = true) {
+            if (!WatchLink.hasWatch(applicationContext)) return@thread
+            val r = WatchLink.sendToWatch(applicationContext, c.optString("name"), c.optString("url"))
+            if (r.optBoolean("ok")) runOnUiThread { Toast.makeText(this, "⌚ Your watch is set up too.", Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    /** Opens a saved computer at whichever of its addresses answers from here. */
+    private fun openComputer(index: Int) {
+        val c = Computers.get(this, index) ?: return loadStart()
+        if (!currentUrl.startsWith(startUrl)) loadStart("?connecting=" + Uri.encode(c.optString("name")))
+        thread(name = "kaffeprat-connect") {
+            val url = Computers.pick(applicationContext, index)
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (url == null) {
+                    loadStart("?error=" + Uri.encode("Couldn't reach ${c.optString("name")} at any of its addresses. Is the computer on and awake, with Kaffeprat running? Away from home, Tailscale or Cloudflare needs to be turned on in its Settings."))
+                } else {
+                    prefs.edit().putString("last", url).apply()
+                    web.loadUrl(url)
+                }
+            }
+        }
+    }
 
     // ---- crash reports: nothing is sent without a yes ----
 
@@ -279,14 +338,12 @@ class MainActivity : ComponentActivity() {
         @Volatile private var askedThisRun = false
     }
 
-    private fun servers(): JSONArray = runCatching { JSONArray(prefs.getString("servers", "[]")) }.getOrDefault(JSONArray())
+    private fun servers(): JSONArray = Computers.list(this)
 
-    private fun addServer(name: String, url: String) {
-        val list = servers()
-        val clean = url.trimEnd('/') + "/"
-        for (i in 0 until list.length()) if (list.getJSONObject(i).optString("url") == clean) return
-        list.put(JSONObject().put("name", name).put("url", clean))
-        prefs.edit().putString("servers", list.toString()).apply()
+    private fun addServer(name: String, url: String) = Computers.add(this, name, url)
+
+    private fun callJs(fn: String, json: String) = runOnUiThread {
+        if (!isDestroyed) web.evaluateJavascript("window.$fn && $fn($json)", null)
     }
 
     private inner class Client : WebViewClientCompat() {
@@ -343,8 +400,7 @@ class MainActivity : ComponentActivity() {
             if (allowed()) return true
             val host = runCatching { Uri.parse(currentUrl).host }.getOrNull() ?: return false
             if (host == "127.0.0.1" || host == "localhost") return true
-            val list = servers()
-            for (i in 0 until list.length()) if (Uri.parse(list.getJSONObject(i).optString("url")).host == host) return true
+            if (Computers.indexOf(this@MainActivity, currentUrl) >= 0) return true
             return prefs.getString("last", "")?.let { Uri.parse(it).host == host } == true
         }
 
@@ -368,11 +424,47 @@ class MainActivity : ComponentActivity() {
             return WatchLink.sendToWatch(this@MainActivity, name, url).toString()
         }
 
-        @JavascriptInterface fun getServers(): String = if (allowed()) servers().toString() else "[]"
+        @JavascriptInterface fun getServers(): String = if (allowed()) Computers.forPage(this@MainActivity).toString() else "[]"
 
-        @JavascriptInterface fun saveServers(json: String) {
+        @JavascriptInterface fun removeServer(index: Int) { if (allowed()) Computers.remove(this@MainActivity, index) }
+
+        /** Opens a saved computer at whichever address answers from here. */
+        @JavascriptInterface fun openComputer(index: Int) { if (allowed()) runOnUiThread { this@MainActivity.openComputer(index) } }
+
+        /** Links to a computer with a code typed from its screen. */
+        @JavascriptInterface fun linkWithCode(address: String, code: String) {
             if (!allowed()) return
-            runCatching { JSONArray(json) }.onSuccess { prefs.edit().putString("servers", it.toString()).apply() }
+            var url = address.trim()
+            if (!url.startsWith("http://") && !url.startsWith("https://")) {
+                url = (if (Regex("""\.ts\.net|^\d+\.\d+\.\d+\.\d+""").containsMatchIn(url)) "http://" else "https://") + url
+            }
+            if (!url.contains(Regex(""":\d+""")) && url.startsWith("http://") && Regex("""^http://\d+\.\d+\.\d+\.\d+/?$""").matches(url)) {
+                url = url.trimEnd('/') + ":11500"
+            }
+            runOnUiThread { linkAndOpen(listOf(url), code, "") }
+        }
+
+        /** Checks whether a computer answers right now, for the start page. */
+        @JavascriptInterface fun checkComputer(index: Int) {
+            if (!allowed()) return
+            thread(name = "kaffeprat-check", isDaemon = true) {
+                val url = runCatching { Computers.pick(this@MainActivity, index) }.getOrNull()
+                val c = Computers.get(this@MainActivity, index)
+                callJs("kaffepratChecked", "$index, " + JSONObject().put("ok", url != null).put("url", url ?: "")
+                    .put("user", c?.optString("user") ?: "").put("linked", c?.optString("token")?.isNotEmpty() == true).toString())
+            }
+        }
+
+        /** From the computer's own pages (Account): sets up the watch for the computer now open. */
+        @JavascriptInterface fun setUpWatch() {
+            if (!trusted()) return
+            val i = Computers.indexOf(this@MainActivity, currentUrl)
+            val c = Computers.get(this@MainActivity, i)
+            if (c == null) { callJs("kaffepratWatchResult", JSONObject().put("ok", false).put("error", "Save this computer in the app first.").toString()); return }
+            val base = Uri.parse(currentUrl).let { "${it.scheme}://${it.authority}/" }
+            thread(name = "kaffeprat-watch-setup", isDaemon = true) {
+                callJs("kaffepratWatchResult", WatchLink.sendToWatch(this@MainActivity, c.optString("name"), base).toString())
+            }
         }
 
         @JavascriptInterface fun addServer(name: String, url: String) { if (allowed()) this@MainActivity.addServer(name, url) }

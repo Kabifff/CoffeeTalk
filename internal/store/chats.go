@@ -236,6 +236,27 @@ type Share struct {
 	CanWrite    bool   `json:"canWrite"`
 }
 
+// ChatReaders lists everyone who may read a chat: its owner, the people it's shared with, and
+// the people the owner shares their whole history with.
+func (s *Store) ChatReaders(chatID string) ([]int64, error) {
+	rows, err := s.DB.Query(`SELECT owner_id FROM chats WHERE id=:cid
+UNION SELECT user_id FROM chat_shares WHERE chat_id=:cid
+UNION SELECT h.viewer_id FROM history_shares h JOIN chats c ON c.owner_id=h.owner_id WHERE c.id=:cid`, sql.Named("cid", chatID))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 // ChatShares lists who a chat is shared with.
 func (s *Store) ChatShares(chatID string) ([]Share, error) {
 	rows, err := s.DB.Query(`SELECT u.id,u.username,u.display_name,cs.can_write FROM chat_shares cs JOIN users u ON u.id=cs.user_id WHERE cs.chat_id=? ORDER BY u.username`, chatID)

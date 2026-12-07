@@ -103,7 +103,8 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request, u *store.
 		"program":       program,
 		"chooseFolders": s.chooseFolders(),
 	}
-	if s.Opts.Portable {
+	// The default data folder: inside the program folder for the installed and portable versions.
+	if kind == update.KindInstaller || kind == update.KindPortable || s.Opts.Portable {
 		out["standard"] = filepath.Join(exe, "data")
 	}
 	if free, err := storage.FreeSpace(dir); err == nil {
@@ -185,8 +186,8 @@ func (s *Server) planPaths(in pathsRequest) (*pathPlan, error) {
 			return nil, errors.New("the program folder can't be inside the data folder")
 		}
 		p.newData = to
-	} else if p.kind == update.KindPortable && p.newExe != "" && config.Inside(p.oldData, p.oldExe) && !s.Opts.DataFixed {
-		// The portable version's data sits in its folder, so it goes along with the program.
+	} else if p.newExe != "" && config.Inside(p.oldData, p.oldExe) && !s.Opts.DataFixed {
+		// The data sits in the program folder (the usual place), so it goes along with the program.
 		rel, err := filepath.Rel(p.oldExe, p.oldData)
 		if err != nil {
 			rel = "data"
@@ -197,7 +198,7 @@ func (s *Server) planPaths(in pathsRequest) (*pathPlan, error) {
 	case in.TempDefault:
 		p.temp = ""
 	case in.Temp != "":
-		to, err := storage.TempTarget(in.Temp, p.data(), p.exe(), p.kind == update.KindInstaller)
+		to, err := storage.TempTarget(in.Temp, p.data(), p.exe())
 		if err != nil {
 			return nil, err
 		}
@@ -205,8 +206,8 @@ func (s *Server) planPaths(in pathsRequest) (*pathPlan, error) {
 		if config.SameFolder(to, config.StandardTempDir(p.data())) {
 			p.temp = ""
 		}
-	case p.temp != "" && p.newExe != "" && p.kind == update.KindPortable && config.Inside(p.temp, p.oldExe):
-		// A temporary files folder inside the portable folder goes along too.
+	case p.temp != "" && p.newExe != "" && config.Inside(p.temp, p.oldExe):
+		// A temporary files folder inside the program folder goes along too.
 		if rel, err := filepath.Rel(p.oldExe, p.temp); err == nil {
 			p.temp = filepath.Join(p.newExe, rel)
 		}
@@ -357,8 +358,8 @@ func (s *Server) applyPaths(p *pathPlan) {
 		// Before the first account exists the old copy holds nothing worth keeping; it's
 		// deleted when the first account is made.
 		_ = s.St.SetSetting("storage.oldFromFirstRun", map[bool]string{true: "1", false: ""}[s.St.CountUsers() == 0])
-		if p.kind == update.KindPortable && p.newExe != "" && config.Inside(p.oldData, p.oldExe) {
-			_ = s.St.SetSetting("storage.oldProgramDir", p.oldExe)
+		if p.newExe != "" && config.Inside(p.oldData, p.oldExe) {
+			_ = s.St.SetSetting("storage.oldProgramDir", p.oldExe) // tidied once the old data is deleted
 		}
 		madeData = true
 		if err := s.mover.CopyData(s.St.DB, p.oldData, p.newData); err != nil {

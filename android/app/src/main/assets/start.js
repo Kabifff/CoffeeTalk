@@ -12,21 +12,36 @@
     if (text) n.append(el('div', 'notice ' + (kind || ''), text));
   }
   if (params.get('error')) notice(params.get('error'), 'err');
-  if (params.get('added')) notice('Saved ' + params.get('added') + '. Tap Connect to open it.', 'good');
+  if (params.get('added')) notice('Saved ' + params.get('added') + '. Tap Open, then sign in with your Kaffeprat username and password.', 'good');
+  if (params.get('linking')) notice('Linking this phone to ' + params.get('linking') + '…');
+  if (params.get('connecting')) notice('Connecting to ' + params.get('connecting') + '…');
 
   function servers() { try { return JSON.parse(app.getServers()); } catch (_) { return []; } }
+
+  const KIND = (url) => (/\.ts\.net/.test(url) ? 'Tailscale' : /^https:/.test(url) ? 'Cloudflare' : /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(url) ? 'home Wi-Fi' : 'its address');
+  let checked = {};
+  window.kaffepratChecked = (i, r) => { checked[i] = r; drawServers(); };
 
   function drawServers() {
     const list = servers();
     const box = $('#servers');
     box.replaceChildren();
-    if (!list.length) box.append(el('p', 'hint', 'No computers yet.'));
+    // Linking steps stay in view until a computer is linked.
+    $('#link-help').hidden = list.some((s) => s.linked);
     list.forEach((s, i) => {
       const row = el('div', 'server');
       const info = el('div', 'grow');
-      info.append(el('b', '', s.name || 'My computer'), el('div', 'url', s.url));
-      const go = el('button', 'btn primary small', 'Connect');
-      go.addEventListener('click', () => app.connect(s.url));
+      const st = checked[i];
+      const who = el('div', 'who');
+      const dot = el('span', 'state' + (st ? (st.ok ? ' ok' : ' bad') : ''));
+      who.append(dot, document.createTextNode(
+        (s.linked && (st ? st.user : s.user) ? 'Signed in as ' + (st ? st.user : s.user) : s.linked ? 'Linked' : 'Signs in with a password') +
+        (st ? (st.ok ? ' · reachable over ' + KIND(st.url) : ' · not reachable right now') : '')));
+      info.append(el('b', '', s.name || 'My computer'), who);
+      if ((s.urls || []).length > 1) info.append(el('div', 'url', s.urls.length + ' addresses: ' + s.urls.map(KIND).filter((v, j, a) => a.indexOf(v) === j).join(', ')));
+      else info.append(el('div', 'url', s.url));
+      const go = el('button', 'btn primary small', 'Open');
+      go.addEventListener('click', () => { notice('Connecting to ' + (s.name || 'your computer') + '…'); app.openComputer ? app.openComputer(i) : app.connect(s.url); });
       const watch = el('button', 'btn small', '⌚');
       watch.setAttribute('aria-label', 'Set up my watch for ' + (s.name || s.url));
       watch.title = 'Set up my Galaxy Watch for this computer';
@@ -43,15 +58,32 @@
       const del = el('button', 'btn small danger', '✕');
       del.setAttribute('aria-label', 'Remove ' + (s.name || s.url));
       del.addEventListener('click', () => {
-        if (!confirm('Remove ' + (s.name || s.url) + ' from this phone?')) return;
-        list.splice(i, 1);
-        app.saveServers(JSON.stringify(list));
+        if (!confirm('Remove ' + (s.name || s.url) + ' from this phone? Your chats stay on the computer. To sign this phone out there too, use Account → Signed-in devices on the computer.')) return;
+        app.removeServer(i);
+        checked = {};
         drawServers();
       });
       row.append(info, go, watch, del);
       box.append(row);
     });
   }
+  function checkAll() {
+    if (!app.checkComputer) return;
+    servers().forEach((_, i) => app.checkComputer(i));
+  }
+
+  // Linking with a code typed from the computer's screen.
+  const codeForm = $('#code-form');
+  $('#code-open').addEventListener('click', () => { codeForm.hidden = false; codeForm.url.focus(); });
+  $('#code-cancel').addEventListener('click', () => { codeForm.hidden = true; });
+  codeForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const url = codeForm.url.value.trim(), code = codeForm.code.value.trim();
+    if (!url || !code) return;
+    notice('Linking this phone…');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    app.linkWithCode(url, code);
+  });
 
   $('#add-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -214,8 +246,10 @@
   if (app.reportStatus) drawReports(); else $('#reports').hidden = true;
 
   drawServers();
+  if (!params.get('linking') && !params.get('connecting')) checkAll();
   const st = drawLocal();
   if (st.running || params.get('local') === '1') {
+    $('#local-card').open = true;
     if (!st.running) app.startLocal();
     waitThenOpen();
   }

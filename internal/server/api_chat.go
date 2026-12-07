@@ -74,6 +74,7 @@ func (s *Server) handleCreateChat(w http.ResponseWriter, r *http.Request, u *sto
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.syncChat(c.ID, originOf(r), false, nil)
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -104,7 +105,11 @@ func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request, u *store.
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chat": c, "messages": msgs})
+	out := map[string]any{"chat": c, "messages": msgs}
+	if lr := s.hub.liveFor(c.ID, u.ID); lr != nil {
+		out["live"] = lr // a reply being written right now, on this or another device
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleUpdateChat(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -136,6 +141,7 @@ func (s *Server) handleUpdateChat(w http.ResponseWriter, r *http.Request, u *sto
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.syncChat(c.ID, originOf(r), false, nil)
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -143,7 +149,9 @@ func (s *Server) handleDeleteChat(w http.ResponseWriter, r *http.Request, u *sto
 	if c := s.chatFor(w, r, u, store.IsOwner); c == nil {
 		return
 	}
+	readers := s.readers(r.PathValue("id"))
 	_ = s.St.DeleteChat(u.ID, r.PathValue("id"))
+	s.syncChat(r.PathValue("id"), originOf(r), true, readers)
 	ok(w)
 }
 
@@ -160,6 +168,7 @@ func (s *Server) handleTruncate(w http.ResponseWriter, r *http.Request, u *store
 		return
 	}
 	_ = s.St.TruncateFrom(c.ID, in.FromID)
+	s.syncChat(c.ID, originOf(r), false, nil)
 	ok(w)
 }
 
@@ -182,10 +191,14 @@ func (s *Server) handleSetShares(w http.ResponseWriter, r *http.Request, u *stor
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	before := s.readers(c.ID)
 	if err := s.St.SetChatShares(c.ID, u.ID, in); err != nil {
 		writeErr(w, http.StatusBadRequest, "couldn't save sharing")
 		return
 	}
+	// Everyone who could read it before or can now: their lists change.
+	everyone := append(before, s.readers(c.ID)...)
+	s.syncChat(c.ID, originOf(r), false, everyone)
 	list, _ := s.St.ChatShares(c.ID)
 	writeJSON(w, http.StatusOK, list)
 }
@@ -253,6 +266,8 @@ type sendInput struct {
 	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
 	Tools      *bool    `json:"tools"` // let the model use MCP tools (default: yes, if there are any)
 }
+
+// Every message and reply is also passed live to the person's other devices (see sync.go).
 
 // event is one Server-Sent Event sent to the interface while a reply streams.
 type event struct {
@@ -328,12 +343,13 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 			return
 		}
 		send(event{Type: "user", Message: um})
+		s.syncMessage(um, originOf(r))
 	}
 	useTools := in.Tools == nil || *in.Tools
 	s.replying.Add(1)
 	s.lastChat.Store(time.Now().Unix())
 	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, User: u}, send); err != nil {
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -342,16 +358,25 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 // replyOpts says how to answer: Voice asks for short, plain answers that sound natural read aloud,
 // and Tools lets the model use the MCP tools User may use.
 type replyOpts struct {
-	Voice bool
-	Tools bool
-	User  *store.User
+	Voice  bool
+	Tools  bool
+	User   *store.User
+	Origin string // the page that asked, which shows the reply itself (other devices see it live)
 }
 
 // maxToolRounds is how many times in a row a model may call tools before it has to answer.
 const maxToolRounds = 8
 
-// replyTo writes the model's answer to the chat's newest message, reporting each piece through emit.
+// replyTo writes the model's answer to the chat's newest message, reporting each piece through emit
+// and, live, to every other device that can read the chat.
 func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
+	lw := s.startLive(c, o.Origin)
+	am, err := s.writeReply(ctx, c, mod, o, func(e event) { emit(e); lw.add(e) })
+	lw.finish(err)
+	return am, err
+}
+
+func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
 	history, _ := s.St.Messages(c.ID)
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
 		return nil, errors.New("there's no message to answer")
@@ -697,10 +722,12 @@ func (s *Server) handleSaveAssistant(w http.ResponseWriter, r *http.Request, u *
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.hub.send([]int64{u.ID}, syncEvent{Type: "assistants"})
 	writeJSON(w, http.StatusOK, a)
 }
 
 func (s *Server) handleDeleteAssistant(w http.ResponseWriter, r *http.Request, u *store.User) {
 	_ = s.St.DeleteAssistant(u.ID, r.PathValue("id"))
+	s.hub.send([]int64{u.ID}, syncEvent{Type: "assistants"})
 	ok(w)
 }

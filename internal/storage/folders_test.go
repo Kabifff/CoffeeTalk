@@ -55,38 +55,35 @@ func TestProgramTarget(t *testing.T) {
 func TestTempTarget(t *testing.T) {
 	exe, data := t.TempDir(), filepath.Join(t.TempDir(), "Kaffeprat")
 	os.MkdirAll(data, 0o755)
-	if to, err := TempTarget(filepath.Join(data, "temp"), data, exe, true); err != nil || to != filepath.Join(data, "temp") {
+	if to, err := TempTarget(filepath.Join(data, "temp"), data, exe); err != nil || to != filepath.Join(data, "temp") {
 		t.Fatalf("temp inside data: %q %v", to, err)
 	}
 	// A folder other programs use too gets a Kaffeprat folder of its own inside it.
 	shared := t.TempDir()
 	os.WriteFile(filepath.Join(shared, "someone else's file"), []byte("x"), 0o644)
-	if to, err := TempTarget(shared, data, exe, true); err != nil || to != filepath.Join(shared, "Kaffeprat") {
+	if to, err := TempTarget(shared, data, exe); err != nil || to != filepath.Join(shared, "Kaffeprat") {
 		t.Fatalf("a folder other programs use too: %q %v", to, err)
 	}
 	// One that already holds Kaffeprat's temporary files is used as it is.
 	again := t.TempDir()
 	os.MkdirAll(filepath.Join(again, "partial"), 0o755)
-	if to, err := TempTarget(again, data, exe, true); err != nil || to != again {
+	if to, err := TempTarget(again, data, exe); err != nil || to != again {
 		t.Fatalf("an old temporary files folder: %q %v", to, err)
 	}
-	for name, c := range map[string]struct {
-		chosen    string
-		installed bool
-	}{
-		"the data folder":        {data, false},
-		"holding the data":       {filepath.Dir(data), false}, // its Kaffeprat folder would be the data folder
-		"program folder":         {exe, false},
-		"in installed program":   {filepath.Join(exe, "tmp"), true},
-		"in the portable engine": {filepath.Join(exe, "engine", "x"), false},
-		"relative":               {"temp", false},
+	for name, chosen := range map[string]string{
+		"the data folder":      data,
+		"holding the data":     filepath.Dir(data), // its Kaffeprat folder would be the data folder
+		"program folder":       exe,
+		"in the engine folder": filepath.Join(exe, "engine", "x"),
+		"the speech folder":    filepath.Join(exe, "whisper"),
+		"relative":             "temp",
 	} {
-		if _, err := TempTarget(c.chosen, data, exe, c.installed); err == nil {
+		if _, err := TempTarget(chosen, data, exe); err == nil {
 			t.Errorf("%s: allowed", name)
 		}
 	}
-	if _, err := TempTarget(filepath.Join(exe, "temp"), data, exe, false); err != nil {
-		t.Fatalf("a portable copy may keep temporary files in its folder: %v", err)
+	if _, err := TempTarget(filepath.Join(exe, "temp"), data, exe); err != nil {
+		t.Fatalf("temporary files in a folder inside the program folder: %v", err)
 	}
 }
 

@@ -144,15 +144,18 @@ func (s *Server) handleVoiceAsk(w http.ResponseWriter, r *http.Request, u *store
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		s.syncChat(c.ID, originOf(r), false, nil)
 	}
-	if err := s.St.AddMessage(&store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: text}); err != nil {
+	um := &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: text}
+	if err := s.St.AddMessage(um); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.syncMessage(um, originOf(r)) // the watch's question shows on the phone and computer straight away
 	s.replying.Add(1)
 	s.lastChat.Store(time.Now().Unix())
 	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	am, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: true, Tools: true, User: u}, func(event) {})
+	am, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: true, Tools: true, User: u, Origin: originOf(r)}, func(event) {})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

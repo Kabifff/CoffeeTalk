@@ -49,6 +49,8 @@ type Server struct {
 	limiter     *auth.Limiter
 	mover       storage.Mover
 	started     int64 // when this run began, so pages can tell Kaffeprat has restarted
+	hub         syncHub
+	links       linkCodes
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -67,7 +69,7 @@ const (
 )
 
 const sessionCookie = "kp_session"
-const sessionTTL = 60 * 24 * time.Hour
+const sessionTTL = store.SessionDays * 24 * time.Hour
 
 // New builds the server. static is the web interface files.
 func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models.Manager, static fs.FS) *Server {
@@ -89,6 +91,10 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/signup", s.handleSignup)
 	m.HandleFunc("POST /api/logout", s.handleLogout)
 	m.HandleFunc("GET /api/me", s.user(s.handleMe))
+	m.HandleFunc("GET /api/events", s.user(s.handleEvents))
+	m.HandleFunc("POST /api/me/link", s.user(s.handleNewLink))
+	m.HandleFunc("POST /api/link", s.handleRedeemLink)
+	m.HandleFunc("GET /api/link/info", s.user(s.handleLinkInfo))
 	m.HandleFunc("PUT /api/me", s.user(s.handleUpdateMe))
 	m.HandleFunc("POST /api/me/password", s.user(s.handleChangePassword))
 	m.HandleFunc("GET /api/me/sessions", s.user(s.handleSessions))

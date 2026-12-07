@@ -34,7 +34,7 @@ object Asker {
         for (r in order) {
             try {
                 onRoute(r == "phone")
-                val json = if (r == "phone") viaPhone(ctx, s, chatId, wav) else direct(s, chatId, wav)
+                val json = if (r == "phone") viaPhone(ctx, s, chatId, wav) else directAny(s, chatId, wav)
                 Saved.setRoute(ctx, s, r)
                 return parse(json, r == "phone")
             } catch (e: NotReached) {
@@ -53,9 +53,25 @@ object Asker {
         return Reply(o.optString("chatId"), o.optString("question"), o.optString("answer"), viaPhone)
     }
 
-    private suspend fun direct(s: Server, chatId: String, wav: ByteArray): String = withContext(Dispatchers.IO) {
+    /**
+     * Tries each of the computer's addresses the watch can use by itself (home Wi-Fi, Cloudflare).
+     * Tailscale addresses are left to the phone: the watch has no Tailscale app.
+     */
+    private suspend fun directAny(s: Server, chatId: String, wav: ByteArray): String {
+        var first: NotReached? = null
+        for (u in s.urls.filterNot { it.contains(".ts.net") || Regex("""^https?://100\.""").containsMatchIn(it) }) {
+            try {
+                return direct(s, u, chatId, wav)
+            } catch (e: NotReached) {
+                if (first == null) first = e
+            }
+        }
+        throw first ?: NotReached("no address the watch can reach by itself")
+    }
+
+    private suspend fun direct(s: Server, base: String, chatId: String, wav: ByteArray): String = withContext(Dispatchers.IO) {
         val boundary = "kp" + System.nanoTime()
-        val c = (URL(s.url + "api/voice/ask").openConnection() as HttpURLConnection).apply {
+        val c = (URL(base + "api/voice/ask").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 3500; readTimeout = 300_000
             setRequestProperty("Authorization", "Bearer ${s.token}")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")

@@ -132,6 +132,9 @@ func (s *Store) CreateSession(tokenHash string, userID int64, label string, ttl 
 	return err
 }
 
+// SessionDays is how long a signed-in device stays signed in without being used.
+const SessionDays = 60
+
 // SessionUser returns the user for a session token hash, refreshing last-seen.
 func (s *Store) SessionUser(tokenHash string) (*User, error) {
 	var uid, exp, seen int64
@@ -145,7 +148,9 @@ func (s *Store) SessionUser(tokenHash string) (*User, error) {
 		return nil, ErrNotFound
 	}
 	if t-seen > 300 {
-		_, _ = s.DB.Exec(`UPDATE sessions SET last_seen=? WHERE token_hash=?`, t, tokenHash)
+		// A device that keeps being used stays signed in: each use pushes the end back to
+		// SessionDays from now (a linked phone shouldn't need its password again every two months).
+		_, _ = s.DB.Exec(`UPDATE sessions SET last_seen=?, expires_at=MAX(expires_at, ?) WHERE token_hash=?`, t, t+SessionDays*86400, tokenHash)
 	}
 	return s.UserByID(uid)
 }

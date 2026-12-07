@@ -185,6 +185,14 @@ textarea.input { resize: vertical; min-height: 6em; }
 .side-nav a.active { color: #2A1600; background: var(--warm); box-shadow: 0 4px 12px rgba(0, 0, 0, .18); }
 .me-chip { display: flex; align-items: center; gap: .55em; padding: .55rem 1rem .8rem; font-size: .88rem; color: var(--side-ink); font-weight: 600; }
 .me-chip .avatar { box-shadow: 0 0 0 2px rgba(255, 255, 255, .7); }
+/* Live sync: green when changes from other devices arrive as they happen. */
+.live-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: rgba(255, 255, 255, .35); box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); transition: background .3s; }
+.live-dot.on { background: #3DF08A; box-shadow: 0 0 0 2px rgba(61, 240, 138, .3), 0 0 10px rgba(61, 240, 138, .6); }
+.live-dot.wait { background: #FFB300; animation: live-pulse 1.4s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .35; } }
+.msg.live .bubble { box-shadow: 0 0 0 2px color-mix(in srgb, var(--river) 35%, transparent); }
+.link-code { font-family: var(--mono); font-size: 1.7rem; font-weight: 800; letter-spacing: .12em; padding: .3em .6em; border-radius: 14px; background: var(--bg2); display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .live-dot.wait { animation: none; } }
 .me-chip .pill { background: #FFF1C2; color: #7A4A00; }
 .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #fff; flex: none; font-size: .85rem; }
 

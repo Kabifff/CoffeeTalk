@@ -1,8 +1,9 @@
 ; Kaffeprat installer (Inno Setup 6). SPDX-License-Identifier: AGPL-3.0-or-later
 ; Installs for the current user by default, so no administrator password is needed; people can
 ; choose "all users" (Program Files) instead, and pick the program folder, the folder where chats,
-; accounts and models are kept, and the folder for temporary files (downloads in progress,
-; unpacking, updates). All three can be changed later in Kaffeprat under Settings -> Folders.
+; accounts and models are kept (by default a "data" folder inside the program folder), and the
+; folder for temporary files (downloads in progress, unpacking, updates). All three can be changed
+; later in Kaffeprat under Settings -> Folders. Updating and uninstalling never touch the data.
 ; Silent installs can set the folders with /DIR="…" /DATADIR="…" /TEMPDIR="…".
 ; Built by GitHub Actions: iscc /DAppVersion=0.1.0 windows\kaffeprat.iss
 
@@ -52,6 +53,11 @@ Source: "..\dist\win\whisper\*"; DestDir: "{app}\whisper"; Flags: ignoreversion 
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
+[Dirs]
+; Data chosen inside Program Files (an all-users install): the people using Kaffeprat need to write there.
+Name: "{code:GetDataDir}"; Permissions: users-modify; Flags: uninsneveruninstall; Check: DataNeedsPermission
+Name: "{code:GetTempDir}"; Permissions: users-modify; Flags: uninsneveruninstall; Check: TempNeedsPermission
+
 [InstallDelete]
 ; Remove the previous engine so old files don't mix with the new ones.
 Type: filesandordirs; Name: "{app}\engine"
@@ -87,6 +93,10 @@ FinishedLabel=Kaffeprat is installed. Your chats, accounts and models are kept i
 var
   DataPage, TempPage: TInputDirWizardPage;
   HasData: Boolean;
+  // DataEdited is true once someone chooses their own data folder (or passes /DATADIR=); until
+  // then it follows the program folder.
+  DataEdited: Boolean;
+  DataOffered: String;
   // TempEdited is true once someone chooses their own temporary files folder (or passes
   // /TEMPDIR=); until then it follows the data folder.
   TempEdited: Boolean;
@@ -125,6 +135,17 @@ begin
     Result := V;
 end;
 
+// The suggested data folder: a "data" folder inside the program folder. Installed for all users
+// (in Program Files), it's the person's own AppData folder instead: Program Files is shared by
+// everyone on the computer, and only administrators can write there.
+function DefaultDataDir(): String;
+begin
+  if IsAdminInstallMode() then
+    Result := StandardDataDir()
+  else
+    Result := AddBackslash(WizardDirValue()) + 'data';
+end;
+
 // The data folder Kaffeprat will use: the existing one, or the one chosen on the page.
 function ChosenDataDir(): String;
 begin
@@ -139,16 +160,19 @@ begin
   HasData := ExistingDataDir() <> '';
   DataPage := CreateInputDirPage(wpSelectDir,
     'Where should Kaffeprat keep your data?',
-    'Chats, accounts, settings and downloaded AI models are kept here.',
-    'Models can be several gigabytes each, so a roomy drive is a good choice. Kaffeprat needs to be able to write here. ' +
+    'Chats, accounts, settings and downloaded AI models are kept here, on this computer. The phone and watch apps use them from here.',
+    'The usual place is a "data" folder inside the program folder. Updating or uninstalling Kaffeprat never touches it. ' +
+    'Models can be several gigabytes each, so a roomy drive is a good choice. ' +
     'If the folder already holds other things, Kaffeprat makes a "Kaffeprat" folder inside it. ' +
     'You can move it later in Kaffeprat''s Settings.' + #13#10#13#10 +
     'To continue, click Next. To choose another folder, click Browse.',
-    False, 'Kaffeprat');
+    False, 'Kaffeprat data');
   DataPage.Add('');
   DataPage.Values[0] := ExpandConstant('{param:DATADIR|}');
-  if DataPage.Values[0] = '' then
-    DataPage.Values[0] := StandardDataDir();
+  DataEdited := DataPage.Values[0] <> '';
+  if not DataEdited then
+    DataPage.Values[0] := StandardDataDir(); // replaced by the program folder's when the page shows
+  DataOffered := DataPage.Values[0];
 
   TempPage := CreateInputDirPage(DataPage.ID,
     'Where should Kaffeprat keep temporary files?',
@@ -175,6 +199,12 @@ end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  // Until someone picks their own, the data folder follows the program folder.
+  if (CurPageID = DataPage.ID) and not DataEdited then
+  begin
+    DataPage.Values[0] := DefaultDataDir();
+    DataOffered := DataPage.Values[0];
+  end;
   // Until someone picks their own, temporary files follow the data folder.
   if (CurPageID = TempPage.ID) and not TempEdited then
   begin
@@ -191,6 +221,18 @@ end;
 function InsideFolder(Path, Dir: String): Boolean;
 begin
   Result := Pos(Uppercase(AddBackslash(Dir)), Uppercase(AddBackslash(Path))) = 1;
+end;
+
+// InProgramParts is true for the program folder itself and the engine folders inside it, which
+// every update replaces. Other folders inside the program folder, like "data", are left alone.
+function InProgramParts(Dir: String): Boolean;
+var
+  App: String;
+begin
+  App := ExpandConstant('{app}');
+  Result := SameFolder(Dir, App) or
+    SameFolder(Dir, AddBackslash(App) + 'engine') or InsideFolder(Dir, AddBackslash(App) + 'engine') or
+    SameFolder(Dir, AddBackslash(App) + 'whisper') or InsideFolder(Dir, AddBackslash(App) + 'whisper');
 end;
 
 function IsFullPath(Dir: String): Boolean;
@@ -281,8 +323,8 @@ begin
       Dir := AddBackslash(Dir) + 'Kaffeprat';
     if SameFolder(Dir, Data) or InsideFolder(Data, Dir) then
       MsgBox('Your data folder can''t be inside the temporary files folder. Please choose another folder.', mbError, MB_OK)
-    else if SameFolder(Dir, ExpandConstant('{app}')) or InsideFolder(Dir, ExpandConstant('{app}')) then
-      MsgBox('Please choose a folder outside the program folder, which updates replace.', mbError, MB_OK)
+    else if InProgramParts(Dir) then
+      MsgBox('Please choose a folder other than the program folder and its engine folders, which updates replace. A folder like ' + StandardTempDir(Data) + ' is fine.', mbError, MB_OK)
     else if not EmptyOrKaffepratTemp(Dir) then
       MsgBox(Dir + ' isn''t empty. Please choose an empty folder.', mbError, MB_OK)
     else if not CanWriteTo(Dir) then
@@ -310,9 +352,9 @@ begin
       MsgBox('Please choose a full folder path, like D:\Kaffeprat.', mbError, MB_OK);
       Result := False;
     end
-    else if SameFolder(Dir, ExpandConstant('{app}')) or (Pos(Uppercase(AddBackslash(ExpandConstant('{app}'))), Uppercase(AddBackslash(Dir))) = 1) then
+    else if InProgramParts(Dir) then
     begin
-      MsgBox('Please choose a folder outside the program folder, so updates and uninstalling never touch your data.', mbError, MB_OK);
+      MsgBox('Please choose a folder other than the program folder and its engine folders, which updates replace. A folder inside it, like ' + AddBackslash(ExpandConstant('{app}')) + 'data, is fine.', mbError, MB_OK);
       Result := False;
     end
     else if not IsEmptyFolder(Dir) and not FileExists(AddBackslash(Dir) + 'kaffeprat.db') then
@@ -326,7 +368,12 @@ begin
       Result := False;
     end
     else
+    begin
+      if not SameFolder(Dir, DataOffered) then
+        DataEdited := True;
       DataPage.Values[0] := RemoveBackslashUnlessRoot(Dir);
+      DataOffered := DataPage.Values[0];
+    end;
   end;
 end;
 
@@ -343,6 +390,17 @@ end;
 function GetTempDir(Param: String): String;
 begin
   Result := RemoveBackslashUnlessRoot(TempPage.Values[0]);
+end;
+
+// All-users installs: a folder chosen inside Program Files gets write access for the people using it.
+function DataNeedsPermission(): Boolean;
+begin
+  Result := IsAdminInstallMode() and (not HasData) and InsideFolder(DataPage.Values[0], ExpandConstant('{app}'));
+end;
+
+function TempNeedsPermission(): Boolean;
+begin
+  Result := IsAdminInstallMode() and (not HasData) and TempEdited and InsideFolder(TempPage.Values[0], ExpandConstant('{app}'));
 end;
 
 // Only a folder someone chose is saved; otherwise temporary files follow the data folder.
@@ -382,6 +440,14 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Old: String;
 begin
+  // A quiet first install shows no pages: use the same suggestions the pages would have made.
+  if (CurStep = ssInstall) and WizardSilent() and not HasData then
+  begin
+    if not DataEdited then
+      DataPage.Values[0] := DefaultDataDir();
+    if not TempEdited then
+      TempPage.Values[0] := StandardTempDir(DataPage.Values[0]);
+  end;
   if CurStep <> ssPostInstall then
     Exit;
   Old := WizardForm.PrevAppDir;

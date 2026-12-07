@@ -52,7 +52,7 @@ Test builds from every change are under the **Actions** tab → newest **Build**
 The installer asks three things you can leave as they are:
 
 - **Where to install Kaffeprat** (the program, about 200 MB). It goes in your own `AppData\Local\Programs` folder unless you choose **Install for all users** at the start, which puts it in `Program Files` (updates then show a Windows admin prompt).
-- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. Pick a roomy drive if you like, such as `D:\Kaffeprat`.
+- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. The phone and watch apps use them from here. The usual place is a `data` folder inside the program folder; updating or uninstalling Kaffeprat never touches it. Pick a roomy drive if you like, such as `D:\Kaffeprat`. (Installed for all users, the usual place is your own `AppData\Local\Kaffeprat` instead, since Program Files is shared with everyone on the computer and only administrators can write there.)
 - **Where to keep temporary files**: downloads in progress, files being unpacked and updates waiting to install. The usual place is a `temp` folder inside your data folder, so big downloads finish on the same drive as your models. If you pick a folder that already holds other things, such as `D:\Temp`, Kaffeprat makes a `Kaffeprat` folder inside it and only ever touches that.
 
 The **portable version** asks the same three things the first time it starts, and keeps your answers in `portable.txt` beside `Kaffeprat.exe`. Paths inside the Kaffeprat folder are kept relative to it, so a USB stick still works when it gets another drive letter.
@@ -80,9 +80,16 @@ On the computer, open **Settings → Reach this computer from anywhere** and tur
 - **🛡️ Tailscale:** private and works anywhere. Install the free [Tailscale](https://tailscale.com/download) app on your phone and sign in with the same account; on the computer, click **Sign in to Tailscale** once.
 - **🌐 Cloudflare Tunnel:** a normal web address that works on any phone with no VPN. *Quick link* needs no account (the address changes when Kaffeprat restarts). *My own domain* uses a free Cloudflare Tunnel token for a fixed address like `https://ai.stpaulmesh.com`. The sign-in page is public, so use strong passwords.
 
-A QR code appears for each. Scan it with the phone's camera and the Kaffeprat app opens and saves the computer. Leave the computer on and awake.
+Leave the computer on and awake. Then link your phone:
 
-The phone app can also **run models on the phone**: tap **Run on this phone** on its start screen, then download a phone-sized model such as Gemma 4 E2B or Qwen 3.5 4B.
+1. On the computer, open **Account → Your phone and watch → Link a phone**. A square code appears, with a ten-letter code under it.
+2. Scan the square with the phone's camera. The Kaffeprat app opens, links itself to your account, and opens your chats. (Or tap **Link with a code** in the app and type the computer's address and the letters.) If a Galaxy Watch is paired with the phone, it's set up too.
+
+That's it: **one account, made once on the computer, used everywhere.** The phone and watch don't keep chats or run models themselves; everything runs on the computer, with its models, tools and internet connection, and the history stays in the computer's data folder. The phone remembers every address the computer has (home Wi-Fi, Tailscale, Cloudflare) and uses whichever works where you are, so it works the same at home and away, with no password to type. Codes work once and run out after 10 minutes. The linked phone shows under **Account → Signed-in devices**, where you can sign it out.
+
+**Live:** chats stay in step on every device as they happen. Start a chat on the computer and it appears in the phone's list; ask a question on the watch and the phone and computer show it, and the answer being written word by word. A green dot next to your name means the live connection is on. If a tool needs your OK, you can give it from any of them.
+
+The phone app can also **run small models on the phone** instead, with no computer: open **Or run small models on this phone** on its start screen, then download a phone-sized model such as Gemma 4 E2B or Qwen 3.5 4B. That's a separate account and history, kept on the phone.
 
 ## Talk to it
 
@@ -122,7 +129,7 @@ The watch app asks your Kaffeprat computer questions by voice. It talks to the c
    (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
 4. Turn **Wireless debugging** back off on the watch when you're done.
 
-**Set it up:** in the phone app's start screen, tap **⌚** next to your computer. The phone makes a key just for the watch (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time) and sends it over.
+**Set it up:** linking the phone sets up a paired watch by itself. To do it again (or for a watch paired later), tap **⌚** next to your computer on the phone's start screen, or **⌚ Set up my watch** under **Account** in the phone app. The phone makes a key just for the watch, on the same account (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time), and sends it over with all of the computer's addresses. The watch shows whose account it's using, like “Chris · Office PC”, and its questions and answers appear in that account's chats on the phone and computer straight away.
 
 **Use it:** open Kaffeprat on the watch and it starts listening. Tap the orb to stop early. After the answer, it listens a few seconds for a follow-up; the conversation carries on for five minutes. For quicker access:
 
@@ -170,7 +177,7 @@ Kaffeprat can send crash and bug reports to its developer ([kabifff@gmail.com](m
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
 - Kaffeprat only listens on the computer itself unless you turn on one of the remote options.
-- Your data lives in `%LOCALAPPDATA%\Kaffeprat` unless you chose another folder (see **Settings → Folders**), or in the portable `data` folder: `kaffeprat.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another; uninstalling removes them but keeps your data.
+- Your data lives in the `data` folder inside the program folder unless you chose another (see **Settings → Folders**; copies installed before 0.2.3 use `%LOCALAPPDATA%\Kaffeprat` and can be moved with **Move it there**): `kaffeprat.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another; uninstalling removes them but keeps your data.
 
 ## Connect other apps
 

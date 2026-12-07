@@ -22,8 +22,9 @@ import kotlin.concurrent.thread
 /**
  * Connects the Kaffeprat watch app to your Kaffeprat computer.
  *
- * Setting up: the phone (already signed in to the computer in the app) asks the computer for an API
- * key named for the watch, then hands the address and key to the watch over the Wear OS Data Layer.
+ * Setting up: the phone (linked to the computer, or signed in to it in the app) asks the computer for
+ * an API key for the watch, on the same account, then hands the computer's addresses and the key to
+ * the watch over the Wear OS Data Layer.
  * Relaying: when the watch can't reach the computer itself (for example over Tailscale, which has no
  * watch app), it sends its recording to the phone, and the phone passes it on.
  */
@@ -34,21 +35,30 @@ object WatchLink {
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("kaffeprat", Context.MODE_PRIVATE)
 
     private fun savedServerUrls(ctx: Context): Set<String> {
-        val list = runCatching { JSONArray(prefs(ctx).getString("servers", "[]")) }.getOrDefault(JSONArray())
-        return (0 until list.length()).map { list.getJSONObject(it).optString("url").trimEnd('/') + "/" }.toSet()
+        val list = Computers.list(ctx)
+        return (0 until list.length()).flatMap { Computers.urlsOf(list.getJSONObject(it)) }.toSet()
     }
+
+    /** Whether a Wear OS watch is connected to this phone right now. Runs off the main thread. */
+    fun hasWatch(ctx: Context): Boolean = runCatching {
+        Tasks.await(Wearable.getNodeClient(ctx).connectedNodes, 5, TimeUnit.SECONDS).isNotEmpty()
+    }.getOrDefault(false)
 
     /** Makes a watch key on the computer at [url] and sends it to the watch. Runs off the main thread. */
     fun sendToWatch(ctx: Context, name: String, url: String): JSONObject {
         val base = url.trimEnd('/') + "/"
+        // A linked computer: the phone's own sign-in makes the key. Otherwise the app's browser sign-in.
+        val computer = Computers.get(ctx, Computers.indexOf(ctx, base))
+        val token = computer?.optString("token") ?: ""
         val cookie = CookieManager.getInstance().getCookie(base)
-            ?: return JSONObject().put("ok", false).put("error", "Open this computer in the app and sign in first.")
+        if (token.isEmpty() && cookie == null) return JSONObject().put("ok", false).put("error", "Open this computer in the app and sign in first.")
+        var user = computer?.optString("user") ?: ""
         val key = try {
             val c = (URL(base + "api/me/keys").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"; doOutput = true; connectTimeout = 8000; readTimeout = 15000
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("X-Kaffeprat", "1")
-                setRequestProperty("Cookie", cookie)
+                if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token") else setRequestProperty("Cookie", cookie)
             }
             c.outputStream.use { it.write(JSONObject().put("name", "Galaxy Watch").toString().toByteArray()) }
             if (c.responseCode == 401) return JSONObject().put("ok", false).put("error", "Sign in to this computer in the app first.")
@@ -57,11 +67,20 @@ object WatchLink {
         } catch (e: Exception) {
             return JSONObject().put("ok", false).put("error", "Couldn't reach ${URL(base).host}: ${e.message}")
         }
+        if (user.isEmpty()) user = runCatching {
+            Computers.http("GET", base + "api/me", token = key, timeout = 5000).json().optString("displayName")
+        }.getOrDefault("")
+        // Every address the phone knows for this computer, so the watch can try home Wi-Fi and
+        // Cloudflare by itself and use the phone for the rest.
+        val urls = JSONArray((listOf(base) + (computer?.let { Computers.urlsOf(it) } ?: emptyList())).distinct())
         // Remember every computer the watch knows, so adding one doesn't forget the others.
         val known = runCatching { JSONArray(prefs(ctx).getString("watchServers", "[]")) }.getOrDefault(JSONArray())
         val merged = JSONArray()
-        for (i in 0 until known.length()) if (known.getJSONObject(i).optString("url") != base) merged.put(known.getJSONObject(i))
-        merged.put(JSONObject().put("name", name).put("url", base).put("token", key))
+        for (i in 0 until known.length()) {
+            val k = known.getJSONObject(i)
+            if (k.optString("url") != base && k.optString("name") != name) merged.put(k)
+        }
+        merged.put(JSONObject().put("name", name).put("url", base).put("urls", urls).put("token", key).put("user", user))
         prefs(ctx).edit().putString("watchServers", merged.toString()).apply()
         return try {
             Tasks.await(Wearable.getDataClient(ctx).putDataItem(configRequest(ctx, merged.toString())), 15, TimeUnit.SECONDS)
@@ -149,7 +168,11 @@ object WatchLink {
                     (0 until ws.length()).map { ws.getJSONObject(it).optString("url") }
                 }.getOrDefault(emptyList())
                 reply = if (url !in known) JSONObject().put("error", "This phone doesn't know that computer. Set up the watch again from the phone.").toString()
-                else ask(url, h.optString("token"), h.optString("chatId"), h.optString("text"), wav)
+                else {
+                    // Whichever of the computer's addresses works from here (Tailscale when away from home).
+                    val target = runCatching { Computers.bestUrlFor(ctx, url) }.getOrNull() ?: url
+                    ask(target, h.optString("token"), h.optString("chatId"), h.optString("text"), wav)
+                }
             } catch (e: Exception) {
                 reply = JSONObject().put("error", "The phone couldn't reach Kaffeprat: ${e.message}").toString()
             }

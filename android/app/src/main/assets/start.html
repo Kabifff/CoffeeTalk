@@ -23,12 +23,27 @@
     <div id="notice"></div>
 
     <section class="card">
-      <h2>🖥️ My computers</h2>
-      <p class="hint">Chat with the AI models on your desktop, from anywhere. Tap ⌚ to set up the Kaffeprat app on your Galaxy Watch for that computer (sign in to it here first).</p>
-      <p class="hint">On the computer, open Kaffeprat → Settings → <b>Reach this computer from anywhere</b>, then scan the QR code with this phone’s camera.</p>
+      <h2>🖥️ My computer</h2>
+      <p class="hint">Kaffeprat runs on your computer. This app uses it from anywhere: the same account and chats, with its AI models, tools and internet connection. Chats stay on the computer and show up here as they happen.</p>
       <div id="servers" class="list"></div>
+      <div id="link-help" class="steps">
+        <b>Link this phone</b>
+        <ol>
+          <li>On the computer, open Kaffeprat → <b>Account</b> → <b>Your phone and watch</b> → <b>Link a phone</b>.</li>
+          <li>Scan the square with this phone’s camera. Your watch gets set up too, if it’s paired with this phone.</li>
+        </ol>
+      </div>
+      <div class="row">
+        <button class="btn" id="code-open">⌨️ Link with a code</button>
+      </div>
+      <form id="code-form" hidden>
+        <label class="field"><span>The computer’s address</span><input class="input" name="url" placeholder="192.168.1.20:11500 or kaffeprat.tail1234.ts.net" inputmode="url" autocapitalize="none" autocomplete="off" required></label>
+        <label class="field"><span>The code on its screen</span><input class="input code" name="code" placeholder="ABCDE-FGHJK" autocapitalize="characters" autocomplete="off" spellcheck="false" required></label>
+        <p class="hint">Both are in the Link a phone box on the computer. The address is listed there too.</p>
+        <div class="row"><button class="btn primary">Link</button><button class="btn" type="button" id="code-cancel">Cancel</button></div>
+      </form>
       <details id="add">
-        <summary class="btn">＋ Add a computer by address</summary>
+        <summary class="hint">Add a computer by address and sign in with a password instead</summary>
         <form id="add-form">
           <label class="field"><span>Name</span><input class="input" name="name" placeholder="Office desktop"></label>
           <label class="field"><span>Address</span><input class="input" name="url" placeholder="http://kaffeprat.tail1234.ts.net" inputmode="url" autocapitalize="none" required></label>
@@ -38,16 +53,16 @@
       </details>
     </section>
 
-    <section class="card">
-      <h2>📱 On this phone</h2>
-      <p class="hint" id="local-about">Runs small models right here, even with no internet once they’re downloaded. Uses more battery while it’s thinking.</p>
+    <details class="card" id="local-card">
+      <summary><h2>📱 Or run small models on this phone</h2></summary>
+      <p class="hint" id="local-about">No computer needed: small models run right here, even with no internet once they’re downloaded. Uses more battery while it’s thinking. This is separate from your computer’s account and chats.</p>
       <div id="local-status"></div>
       <div class="row">
         <button class="btn warm" id="local-start">Run on this phone</button>
         <button class="btn" id="local-stop" hidden>Stop</button>
       </div>
       <details><summary class="hint">Show technical log</summary><pre id="local-log"></pre></details>
-    </section>
+    </details>
 
     <section class="card small" id="updates">
       <h2>🔄 Updates</h2>

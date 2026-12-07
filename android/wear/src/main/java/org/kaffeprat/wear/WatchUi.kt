@@ -136,7 +136,7 @@ private fun OrbScreen(u: Ui, level: Float, server: Server?, actions: WatchAction
             Spacer(Modifier.height(6.dp))
             CompactChip(
                 onClick = actions.nextServer,
-                label = { Text(server.name, maxLines = 1, fontSize = 12.sp) },
+                label = { Text(server.label, maxLines = 1, fontSize = 12.sp) },
                 colors = ChipDefaults.secondaryChipColors(),
             )
         }
