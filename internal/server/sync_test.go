@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Kabifff/Kaffeprat/internal/store"
 )
@@ -93,15 +94,15 @@ func TestLiveSync(t *testing.T) {
 
 	// The phone sees the question and the reply word by word while the desktop is still waiting.
 	var text strings.Builder
-	go desktop.stream(chat.ID, map[string]any{"content": "hello from the desktop"}, nil)
+	go desktop.stream(chat.ID, map[string]any{"content": "Hei ☕🌞 fra St. Paul"}, nil)
 	msg := waitFor(t, phoneEvents, "the question", func(e syncEvent) bool { return e.Type == "message" })
-	if msg.ChatID != chat.ID || msg.Message == nil || msg.Message.Content != "hello from the desktop" {
+	if msg.ChatID != chat.ID || msg.Message == nil || msg.Message.Content != "Hei ☕🌞 fra St. Paul" {
 		t.Fatalf("message event %+v", msg)
 	}
 	done := waitFor(t, phoneEvents, "the finished reply", func(e syncEvent) bool {
 		if e.Type == "reply" && e.Kind == "delta" {
-			if e.Offset != text.Len() {
-				t.Errorf("delta at %d, expected %d", e.Offset, text.Len())
+			if want := len(utf16.Encode([]rune(text.String()))); e.Offset != want {
+				t.Errorf("delta at %d, expected %d", e.Offset, want)
 			}
 			text.WriteString(e.Text)
 		}

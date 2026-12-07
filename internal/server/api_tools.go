@@ -141,7 +141,7 @@ func (s *Server) toolsFor(ctx context.Context, o replyOpts, emit func(event)) []
 	if len(s.MCP.Configs()) == 0 {
 		return nil
 	}
-	wait := 20 * time.Second
+	wait := 2 * time.Second // slow servers keep starting for the next turn
 	for _, st := range s.MCP.Statuses() {
 		if st.State == "starting" {
 			emit(event{Type: "status", Text: "Getting tools ready…"})
@@ -242,51 +242,6 @@ func toolResultForModel(tu *store.ToolUse) string {
 	default:
 		return "Error: " + tu.Result
 	}
-}
-
-func hasToolParts(parts []store.Part) bool {
-	for _, p := range parts {
-		if p.Type == "tool" && p.Tool != nil {
-			return true
-		}
-	}
-	return false
-}
-
-// expandToolParts turns a saved reply that used tools back into the messages a model expects:
-// its words, its tool calls, and what the tools said.
-func expandToolParts(parts []store.Part) []map[string]any {
-	var out []map[string]any
-	var text strings.Builder
-	var calls, results []map[string]any
-	flush := func() {
-		if len(calls) == 0 {
-			return
-		}
-		out = append(out, map[string]any{"role": "assistant", "content": text.String(), "tool_calls": calls})
-		out = append(out, results...)
-		text.Reset()
-		calls, results = nil, nil
-	}
-	for _, p := range parts {
-		switch {
-		case p.Type == "text":
-			flush()
-			text.WriteString(p.Text)
-		case p.Tool != nil:
-			args := p.Tool.Args
-			if strings.TrimSpace(args) == "" {
-				args = "{}"
-			}
-			calls = append(calls, map[string]any{"id": p.Tool.ID, "type": "function", "function": map[string]any{"name": p.Tool.Name, "arguments": args}})
-			results = append(results, map[string]any{"role": "tool", "tool_call_id": p.Tool.ID, "content": toolResultForModel(p.Tool)})
-		}
-	}
-	flush()
-	if strings.TrimSpace(text.String()) != "" {
-		out = append(out, map[string]any{"role": "assistant", "content": text.String()})
-	}
-	return out
 }
 
 // --- asking for permission while a reply waits ---
