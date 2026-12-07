@@ -49,6 +49,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("androidx.wear.tiles:tiles:1.4.1")
+    implementation("androidx.wear:wear-input:1.2.0") // the watch keyboard, handwriting and dictation
     implementation("androidx.wear.protolayout:protolayout:1.2.1")
     implementation("androidx.concurrent:concurrent-futures:1.2.0")
     implementation("com.google.android.gms:play-services-wearable:18.2.0")

@@ -105,7 +105,7 @@ func (s *Server) handleTranscribe(w http.ResponseWriter, r *http.Request, u *sto
 	writeJSON(w, http.StatusOK, map[string]string{"text": text})
 }
 
-// handleVoiceAsk is the one-step call the watch uses: recording (or text) in, spoken-style answer out.
+// handleVoiceAsk is the one-step call the watch uses: recording (or typed text) in, spoken-style answer out.
 // Fields: file (WAV), text, chatId (to continue a conversation), lang. A question named with the
 // X-Kaffeprat-Ask header can be collected again from /api/voice/ask/{name} if the connection drops.
 func (s *Server) handleVoiceAsk(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -143,6 +143,9 @@ func (s *Server) voiceAsk(r *http.Request, u *store.User, audio []byte, fields m
 	text := strings.TrimSpace(fields["text"])
 	var err error
 	if len(audio) > 0 {
+		if s.Voice == nil {
+			return fail(http.StatusNotFound, "voice isn't available here")
+		}
 		if text, err = s.Voice.Transcribe(ctx, audio, fields["lang"]); err != nil {
 			return fail(http.StatusBadGateway, err.Error())
 		}

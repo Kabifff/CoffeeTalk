@@ -17,7 +17,7 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **Talk to it.** Say **“Hey Kaffeprat”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
-- **Galaxy Watch app** (Wear OS 3 and newer): tap, ask, hear the answer. Works straight over Wi-Fi or LTE, or through your phone.
+- **Galaxy Watch app** (Wear OS 3 and newer): talk or type a question and hear the answer, and read and carry on your conversations. Works straight over Wi-Fi or LTE, or through your phone.
 - **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. Kaffeprat asks before each tool runs unless you say it's fine.
 - **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing Kaffeprat down in the background.
 - **Updates itself** from this page's Releases, on Windows (installer and portable) and Android.
@@ -115,7 +115,7 @@ The first time, an admin picks a speech model under **Settings → Voice** (it d
 
 ## Galaxy Watch
 
-The watch app asks your Kaffeprat computer questions by voice. It talks to the computer **directly** when it can (home Wi-Fi, or a Cloudflare address over the watch's own LTE) and **through your phone** when it can't (for example over Tailscale, which has no watch app).
+The watch app asks your Kaffeprat computer questions, by voice or typed, and shows your conversations. It talks to the computer **directly** when it can (home Wi-Fi, or a Cloudflare address over the watch's own LTE) and **through your phone** when it can't (for example over Tailscale, which has no watch app).
 
 **Install it** (once). Watch apps outside the Play Store go on over Wi-Fi debugging:
 
@@ -134,10 +134,16 @@ The watch app asks your Kaffeprat computer questions by voice. It talks to the c
 
 **Set it up:** linking the phone sets up a paired watch by itself. To do it again (or for a watch paired later), tap **⌚** next to your computer on the phone's start screen, or **⌚ Set up my watch** under **Account** in the phone app. The phone makes a key just for the watch, on the same account (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time), and sends it over with all of the computer's addresses. The watch shows whose account it's using, like “Chris · Office PC”, and its questions and answers appear in that account's chats on the phone and computer straight away.
 
-**Use it:** open Kaffeprat on the watch and it starts listening. Tap the orb to stop early. After the answer, it listens a few seconds for a follow-up; the conversation carries on for five minutes. For quicker access:
+**Use it:** open Kaffeprat on the watch. Scroll with your finger, the bezel or the crown:
 
-- **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**.
-- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**. Double-press the Home key and talk.
+- **Tap the circle and talk**, or **Type a question** (the watch's keyboard, handwriting or dictation). Each starts a new conversation. While it listens, tap the circle to stop early. After a spoken answer it listens a few seconds for a follow-up.
+- **Conversations:** the same list as on the phone and computer, newest first. Tap one to read it and carry on with the talk or type buttons at the bottom. One being answered right now (on any device) says *Answering…* and fills in as it's written.
+- **Settings:** **Speak answers** on or off, **Listen when opened**, and which **computer** (tap to switch, when the phone has set up more than one).
+
+Swipe right or press Back to go back to the start. For quicker access:
+
+- **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**. Tapping it starts listening straight away.
+- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**, and turn on **Listen when opened** in Kaffeprat's settings on the watch. Double-press the Home key and talk.
 
 ## Tools (MCP)
 
