@@ -25,6 +25,8 @@ class AskTileService : TileService() {
                 ActionBuilders.AndroidActivity.Builder()
                     .setPackageName(packageName)
                     .setClassName(MainActivity::class.java.name)
+                    // From the tile, the app starts listening straight away.
+                    .addKeyToExtraMapping(MainActivity.EXTRA_LISTEN, ActionBuilders.AndroidBooleanExtra.Builder().setValue(true).build())
                     .build(),
             ).build()
         val button = LayoutElementBuilders.Box.Builder()

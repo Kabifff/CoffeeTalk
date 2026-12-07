@@ -98,4 +98,9 @@ object Saved {
     var Context.speakAnswers: Boolean
         get() = prefs(this).getBoolean("speak", true)
         set(v) = prefs(this).edit().putBoolean("speak", v).apply()
+
+    /** Start listening as soon as the app opens (the tile always does). Off: the app opens on its home screen. */
+    var Context.listenOnOpen: Boolean
+        get() = prefs(this).getBoolean("listenOnOpen", false)
+        set(v) = prefs(this).edit().putBoolean("listenOnOpen", v).apply()
 }

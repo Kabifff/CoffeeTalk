@@ -177,6 +177,14 @@ object WatchLink {
         else JSONObject().put("error", runCatching { JSONObject(body).optString("error") }.getOrNull()?.ifEmpty { null } ?: "Kaffeprat answered ${c.responseCode}").toString()
     }
 
+    /** What the watch may read through the phone: its short conversation list and one conversation. */
+    private val WATCH_READS = Regex("""api/chats(/[A-Za-z0-9_-]{1,64})?\?brief=1(&limit=\d{1,3})?""")
+
+    private fun read(base: String, token: String, path: String): String {
+        val a = Computers.http("GET", base.trimEnd('/') + "/" + path, token = token, timeout = 10000)
+        return if (a.code in 200..299) a.body else JSONObject().put("error", a.error()).toString()
+    }
+
     fun readAll(input: InputStream): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(16384)
@@ -188,7 +196,7 @@ object WatchLink {
         return out.toByteArray()
     }
 
-    /** Handles one relayed question from the watch. */
+    /** Handles one relayed question (or conversation read) from the watch. */
     fun relay(ctx: Context, channel: ChannelClient.Channel) {
         val cc = Wearable.getChannelClient(ctx)
         thread(name = "kaffeprat-relay", isDaemon = true) {
@@ -206,11 +214,17 @@ object WatchLink {
                     val ws = JSONArray(prefs(ctx).getString("watchServers", "[]"))
                     (0 until ws.length()).map { ws.getJSONObject(it).optString("url") }
                 }.getOrDefault(emptyList())
-                reply = if (url !in known) JSONObject().put("error", "This phone doesn't know that computer. Set up the watch again from the phone.").toString()
-                else {
-                    // Whichever of the computer's addresses works from here (Tailscale when away from home).
-                    val target = runCatching { Computers.bestUrlFor(ctx, url) }.getOrNull() ?: url
-                    ask(target, h.optString("token"), h.optString("chatId"), h.optString("text"), wav, h.optString("ask"))
+                val get = h.optString("get")
+                reply = when {
+                    url !in known -> JSONObject().put("error", "This phone doesn't know that computer. Set up the watch again from the phone.").toString()
+                    // The watch's conversation list and history: only these reads are passed on.
+                    get.isNotEmpty() && !WATCH_READS.matches(get) -> JSONObject().put("error", "The phone won't pass that on.").toString()
+                    else -> {
+                        // Whichever of the computer's addresses works from here (Tailscale when away from home).
+                        val target = runCatching { Computers.bestUrlFor(ctx, url) }.getOrNull() ?: url
+                        if (get.isNotEmpty()) read(target, h.optString("token"), get)
+                        else ask(target, h.optString("token"), h.optString("chatId"), h.optString("text"), wav, h.optString("ask"))
+                    }
                 }
             } catch (e: Exception) {
                 reply = JSONObject().put("error", "The phone couldn't reach Kaffeprat: ${e.message}").toString()

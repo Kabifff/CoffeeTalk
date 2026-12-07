@@ -18,19 +18,22 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-/** Kaffeprat's answer to one spoken question. */
-data class Reply(val chatId: String, val question: String, val answer: String, val viaPhone: Boolean)
+/** Kaffeprat's answer to one question, spoken or typed. */
+data class Reply(val chatId: String, val question: String, val answer: String, val viaPhone: Boolean, val title: String = "")
 
 /** Couldn't even start talking to the computer this way, so it's safe to try the other way. */
 private class NotReached(message: String) : IOException(message)
 
 /**
- * Sends a recorded question to your Kaffeprat computer, straight from the watch when it can reach it
- * (home Wi-Fi, or a Cloudflare address over LTE), or through the phone when it can't (for example
- * Tailscale, which has no watch app).
+ * Talks to your Kaffeprat computer, straight from the watch when it can reach it (home Wi-Fi, or a
+ * Cloudflare address over LTE), or through the phone when it can't (for example Tailscale, which has
+ * no watch app): questions (a recording or typed text) and the conversation list and history.
  */
 object Asker {
-    suspend fun ask(ctx: Context, s: Server, chatId: String, wav: ByteArray, onRoute: (viaPhone: Boolean) -> Unit): Reply {
+    /** Asks with a recording ([wav]) or typed [text]. */
+    suspend fun ask(
+        ctx: Context, s: Server, chatId: String, wav: ByteArray?, text: String = "", onRoute: (viaPhone: Boolean) -> Unit = {},
+    ): Reply {
         // Each question has a name. If the connection drops while the computer is answering (the
         // screen turned off, Wi-Fi handed over to LTE), the computer still finishes the answer and
         // the watch, or the phone passing it on, collects it by name instead of losing it.
@@ -40,7 +43,7 @@ object Asker {
         for (r in order) {
             try {
                 onRoute(r == "phone")
-                val json = if (r == "phone") viaPhone(ctx, s, chatId, wav, askId) else directAny(s, chatId, wav, askId)
+                val json = if (r == "phone") viaPhone(ctx, s, chatId, wav, text, askId) else directAny(s) { direct(s, it, chatId, wav, text, askId) }
                 Saved.setRoute(ctx, s, r)
                 return parse(json, r == "phone")
             } catch (e: NotReached) {
@@ -56,18 +59,66 @@ object Asker {
     private fun parse(body: String, viaPhone: Boolean): Reply {
         val o = runCatching { JSONObject(body) }.getOrElse { throw IOException("Kaffeprat sent back something unexpected.") }
         o.optString("error").takeIf { it.isNotEmpty() }?.let { throw IOException(it) }
-        return Reply(o.optString("chatId"), o.optString("question"), o.optString("answer"), viaPhone)
+        return Reply(o.optString("chatId"), o.optString("question"), o.optString("answer"), viaPhone, o.optString("title"))
+    }
+
+    /** Your conversations, newest first (the same list as on the phone and computer). */
+    suspend fun chats(ctx: Context, s: Server): List<ChatInfo> = Chats.list(read(ctx, s, "api/chats?brief=1&limit=${Chats.SHOWN}"))
+
+    /** The last part of one conversation. */
+    suspend fun conversation(ctx: Context, s: Server, id: String): Conversation =
+        Chats.conversation(read(ctx, s, "api/chats/$id?brief=1&limit=${Chats.SHOWN}"))
+
+    private suspend fun read(ctx: Context, s: Server, path: String): String {
+        val order = if (Saved.route(ctx, s) == "phone") listOf("phone", "direct") else listOf("direct", "phone")
+        var firstProblem: NotReached? = null
+        for (r in order) {
+            try {
+                val body = if (r == "phone") readViaPhone(ctx, s, path) else directAny(s) { directRead(s, it, path) }
+                Saved.setRoute(ctx, s, r)
+                return body
+            } catch (e: NotReached) {
+                if (firstProblem == null) firstProblem = e
+            }
+        }
+        throw IOException("Couldn't reach ${s.name}. Is the computer on, and is your phone nearby or the watch on Wi-Fi?", firstProblem)
+    }
+
+    private suspend fun directRead(s: Server, base: String, path: String): String = withContext(Dispatchers.IO) {
+        val c = (URL(base + path).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 3500; readTimeout = 20_000
+            setRequestProperty("Authorization", "Bearer ${s.token}")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = try {
+                runInterruptible { c.responseCode }
+            } catch (e: IOException) {
+                throw NotReached(e.message ?: "no connection")
+            }
+            runInterruptible {
+                val body = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
+                when {
+                    code in 200..299 -> body
+                    code == 401 -> throw IOException("The computer didn't accept the watch's key. Set up the watch again from the phone.")
+                    else -> JSONObject().put("error", runCatching { JSONObject(body).optString("error") }.getOrNull()
+                        ?.ifEmpty { null } ?: "Kaffeprat answered $code").toString()
+                }
+            }
+        } finally {
+            c.disconnect()
+        }
     }
 
     /**
      * Tries each of the computer's addresses the watch can use by itself (home Wi-Fi, Cloudflare).
      * Tailscale addresses are left to the phone: the watch has no Tailscale app.
      */
-    private suspend fun directAny(s: Server, chatId: String, wav: ByteArray, askId: String): String {
+    private suspend fun directAny(s: Server, use: suspend (base: String) -> String): String {
         var first: NotReached? = null
         for (u in s.urls.filterNot { it.contains(".ts.net") || Regex("""^https?://100\.""").containsMatchIn(it) }) {
             try {
-                return direct(s, u, chatId, wav, askId)
+                return use(u)
             } catch (e: NotReached) {
                 if (first == null) first = e
             }
@@ -75,7 +126,7 @@ object Asker {
         throw first ?: NotReached("no address the watch can reach by itself")
     }
 
-    private suspend fun direct(s: Server, base: String, chatId: String, wav: ByteArray, askId: String): String = withContext(Dispatchers.IO) {
+    private suspend fun direct(s: Server, base: String, chatId: String, wav: ByteArray?, text: String, askId: String): String = withContext(Dispatchers.IO) {
         val boundary = "kp" + System.nanoTime()
         val c = (URL(base + "api/voice/ask").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 3500; readTimeout = 300_000
@@ -87,7 +138,7 @@ object Asker {
         try {
             try { c.connect() } catch (e: IOException) { throw NotReached(e.message ?: "no connection") }
             try {
-                send(c, boundary, chatId, wav)
+                send(c, boundary, chatId, wav, text)
             } catch (e: IOException) {
                 if (e.message?.startsWith("The computer didn't accept") == true) throw e
                 // Dropped part-way: the computer carries on, so collect the answer by name.
@@ -129,15 +180,19 @@ object Asker {
         return null
     }
 
-    private suspend fun send(c: HttpURLConnection, boundary: String, chatId: String, wav: ByteArray): String =
+    private suspend fun send(c: HttpURLConnection, boundary: String, chatId: String, wav: ByteArray?, text: String): String =
             runInterruptible {
                 c.outputStream.use { o ->
-                    if (chatId.isNotEmpty()) {
-                        o.write("--$boundary\r\nContent-Disposition: form-data; name=\"chatId\"\r\n\r\n$chatId\r\n".toByteArray())
+                    fun field(k: String, v: String) =
+                        o.write("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n".toByteArray(Charsets.UTF_8))
+                    if (chatId.isNotEmpty()) field("chatId", chatId)
+                    if (text.isNotEmpty()) field("text", text)
+                    if (wav != null && wav.isNotEmpty()) {
+                        o.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
+                        o.write(wav)
+                        o.write("\r\n".toByteArray())
                     }
-                    o.write("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.wav\"\r\nContent-Type: audio/wav\r\n\r\n".toByteArray())
-                    o.write(wav)
-                    o.write("\r\n--$boundary--\r\n".toByteArray())
+                    o.write("--$boundary--\r\n".toByteArray())
                 }
                 val code = c.responseCode
                 val body = (if (code in 200..299) c.inputStream else c.errorStream)?.use { it.readBytes().toString(Charsets.UTF_8) } ?: ""
@@ -149,7 +204,23 @@ object Asker {
                 }
             }
 
-    private suspend fun viaPhone(ctx: Context, s: Server, chatId: String, wav: ByteArray, askId: String): String {
+    private suspend fun viaPhone(ctx: Context, s: Server, chatId: String, wav: ByteArray?, text: String, askId: String): String {
+        val header = JSONObject().put("url", s.url).put("token", s.token).put("chatId", chatId).put("text", text).put("ask", askId)
+        return throughPhone(ctx, header, wav ?: ByteArray(0))
+    }
+
+    private suspend fun readViaPhone(ctx: Context, s: Server, path: String): String {
+        val header = JSONObject().put("url", s.url).put("token", s.token).put("get", path).put("text", "")
+        val body = throughPhone(ctx, header, ByteArray(0))
+        // A phone with an older Kaffeprat passes everything on as a question, which comes back empty.
+        val oldPhone = body.trimStart().startsWith("{") &&
+            runCatching { JSONObject(body).optString("error").startsWith("I didn't catch that") }.getOrDefault(false)
+        if (oldPhone) throw IOException("Update Kaffeprat on your phone to see your conversations through it.")
+        return body
+    }
+
+    /** Sends [header] and [data] to the phone, which passes them on to the computer, and returns its answer. */
+    private suspend fun throughPhone(ctx: Context, h: JSONObject, data: ByteArray): String {
         val nodes = try {
             Wearable.getNodeClient(ctx).connectedNodes.await()
         } catch (e: Exception) {
@@ -163,11 +234,10 @@ object Asker {
             throw NotReached("couldn't open a channel to the phone")
         }
         try {
-            val header = JSONObject().put("url", s.url).put("token", s.token).put("chatId", chatId).put("text", "").put("ask", askId)
-                .toString().toByteArray(Charsets.UTF_8)
+            val header = h.toString().toByteArray(Charsets.UTF_8)
             val out = cc.getOutputStream(channel).await()
             withContext(Dispatchers.IO) {
-                DataOutputStream(out).use { d -> d.writeInt(header.size); d.write(header); d.write(wav) }
+                DataOutputStream(out).use { d -> d.writeInt(header.size); d.write(header); d.write(data) }
             }
             val input = cc.getInputStream(channel).await()
             return withTimeout(330_000) {

@@ -24,6 +24,10 @@ func (s *Server) handleListChats(w http.ResponseWriter, r *http.Request, u *stor
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if wantsBrief(r) {
+		writeJSON(w, http.StatusOK, s.briefChats(r, u, list))
+		return
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
@@ -103,6 +107,10 @@ func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request, u *store.
 	msgs, err := s.St.Messages(c.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if wantsBrief(r) {
+		writeJSON(w, http.StatusOK, s.briefConversation(r, u, c, msgs))
 		return
 	}
 	out := map[string]any{"chat": c, "messages": msgs}
