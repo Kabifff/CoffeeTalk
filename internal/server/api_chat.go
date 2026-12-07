@@ -368,8 +368,11 @@ type replyOpts struct {
 const maxToolRounds = 8
 
 // replyTo writes the model's answer to the chat's newest message, reporting each piece through emit
-// and, live, to every other device that can read the chat.
+// and, live, to every other device that can read the chat. It carries on if the one that asked goes
+// away (see jobs.go); only Stop or Kaffeprat closing ends it early.
 func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
+	ctx, done := s.jobs.start(c.ID, ctx)
+	defer done()
 	lw := s.startLive(c, o.Origin)
 	am, err := s.writeReply(ctx, c, mod, o, func(e event) { emit(e); lw.add(e) })
 	lw.finish(err)

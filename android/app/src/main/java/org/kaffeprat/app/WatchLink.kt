@@ -3,6 +3,7 @@
 package org.kaffeprat.app
 
 import android.content.Context
+import android.net.Uri
 import android.webkit.CookieManager
 import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.ChannelClient
@@ -14,6 +15,7 @@ import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.InputStream
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -111,14 +113,51 @@ object WatchLink {
         }
     }
 
-    /** Sends a question (text, or a WAV recording) to Kaffeprat and returns its JSON answer. */
-    fun ask(url: String, token: String, chatId: String, text: String, wav: ByteArray?): String {
-        val boundary = "kp" + System.nanoTime()
-        val c = (URL(url.trimEnd('/') + "/api/voice/ask").openConnection() as HttpURLConnection).apply {
+    /**
+     * Sends a question (text, or a WAV recording) to Kaffeprat and returns its JSON answer. [askId] names it: if the connection drops while the
+     * answer is being written (the phone changes networks, the screen turns off), the computer
+     * still finishes it, and the phone collects it by name.
+     */
+    fun ask(url: String, token: String, chatId: String, text: String, wav: ByteArray?, askId: String = ""): String {
+        val base = url.trimEnd('/') + "/"
+        val c = (URL(base + "api/voice/ask").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"; doOutput = true; connectTimeout = 10000; readTimeout = 300000
             setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+            if (askId.isNotEmpty()) setRequestProperty("X-Kaffeprat-Ask", askId)
         }
+        return try {
+            send(c, chatId, text, wav)
+        } catch (e: IOException) {
+            if (askId.isEmpty()) throw e
+            collect(base, token, askId) ?: throw e
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    /** Waits for the answer to a named question, for up to six minutes. Null if it never arrived. */
+    fun collect(base: String, token: String, askId: String): String? {
+        val until = System.currentTimeMillis() + 6 * 60_000
+        while (System.currentTimeMillis() < until) {
+            val a = try {
+                Computers.http("GET", base + "api/voice/ask/" + Uri.encode(askId), token = token, timeout = 8000)
+            } catch (e: IOException) {
+                Thread.sleep(3000) // no connection right now; try again shortly
+                continue
+            }
+            when (a.code) {
+                200 -> return a.body
+                202 -> continue // still being written
+                404 -> return null
+                else -> return JSONObject().put("error", a.error()).toString()
+            }
+        }
+        return null
+    }
+
+    private fun send(c: HttpURLConnection, chatId: String, text: String, wav: ByteArray?): String {
+        val boundary = "kp" + System.nanoTime()
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
         c.outputStream.use { o ->
             fun field(k: String, v: String) {
                 o.write("--$boundary\r\nContent-Disposition: form-data; name=\"$k\"\r\n\r\n$v\r\n".toByteArray())
@@ -171,7 +210,7 @@ object WatchLink {
                 else {
                     // Whichever of the computer's addresses works from here (Tailscale when away from home).
                     val target = runCatching { Computers.bestUrlFor(ctx, url) }.getOrNull() ?: url
-                    ask(target, h.optString("token"), h.optString("chatId"), h.optString("text"), wav)
+                    ask(target, h.optString("token"), h.optString("chatId"), h.optString("text"), wav, h.optString("ask"))
                 }
             } catch (e: Exception) {
                 reply = JSONObject().put("error", "The phone couldn't reach Kaffeprat: ${e.message}").toString()

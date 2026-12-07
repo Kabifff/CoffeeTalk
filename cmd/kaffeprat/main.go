@@ -133,6 +133,9 @@ func main() {
 		}
 	}
 	proc.UseTemp(opts.ScratchDir())
+	// Minimized or in the tray, Kaffeprat keeps thinking at full speed (Windows 11 slows down
+	// programs with no window showing unless they ask it not to).
+	proc.NoThrottle(os.Getpid())
 	download.PartDir = opts.PartialDir()
 	fixAndroidNetwork()
 
@@ -297,6 +300,7 @@ func (a *app) run(withWindow bool) error {
 	a.srv.RestartFrom = restartFrom
 
 	shutdown := func() {
+		a.srv.StopReplies() // what was written so far is saved
 		if a.remote != nil {
 			a.remote.Stop()
 		}

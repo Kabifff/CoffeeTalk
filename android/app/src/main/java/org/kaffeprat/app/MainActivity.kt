@@ -148,6 +148,9 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         voice.resume()
+        // Back from another app: the page reconnects and catches up on anything the computer did
+        // meanwhile, like finishing a reply (Android doesn't always tell the page itself).
+        web.evaluateJavascript("window.kaffepratResumed && kaffepratResumed()", null)
         // Back from Android's "install unknown apps" setting: carry on with the update.
         if (updateAfterPermission && packageManager.canRequestPackageInstalls()) {
             updateAfterPermission = false
@@ -157,6 +160,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        web.evaluateJavascript("window.kaffepratPaused && kaffepratPaused()", null)
         Updater.onAppHidden(this)
     }
 

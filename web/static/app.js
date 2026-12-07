@@ -416,11 +416,11 @@
     const ta = h('textarea', { rows: 1, placeholder: 'Message Kaffeprat…', 'aria-label': 'Message', enterkeyhint: 'send' });
     const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
     const attachRow = h('div', { class: 'attach-row' });
-    const sendBtn = h('button', { class: 'send' + (state.streaming ? ' stop' : ''), 'aria-label': state.streaming ? 'Stop' : 'Send', id: 'send-btn' }, icon(state.streaming ? 'stop' : 'send'));
+    const sendBtn = h('button', { class: 'send' + (replyBusy() ? ' stop' : ''), 'aria-label': replyBusy() ? 'Stop' : 'Send', id: 'send-btn' }, icon(replyBusy() ? 'stop' : 'send'));
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; };
     const drawAttach = () => attachRow.replaceChildren(...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))));
     const submit = () => {
-      if (state.streaming) { state.abort && state.abort.abort(); return; }
+      if (replyBusy()) { stopReply(); return; }
       const text = ta.value.trim();
       if (!text && !state.attachments.length) return;
       const imgs = state.attachments.slice();
@@ -494,12 +494,21 @@
     b.setAttribute('aria-label', label);
     b.setAttribute('aria-pressed', toolsOn() ? 'true' : 'false');
   }
+  // A reply is being written in the open chat: by this page, or one it's following live.
+  const replyBusy = () => state.streaming || !!(watching && state.chat && watching.chatId === state.chat.id);
   function setSendButton() {
     const b = $('#send-btn');
     if (!b) return;
-    b.className = 'send' + (state.streaming ? ' stop' : '');
-    b.setAttribute('aria-label', state.streaming ? 'Stop' : 'Send');
-    b.replaceChildren(icon(state.streaming ? 'stop' : 'send'));
+    const busy = replyBusy();
+    b.className = 'send' + (busy ? ' stop' : '');
+    b.setAttribute('aria-label', busy ? 'Stop' : 'Send');
+    b.replaceChildren(icon(busy ? 'stop' : 'send'));
+  }
+  // Stop: the computer ends the reply (whichever device started it) and keeps what was written.
+  function stopReply() {
+    const c = state.chat;
+    if (!c) return;
+    api('POST', '/api/chats/' + c.id + '/stop').catch((e) => toast(e.message, 'err'));
   }
 
   async function startChat(text, images, opts = {}) {
@@ -532,6 +541,7 @@
     state.chat = d.chat;
     state.messages = d.live ? d.messages.filter((m) => m.id !== d.live.messageId) : d.messages;
     watching = null;
+    if (!d.live) adopted = null; // finished while this page was away: it's all in the messages
     drawChat();
     if (d.live) {
       const w = watchReply(d.chat.id, d.live.model);
@@ -648,7 +658,7 @@
 
   async function sendMessage(text, images, regenerate, opts = {}) {
     const chat = state.chat;
-    let final = null;
+    let final = null, dropped = false, answered = false;
     state.streaming = true;
     setSendButton();
     const ctrl = new AbortController();
@@ -681,7 +691,8 @@
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         body: JSON.stringify({ content: text, images, regenerate, voice: !!opts.voice, tools: toolsOn() }),
       });
-      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || res.statusText); }
+      if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
+      answered = true; // the computer has the message now
       const reader = res.body.getReader();
       const dec = new TextDecoder();
       let buf = '';
@@ -722,23 +733,46 @@
               pending.replaceWith(msgEl(ev.message));
               if (ev.text && ev.text !== chat.title) { chat.title = ev.text; $('.topbar .title') && ($('.topbar .title').textContent = ev.text); }
               break;
-            case 'error': throw new Error(ev.text);
+            case 'error': throw new ApiError(ev.text, 500);
           }
         }
       }
+      // The connection ended without the finished reply: the app was in the background, or the
+      // network dropped. The computer is still writing it.
+      if (!final) dropped = true;
     } catch (e) {
-      if (e.name !== 'AbortError') {
+      if (e.fromServer) {
         statusLine.style.display = 'none';
         body.append(h('div', { class: 'callout', style: { marginTop: '.5em' } }, h('b', {}, 'Something went wrong: '), e.message));
         toast(e.message, 'err');
+      } else if (e.name !== 'AbortError' || document.hidden) {
+        dropped = true; // not a problem: see below
+      }
+      if (dropped && !answered && !document.hidden) {
+        // It may never have reached the computer: check below, and give the words back if not.
+        toast('Couldn’t reach Kaffeprat. Check the connection and try again.', 'err');
       }
     } finally {
       state.streaming = false;
       state.abort = null;
+      // Carry on following the reply live, as written on the computer, instead of an error.
+      if (dropped) adopted = chat.id;
       setSendButton();
       if (state.chat === chat) {
         const d = await api('GET', '/api/chats/' + chat.id).catch(() => null);
-        if (d && state.chat === chat) { state.chat = d.chat; state.messages = d.messages; drawChat(); }
+        if (d && state.chat === chat && !state.streaming) {
+          // The message never arrived: put the words and pictures back so nothing's lost.
+          const last = d.messages.filter((m) => m.role === 'user').pop();
+          const giveBack = dropped && !answered && (text || images.length) && (!last || last.content !== text);
+          if (giveBack && images.length && !state.attachments.length) state.attachments = images.slice();
+          showChatData(d);
+          const ta = $('.composer textarea');
+          if (giveBack && text && ta && !ta.value) { ta.value = text; ta.dispatchEvent(new Event('input')); }
+        } else if (!d && dropped && answered && state.chat === chat) {
+          // Not reachable right now; live sync catches up when the connection is back.
+          statusLine.style.display = '';
+          statusLine.lastChild.textContent = 'Still writing on the computer. Reconnecting…';
+        }
       }
       refreshChats();
       refreshModels().catch(() => {});
@@ -752,6 +786,9 @@
   const LIVE_TITLES = { on: 'Live: changes on your other devices show up here straight away', wait: 'Reconnecting…', off: 'Not connected' };
   let events = null, liveState = 'off', syncTimer = null, hiddenAt = 0, helloCount = 0;
   let watching = null; // a reply another device is waiting on, in the open chat
+  // A reply this page asked for whose connection dropped (the app went to the background): it's
+  // followed live like one from another device, until it's done.
+  let adopted = null;
   function setLiveState(v) {
     liveState = v;
     const d = $('#live-dot');
@@ -813,7 +850,7 @@
         if (window.kpLinked) window.kpLinked(ev.text);
         return;
     }
-    if (ev.origin === clientId || !viewing(ev.chatId) || state.streaming) return;
+    if ((ev.origin === clientId && adopted !== ev.chatId) || !viewing(ev.chatId) || state.streaming) return;
     if (ev.type === 'chat') {
       if (ev.deleted) { watching = null; toast('This chat was deleted on another device.', 'err'); location.hash = '#/'; return; }
       reloadChat();
@@ -830,7 +867,8 @@
   // A reply being written on another device: shown word by word, like one written here.
   function watchReply(chatId, model) {
     if (watching && watching.chatId === chatId) return watching;
-    const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === model) || {}).name || 'Assistant'), h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'from another device'));
+    const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === model || x.id === state.chat?.model) || {}).name || 'Assistant'),
+      adopted === chatId ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'from another device'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
@@ -839,6 +877,7 @@
     $('#msgs')?.querySelector('.empty')?.remove();
     $('#msgs')?.append(el);
     watching = { chatId, messageId: 0, content: '', reasoning: '', tools: [], status: '', el, body, think, thinkBox, statusLine, queued: false };
+    setSendButton();
     return watching;
   }
   function drawWatched() {
@@ -866,10 +905,15 @@
       scrollDown();
     });
   }
+  function endWatching() {
+    watching = null;
+    adopted = null;
+    setSendButton();
+  }
   function watchedEvent(ev) {
     if (ev.kind === 'done') {
       const w = watching;
-      watching = null;
+      endWatching();
       if (ev.message && !state.messages.some((m) => m.id === ev.message.id)) state.messages.push(ev.message);
       const el = ev.message ? msgEl(ev.message) : null;
       if (w && w.el.isConnected && el) w.el.replaceWith(el); else if (el) $('#msgs')?.append(el);
@@ -877,7 +921,7 @@
       scrollDown();
       return;
     }
-    if (ev.kind === 'error' || ev.kind === 'end') { watching = null; reloadChat(); return; }
+    if (ev.kind === 'error' || ev.kind === 'end') { endWatching(); reloadChat(); return; }
     const w = watchReply(ev.chatId, ev.message && ev.message.model);
     const off = ev.offset || 0;
     switch (ev.kind) {
@@ -898,13 +942,23 @@
     }
     drawWatched();
   }
-  // Coming back to the page (a phone waking up, a window shown again): reconnect if needed and catch up.
+  // Coming back to the page (the phone app back from another app, a window restored): the connection
+  // may have been cut while it was away, so reconnect and catch up on what happened meanwhile, like
+  // a reply that went on being written on the computer.
+  function catchUp() {
+    if (!state.user) return;
+    if (!events || events.readyState !== EventSource.OPEN || Date.now() - hiddenAt > 5000) startSync();
+    chatsChanged();
+    reloadChat();
+  }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
-    if (!state.user) return;
-    if (!events || events.readyState === EventSource.CLOSED) { startSync(); return; }
-    if (hiddenAt && Date.now() - hiddenAt > 20000) { chatsChanged(); reloadChat(); }
+    if (hiddenAt) { catchUp(); hiddenAt = 0; }
   });
+  // The phone app says so itself when it goes to the background and comes back.
+  window.kaffepratPaused = () => { hiddenAt = Date.now(); };
+  window.kaffepratResumed = () => { if (hiddenAt) { catchUp(); hiddenAt = 0; } };
+  window.addEventListener('online', () => { if (state.user) catchUp(); });
 
   // ---------- voice ----------
   const voicePref = (k, d) => { const v = localStorage.getItem('kp_' + k); return v === null ? d : v; };
@@ -947,7 +1001,7 @@
       ctrl.active = false;
       ctrl.rec && ctrl.rec.abort();
       ctrl.speaker && ctrl.speaker.stop();
-      if (state.streaming && state.abort) state.abort.abort();
+      if (state.streaming && state.abort) { state.abort.abort(); stopReply(); }
       overlay.remove();
       keep();
       voiceOpen = false;
@@ -964,7 +1018,7 @@
       if (overlay.dataset.mode === 'speaking' || overlay.dataset.mode === 'thinking') {
         ctrl.interrupt = true;
         ctrl.speaker && ctrl.speaker.stop();
-        if (state.streaming && state.abort) state.abort.abort();
+        if (state.streaming && state.abort) { state.abort.abort(); stopReply(); }
       } else if (overlay.dataset.mode === 'listening') {
         ctrl.rec && ctrl.rec.abort(); // finish now
       }

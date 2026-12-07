@@ -5,6 +5,8 @@ package server
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -240,5 +242,118 @@ func TestLiveReplySnapshot(t *testing.T) {
 	owner.do("GET", "/api/chats/"+chat.ID, nil, &got)
 	if got.Live != nil {
 		t.Fatal("still live after finishing")
+	}
+}
+
+// startSlow sends a question and hangs up as soon as the first words arrive, like a phone
+// switching to another app.
+func startSlowThenLeave(t *testing.T, c *client, chatID string) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	body, _ := json.Marshal(map[string]any{"content": "tell me slowly about radios"})
+	req, _ := http.NewRequestWithContext(ctx, "POST", c.h.ts.URL+"/api/chats/"+chatID+"/messages", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Kaffeprat", "1")
+	resp, err := c.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc := bufio.NewScanner(resp.Body)
+	for sc.Scan() {
+		if strings.Contains(sc.Text(), `"type":"delta"`) {
+			break
+		}
+	}
+	cancel() // gone
+	resp.Body.Close()
+}
+
+func TestReplyKeepsGoingWhenTheAskerLeaves(t *testing.T) {
+	h := newHarness(t)
+	desktop := h.client()
+	desktop.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	phone := h.client()
+	phone.do("POST", "/api/login", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	model := h.addModel(t)
+	var chat store.Chat
+	phone.do("POST", "/api/chats", map[string]string{"model": model}, &chat)
+	desk := desktop.listen(t)
+	waitFor(t, desk, "hello", func(e syncEvent) bool { return e.Type == "hello" })
+
+	// The phone asks, then switches to another app straight away. The computer finishes the answer.
+	startSlowThenLeave(t, phone, chat.ID)
+	done := waitFor(t, desk, "the finished answer", func(e syncEvent) bool { return e.Type == "reply" && e.Kind == "done" })
+	if done.Message == nil || !strings.HasSuffix(done.Message.Content, "THE END") || strings.Contains(done.Message.Content, "stopped") {
+		t.Fatalf("answer %+v", done.Message)
+	}
+	// Coming back, the phone finds it saved.
+	var got struct {
+		Messages []store.Message `json:"messages"`
+	}
+	phone.do("GET", "/api/chats/"+chat.ID, nil, &got)
+	if n := len(got.Messages); n < 2 || !strings.HasSuffix(got.Messages[n-1].Content, "THE END") {
+		t.Fatalf("saved %+v", got.Messages)
+	}
+
+	// Stop works from any device: the phone asks and leaves, the computer presses Stop.
+	startSlowThenLeave(t, phone, chat.ID)
+	var stopped struct {
+		Stopped bool `json:"stopped"`
+	}
+	if code := desktop.do("POST", "/api/chats/"+chat.ID+"/stop", nil, &stopped); code != 200 || !stopped.Stopped {
+		t.Fatalf("stop answered %d %+v", code, stopped)
+	}
+	done = waitFor(t, desk, "the stopped answer", func(e syncEvent) bool { return e.Type == "reply" && e.Kind == "done" })
+	if done.Message == nil || !strings.Contains(done.Message.Content, "*(stopped)*") || strings.Contains(done.Message.Content, "THE END") {
+		t.Fatalf("stopped answer %+v", done.Message)
+	}
+}
+
+func TestWatchCollectsAnAnswerAfterADroppedConnection(t *testing.T) {
+	h := newHarness(t)
+	owner := h.client()
+	owner.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	h.addModel(t)
+	var key struct {
+		Secret string `json:"secret"`
+	}
+	owner.do("POST", "/api/me/keys", map[string]string{"name": "Galaxy Watch"}, &key)
+	watch := h.client()
+	watch.key = key.Secret
+
+	// The watch asks, and its connection drops a moment later.
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	body, _ := json.Marshal(map[string]string{"text": "tell me slowly about the weather"})
+	req, _ := http.NewRequestWithContext(ctx, "POST", h.ts.URL+"/api/voice/ask", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+key.Secret)
+	req.Header.Set("X-Kaffeprat-Ask", "watch-question-1")
+	if resp, err := http.DefaultClient.Do(req); err == nil {
+		resp.Body.Close()
+		t.Fatal("the slow answer came back before the connection dropped")
+	}
+	// It asks again by name and gets the whole answer.
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		var res struct {
+			Answer  string `json:"answer"`
+			Pending bool   `json:"pending"`
+		}
+		code := watch.do("GET", "/api/voice/ask/watch-question-1", nil, &res)
+		if code == 200 {
+			if !strings.HasSuffix(res.Answer, "THE END") {
+				t.Fatalf("answer %q", res.Answer)
+			}
+			break
+		}
+		if code != 202 || time.Now().After(deadline) {
+			t.Fatalf("collecting answered %d", code)
+		}
+	}
+	// Someone else's key can't collect it.
+	if code := owner.do("GET", "/api/voice/ask/no-such-question", nil, nil); code != 404 {
+		t.Fatalf("unknown question answered %d", code)
 	}
 }

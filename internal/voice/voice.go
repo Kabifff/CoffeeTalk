@@ -397,6 +397,7 @@ func (m *Manager) ensure(ctx context.Context) (string, error) {
 		m.mu.Unlock()
 		return "", fmt.Errorf("couldn't start the speech engine: %w", err)
 	}
+	proc.NoThrottle(cmd.Process.Pid)
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
 	m.cmd, m.port, m.running, m.lastUsed, m.exited = cmd, port, path, time.Now(), exited

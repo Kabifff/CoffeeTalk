@@ -95,9 +95,22 @@ func fakeLlama() {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"reasoning_content":"hmm"}}]}`)
+		// "slowly" in the question: a long answer, a word every 100 ms, like a real model.
+		slow := strings.Contains(last, "slowly")
+		if slow {
+			reply += strings.Repeat(" and more", 20) + " THE END"
+		}
 		for _, word := range strings.SplitAfter(reply, " ") {
 			b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": word}}}})
 			fmt.Fprintf(w, "data: %s\n\n", b)
+			if slow {
+				w.(http.Flusher).Flush()
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
 		}
 		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[],"timings":{"predicted_n":5,"predicted_per_second":42.5}}`)
 		fmt.Fprint(w, "data: [DONE]\n\n")

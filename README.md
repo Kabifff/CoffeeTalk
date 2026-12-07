@@ -19,6 +19,7 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Talk to it.** Say **“Hey Kaffeprat”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
 - **Galaxy Watch app** (Wear OS 3 and newer): tap, ask, hear the answer. Works straight over Wi-Fi or LTE, or through your phone.
 - **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. Kaffeprat asks before each tool runs unless you say it's fine.
+- **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing Kaffeprat down in the background.
 - **Updates itself** from this page's Releases, on Windows (installer and portable) and Android.
 - **Reach your desktop from anywhere** with the Android app, three ways: home Wi-Fi, Tailscale (private network), or a Cloudflare Tunnel address such as `ai.stpaulmesh.com`.
 - **Run models on the phone itself**, offline once downloaded.

@@ -51,6 +51,8 @@ type Server struct {
 	started     int64 // when this run began, so pages can tell Kaffeprat has restarted
 	hub         syncHub
 	links       linkCodes
+	jobs        replyJobs
+	asks        askResults
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -94,6 +96,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/events", s.user(s.handleEvents))
 	m.HandleFunc("POST /api/me/link", s.user(s.handleNewLink))
 	m.HandleFunc("POST /api/link", s.handleRedeemLink)
+	m.HandleFunc("GET /api/voice/ask/{id}", s.user(s.handleAskResult))
 	m.HandleFunc("GET /api/link/info", s.user(s.handleLinkInfo))
 	m.HandleFunc("PUT /api/me", s.user(s.handleUpdateMe))
 	m.HandleFunc("POST /api/me/password", s.user(s.handleChangePassword))
@@ -113,6 +116,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/chats/{id}", s.user(s.handleDeleteChat))
 	m.HandleFunc("POST /api/chats/{id}/messages", s.user(s.handleSend))
 	m.HandleFunc("POST /api/chats/{id}/truncate", s.user(s.handleTruncate))
+	m.HandleFunc("POST /api/chats/{id}/stop", s.user(s.handleStopReply))
 	m.HandleFunc("GET /api/chats/{id}/shares", s.user(s.handleGetShares))
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
 	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))

@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -105,23 +106,49 @@ func (s *Server) handleTranscribe(w http.ResponseWriter, r *http.Request, u *sto
 }
 
 // handleVoiceAsk is the one-step call the watch uses: recording (or text) in, spoken-style answer out.
-// Fields: file (WAV), text, chatId (to continue a conversation), lang.
+// Fields: file (WAV), text, chatId (to continue a conversation), lang. A question named with the
+// X-Kaffeprat-Ask header can be collected again from /api/voice/ask/{name} if the connection drops.
 func (s *Server) handleVoiceAsk(w http.ResponseWriter, r *http.Request, u *store.User) {
 	audio, fields, err := readAudio(r)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	text := strings.TrimSpace(fields["text"])
-	if len(audio) > 0 {
-		if text, err = s.Voice.Transcribe(r.Context(), audio, fields["lang"]); err != nil {
-			writeErr(w, http.StatusBadGateway, err.Error())
+	var res *askResult
+	if key := askKey(u, r.Header.Get("X-Kaffeprat-Ask")); key != "" {
+		var first bool
+		if res, first = s.asks.begin(key); !first {
+			// Sent twice: answer with the first one's answer.
+			select {
+			case <-res.done:
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(res.status)
+				_, _ = w.Write(res.body)
+			case <-r.Context().Done():
+			}
 			return
 		}
 	}
+	status, out := s.voiceAsk(r, u, audio, fields)
+	if res != nil {
+		res.finish(status, out)
+	}
+	writeJSON(w, status, out)
+}
+
+func (s *Server) voiceAsk(r *http.Request, u *store.User, audio []byte, fields map[string]string) (int, any) {
+	fail := func(code int, msg string) (int, any) { return code, map[string]string{"error": msg} }
+	// The answer is written even if the watch's connection drops part-way (see jobs.go).
+	ctx := context.WithoutCancel(r.Context())
+	text := strings.TrimSpace(fields["text"])
+	var err error
+	if len(audio) > 0 {
+		if text, err = s.Voice.Transcribe(ctx, audio, fields["lang"]); err != nil {
+			return fail(http.StatusBadGateway, err.Error())
+		}
+	}
 	if text == "" {
-		writeErr(w, http.StatusUnprocessableEntity, "I didn't catch that. Try again?")
-		return
+		return fail(http.StatusUnprocessableEntity, "I didn't catch that. Try again?")
 	}
 	var c *store.Chat
 	if id := fields["chatId"]; id != "" {
@@ -136,29 +163,25 @@ func (s *Server) handleVoiceAsk(w http.ResponseWriter, r *http.Request, u *store
 		return ""
 	}(), true)
 	if mod == nil {
-		writeErr(w, http.StatusBadRequest, "no models yet: download one on the Models page")
-		return
+		return fail(http.StatusBadRequest, "no models yet: download one on the Models page")
 	}
 	if c == nil {
 		if c, err = s.St.CreateChat(u.ID, "", mod.ID, "", "", "{}"); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
+			return fail(http.StatusInternalServerError, err.Error())
 		}
 		s.syncChat(c.ID, originOf(r), false, nil)
 	}
 	um := &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: text}
 	if err := s.St.AddMessage(um); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return fail(http.StatusInternalServerError, err.Error())
 	}
 	s.syncMessage(um, originOf(r)) // the watch's question shows on the phone and computer straight away
 	s.replying.Add(1)
 	s.lastChat.Store(time.Now().Unix())
 	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	am, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: true, Tools: true, User: u, Origin: originOf(r)}, func(event) {})
+	am, err := s.replyTo(ctx, c, mod, replyOpts{Voice: true, Tools: true, User: u, Origin: originOf(r)}, func(event) {})
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
+		return fail(http.StatusBadGateway, err.Error())
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"chatId": c.ID, "title": c.Title, "question": text, "answer": am.Content, "model": mod.Name})
+	return http.StatusOK, map[string]any{"chatId": c.ID, "title": c.Title, "question": text, "answer": am.Content, "model": mod.Name}
 }

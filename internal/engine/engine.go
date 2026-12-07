@@ -491,6 +491,7 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("couldn't start the engine: %w", err)
 	}
+	proc.NoThrottle(cmd.Process.Pid) // full speed even with Kaffeprat minimized
 	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), cmd: cmd, exited: make(chan struct{}), logs: logs}
 	go func() {
 		werr := cmd.Wait()
