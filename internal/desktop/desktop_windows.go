@@ -51,9 +51,9 @@ const (
 	gwlpWndProc = ^uintptr(3) // -4
 )
 
-// allowPermissions lets Kaffeprat's own page use the microphone without asking every time.
+// configureBrowser enables the native editing menu and microphone for Kaffeprat.
 // (The webview library keeps its browser object private, so it's reached with reflection.)
-func allowPermissions(w webview2.WebView) {
+func configureBrowser(w webview2.WebView) {
 	defer func() { _ = recover() }()
 	v := reflect.ValueOf(w)
 	if v.Kind() != reflect.Ptr {
@@ -66,6 +66,11 @@ func allowPermissions(w webview2.WebView) {
 	f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
 	if c, ok := f.Interface().(*edge.Chromium); ok {
 		c.SetGlobalPermission(edge.CoreWebView2PermissionStateAllow)
+		// go-webview2 disables both the context menu and developer tools in
+		// production. Restore just the standard Cut / Copy / Paste menu.
+		if settings, err := c.GetSettings(); err == nil {
+			_ = settings.PutAreDefaultContextMenusEnabled(true)
+		}
 	}
 }
 
@@ -208,7 +213,7 @@ func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive
 			}
 			return
 		}
-		allowPermissions(w)
+		configureBrowser(w)
 		_ = w.Bind("kaffepratShow", func() { go s.show() })
 		bindFolderPicker(w)
 		if keepAlive {

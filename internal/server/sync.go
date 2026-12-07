@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf16"
 
 	"github.com/Kabifff/Kaffeprat/internal/store"
 )
@@ -181,8 +182,9 @@ type liveWriter struct {
 	lr *liveReply
 	// The reply's words so far. Reading a strings.Builder doesn't copy it, so lr can always hold
 	// the reply exactly as it stands for a device that opens the chat part-way through.
-	content, reasoning strings.Builder
-	ended              bool // a done or error event went out
+	content, reasoning           strings.Builder
+	contentUnits, reasoningUnits int  // JavaScript string offsets are in UTF-16 code units
+	ended                        bool // a done or error event went out
 }
 
 func (s *Server) startLive(c *store.Chat, origin string) *liveWriter {
@@ -207,23 +209,34 @@ func (lw *liveWriter) add(e event) {
 		lr.Status, ev.Text = e.Text, e.Text
 	case "start":
 		if e.Message != nil {
-			lr.MessageID, lr.Model = e.Message.ID, e.Message.Model
+			lr.MessageID, lr.Model, lr.Status = e.Message.ID, e.Message.Model, ""
 		}
 		ev.Message = e.Message
 	case "delta":
-		ev.Offset, ev.Text = lw.content.Len(), e.Text
+		ev.Offset, ev.Text = lw.contentUnits, e.Text
+		for _, r := range e.Text {
+			lw.contentUnits += utf16.RuneLen(r)
+		}
 		lw.content.WriteString(e.Text)
 		lr.Status = ""
 	case "reasoning":
-		ev.Offset, ev.Text = lw.reasoning.Len(), e.Text
+		ev.Offset, ev.Text = lw.reasoningUnits, e.Text
+		for _, r := range e.Text {
+			lw.reasoningUnits += utf16.RuneLen(r)
+		}
 		lw.reasoning.WriteString(e.Text)
+		lr.Status = ""
 	case "tool":
 		if e.Tool == nil {
 			h.mu.Unlock()
 			return
 		}
+		lr.Status = ""
+		if e.Tool.Status != "running" && e.Tool.Status != "asking" {
+			lr.Status = "Writing the answer…"
+		}
 		cp := *e.Tool
-		lt := &liveTool{At: lw.content.Len(), Tool: &cp}
+		lt := &liveTool{At: lw.contentUnits, Tool: &cp}
 		replaced := false
 		for i, t := range lr.Tools {
 			if t.Tool.ID == cp.ID {

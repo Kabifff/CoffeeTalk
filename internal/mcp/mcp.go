@@ -337,13 +337,23 @@ func (m *Manager) Tools(ctx context.Context, admin bool, wait time.Duration) []T
 	if len(cfgs) == 0 {
 		return nil
 	}
-	deadline := time.After(wait)
+	// Start all eligible servers together. A single time.After value can only
+	// be received once, so previously a second slow server could block forever.
+	var starting []chan struct{}
 	for _, c := range cfgs {
 		if ch := m.startAsync(c, false); ch != nil && wait > 0 {
+			starting = append(starting, ch)
+		}
+	}
+	if len(starting) > 0 {
+		waitCtx, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+	waitForTools:
+		for _, ch := range starting {
 			select {
 			case <-ch:
-			case <-deadline:
-			case <-ctx.Done():
+			case <-waitCtx.Done():
+				break waitForTools
 			}
 		}
 	}
