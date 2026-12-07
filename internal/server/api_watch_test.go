@@ -105,3 +105,30 @@ func TestTypedWatchQuestionsWorkWithoutVoice(t *testing.T) {
 		t.Fatalf("transcribing without voice answered %d", code)
 	}
 }
+
+// Models stay loaded until Kaffeprat closes unless Settings → Engine says otherwise.
+func TestKeepModelLoaded(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	var st struct {
+		IdleMinutes int `json:"idleMinutes"`
+		MaxLoaded   int `json:"maxLoaded"`
+	}
+	admin.do("GET", "/api/engine", nil, &st)
+	if st.IdleMinutes != 0 || h.srv.Eng.IdleTimeout != 0 {
+		t.Fatalf("models should stay loaded by default: %+v", st)
+	}
+	admin.do("PUT", "/api/engine/limits", map[string]int{"maxLoaded": 1, "idleMinutes": 30}, &st)
+	if st.IdleMinutes != 30 || h.st.GetSetting("engine.idleMinutes", "") != "30" {
+		t.Fatalf("30 minutes: %+v", st)
+	}
+	admin.do("PUT", "/api/engine/limits", map[string]int{"maxLoaded": 2}, &st)
+	if st.IdleMinutes != 30 || st.MaxLoaded != 2 {
+		t.Fatalf("leaving the idle time out changed it: %+v", st)
+	}
+	admin.do("PUT", "/api/engine/limits", map[string]int{"idleMinutes": 0}, &st)
+	if st.IdleMinutes != 0 || h.srv.Eng.IdleTimeout != 0 || h.st.GetSetting("engine.idleMinutes", "") != "0" {
+		t.Fatalf("back to keeping it loaded: %+v", st)
+	}
+}

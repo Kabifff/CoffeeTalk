@@ -65,6 +65,8 @@ type Status struct {
 	Server string     `json:"server,omitempty"` // the server's own name and version
 	Tools  []ToolInfo `json:"tools"`
 	Log    string     `json:"log,omitempty"`
+	// RetryIn is how many seconds until a failed server is started again by itself.
+	RetryIn int `json:"retryIn,omitempty"`
 }
 
 // ToolInfo is a short description of a tool.
@@ -90,6 +92,7 @@ type Manager struct {
 	mu      sync.Mutex
 	clients map[string]*client
 	states  map[string]*state
+	closed  bool // Kaffeprat is quitting: nothing starts again
 
 	rtMu   sync.Mutex
 	rtNote atomic.Value // string: what's downloading, if anything
@@ -101,7 +104,41 @@ type state struct {
 	log      string
 	starting chan struct{}
 	lastTry  time.Time
+	ready    time.Time   // when it last started fine
+	fails    int         // failed starts or crashes in a row
+	nextTry  time.Time   // a failed server waits until then before starting again
+	retry    *time.Timer // starts it again in the background
 }
+
+// Tool servers start once and keep running until Kaffeprat closes. One that stops by itself, or
+// fails to start, is started again in the background, waiting longer after each failure in a row
+// (5 seconds, 10, 20… up to 10 minutes), so a broken server never holds up a reply.
+func backoff(fails int) time.Duration {
+	d := 5 * time.Second
+	for i := 1; i < fails && d < 10*time.Minute; i++ {
+		d *= 2
+	}
+	return min(d, 10*time.Minute)
+}
+
+// tryAgainLater starts a server again after d, unless it's been removed, turned off or changed.
+// Call with m.mu held.
+func (m *Manager) tryAgainLater(st *state, c Config, d time.Duration) {
+	if st.retry != nil {
+		st.retry.Stop()
+	}
+	st.nextTry = time.Now().Add(d)
+	st.retry = time.AfterFunc(d, func() {
+		for _, now := range m.Configs() {
+			if now.ID == c.ID && now.Enabled && sameConfig(now, c) {
+				m.startAsync(now, true)
+			}
+		}
+	})
+}
+
+// runnable says whether a server can run here (a phone can't run programs).
+func (m *Manager) runnable(c Config) bool { return c.Enabled && !(m.Mobile && c.Transport == "stdio") }
 
 // New makes a Manager. Call Start to bring up enabled servers.
 func New(dataDir string, mobile bool, st Settings) *Manager {
@@ -166,7 +203,7 @@ func (m *Manager) Start() { go m.Reconcile() }
 func (m *Manager) Reconcile() {
 	want := map[string]Config{}
 	for _, c := range m.Configs() {
-		if c.Enabled {
+		if m.runnable(c) {
 			want[c.ID] = c
 		}
 	}
@@ -177,9 +214,22 @@ func (m *Manager) Reconcile() {
 		if !ok || !sameConfig(c, cl.cfg) {
 			stop = append(stop, cl)
 			delete(m.clients, id)
-			if !ok {
-				delete(m.states, id)
+		}
+	}
+	for id, st := range m.states {
+		if _, ok := want[id]; ok && st.state == "error" && st.starting == nil {
+			// Saved settings (or Kaffeprat starting): a failed server gets a fresh try now.
+			if st.retry != nil {
+				st.retry.Stop()
 			}
+			st.fails, st.nextTry = 0, time.Time{}
+		}
+		if _, ok := want[id]; !ok && st.starting == nil {
+			// Removed or turned off: forget it, and don't start it again later.
+			if st.retry != nil {
+				st.retry.Stop()
+			}
+			delete(m.states, id)
 		}
 	}
 	m.mu.Unlock()
@@ -203,7 +253,7 @@ func sameConfig(a, b Config) bool {
 func (m *Manager) startAsync(c Config, retry bool) chan struct{} {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.clients[c.ID]; ok {
+	if _, ok := m.clients[c.ID]; ok || m.closed {
 		return nil
 	}
 	st := m.states[c.ID]
@@ -214,8 +264,12 @@ func (m *Manager) startAsync(c Config, retry bool) chan struct{} {
 	if st.starting != nil {
 		return st.starting
 	}
-	if !retry && st.state == "error" && time.Since(st.lastTry) < 30*time.Second {
+	if !retry && st.state == "error" && time.Now().Before(st.nextTry) {
 		return nil
+	}
+	if st.retry != nil {
+		st.retry.Stop()
+		st.retry = nil
 	}
 	ch := make(chan struct{})
 	st.starting, st.state, st.err, st.lastTry = ch, "starting", "", time.Now()
@@ -234,16 +288,27 @@ func (m *Manager) startAsync(c Config, retry bool) chan struct{} {
 			return
 		}
 		cur.starting = nil
-		if err != nil {
+		switch {
+		case err == nil && m.closed:
+			m.mu.Unlock()
+			cl.close()
+			close(ch)
+			return
+		case err != nil:
 			cur.state, cur.err = "error", err.Error()
 			if cl != nil {
 				cur.log = cl.logText()
 			}
-			log.Printf("mcp: %s: %v", c.Name, err)
-		} else {
-			cur.state, cur.err, cur.log = "ready", "", ""
+			cur.fails++
+			d := backoff(cur.fails)
+			log.Printf("mcp: %s: %v (trying again in %s)", c.Name, err, d)
+			if !m.closed {
+				m.tryAgainLater(cur, c, d)
+			}
+		default:
+			cur.state, cur.err, cur.log, cur.ready, cur.nextTry = "ready", "", "", time.Now(), time.Time{}
 			m.clients[c.ID] = cl
-			cl.onExit = func(err error) { m.lost(c.ID, cl, err) }
+			cl.onExit = func(err error) { m.lost(c, cl, err) }
 		}
 		m.mu.Unlock()
 		close(ch)
@@ -251,28 +316,44 @@ func (m *Manager) startAsync(c Config, retry bool) chan struct{} {
 	return ch
 }
 
-// lost is called when a running server stops by itself.
-func (m *Manager) lost(id string, cl *client, err error) {
+// lost is called when a running server stops by itself: it's started again in the background,
+// right away the first time, so it's ready for the next question.
+func (m *Manager) lost(c Config, cl *client, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.clients[id] != cl {
+	if m.clients[c.ID] != cl {
 		return
 	}
-	delete(m.clients, id)
-	if st := m.states[id]; st != nil {
-		st.state, st.lastTry = "error", time.Now()
-		if err != nil {
-			st.err = err.Error()
-		}
-		st.log = cl.logText()
+	delete(m.clients, c.ID)
+	st := m.states[c.ID]
+	if st == nil || m.closed {
+		return
 	}
+	st.state, st.lastTry = "error", time.Now()
+	if err != nil {
+		st.err = err.Error()
+	}
+	st.log = cl.logText()
+	if time.Since(st.ready) > time.Minute {
+		st.fails = 0 // it had been running fine
+	}
+	st.fails++
+	d := backoff(st.fails)
+	if st.fails == 1 {
+		d = time.Second
+	}
+	log.Printf("mcp: %s stopped (%s); starting it again in %s", c.Name, st.err, d)
+	m.tryAgainLater(st, c, d)
 }
 
-// Restart reconnects one server.
+// Restart reconnects one server, straight away.
 func (m *Manager) Restart(id string) {
 	m.mu.Lock()
 	cl := m.clients[id]
 	delete(m.clients, id)
+	if st := m.states[id]; st != nil {
+		st.fails, st.nextTry = 0, time.Time{}
+	}
 	m.mu.Unlock()
 	if cl != nil {
 		cl.close()
@@ -287,6 +368,12 @@ func (m *Manager) Restart(id string) {
 // StopAll closes every server (when Kaffeprat quits).
 func (m *Manager) StopAll() {
 	m.mu.Lock()
+	m.closed = true
+	for _, st := range m.states {
+		if st.retry != nil {
+			st.retry.Stop()
+		}
+	}
 	list := make([]*client, 0, len(m.clients))
 	for id, cl := range m.clients {
 		list = append(list, cl)
@@ -311,6 +398,9 @@ func (m *Manager) Statuses() []Status {
 		s := Status{ID: c.ID, State: "off", Tools: []ToolInfo{}}
 		if st := m.states[c.ID]; st != nil && c.Enabled {
 			s.State, s.Error, s.Log = st.state, st.err, st.log
+			if st.state == "error" && time.Now().Before(st.nextTry) {
+				s.RetryIn = int(time.Until(st.nextTry).Seconds()) + 1
+			}
 		}
 		if cl := m.clients[c.ID]; cl != nil {
 			s.State, s.Server = "ready", cl.info
@@ -328,20 +418,17 @@ func (m *Manager) Statuses() []Status {
 
 // Tools lists the tools a person may use. Servers that are still starting get up to wait to finish.
 func (m *Manager) Tools(ctx context.Context, admin bool, wait time.Duration) []Tool {
-	var cfgs []Config
-	for _, c := range m.Configs() {
-		if c.Enabled && (admin || c.Everyone) && !(m.Mobile && c.Transport == "stdio") {
-			cfgs = append(cfgs, c)
-		}
-	}
+	cfgs := m.usable(admin)
 	if len(cfgs) == 0 {
 		return nil
 	}
-	// Start all eligible servers together. A single time.After value can only
-	// be received once, so previously a second slow server could block forever.
+	// Servers starting for the first time since Kaffeprat opened get a moment to finish. One
+	// that failed before, or stopped, carries on starting in the background for the next
+	// question instead of holding this one up.
 	var starting []chan struct{}
 	for _, c := range cfgs {
-		if ch := m.startAsync(c, false); ch != nil && wait > 0 {
+		first := m.firstStart(c.ID)
+		if ch := m.startAsync(c, false); ch != nil && wait > 0 && first {
 			starting = append(starting, ch)
 		}
 	}
@@ -384,6 +471,45 @@ func (m *Manager) Tools(ctx context.Context, admin bool, wait time.Duration) []T
 	return out
 }
 
+func (m *Manager) usable(admin bool) []Config {
+	var out []Config
+	for _, c := range m.Configs() {
+		if m.runnable(c) && (admin || c.Everyone) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// firstStart says whether a server hasn't started yet since Kaffeprat opened, and hasn't failed.
+func (m *Manager) firstStart(id string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.clients[id]; ok {
+		return false
+	}
+	st := m.states[id]
+	return st == nil || (st.ready.IsZero() && st.fails == 0)
+}
+
+// Warming says whether a reply would wait for a tool server: one is starting for the first time
+// since Kaffeprat opened.
+func (m *Manager) Warming(admin bool) bool {
+	for _, c := range m.usable(admin) {
+		if !m.firstStart(c.ID) {
+			continue
+		}
+		m.mu.Lock()
+		st := m.states[c.ID]
+		starting := st == nil || st.starting != nil
+		m.mu.Unlock()
+		if starting {
+			return true
+		}
+	}
+	return false
+}
+
 // ErrTool marks a problem the model should be told about (rather than the person).
 var ErrTool = errors.New("tool error")
 
@@ -399,6 +525,7 @@ func (m *Manager) Call(ctx context.Context, t Tool, args json.RawMessage) (text 
 				if ch := m.startAsync(c, true); ch != nil {
 					select {
 					case <-ch:
+					case <-time.After(20 * time.Second):
 					case <-ctx.Done():
 						return "", false, ctx.Err()
 					}

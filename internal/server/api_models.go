@@ -227,14 +227,18 @@ func (s *Server) handleEngineInstall(w http.ResponseWriter, r *http.Request, u *
 
 func (s *Server) handleEngineLimits(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var in struct {
-		MaxLoaded   int `json:"maxLoaded"`
-		IdleMinutes int `json:"idleMinutes"`
+		MaxLoaded   int  `json:"maxLoaded"`
+		IdleMinutes *int `json:"idleMinutes"` // 0: keep models loaded until Kaffeprat closes
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.Eng.SetLimits(in.MaxLoaded, in.IdleMinutes)
+	idle := -1
+	if in.IdleMinutes != nil {
+		idle = max(*in.IdleMinutes, 0)
+	}
+	s.Eng.SetLimits(in.MaxLoaded, idle)
 	writeJSON(w, http.StatusOK, s.Eng.Status())
 }
 

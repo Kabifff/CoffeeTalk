@@ -563,11 +563,28 @@ func TestToolsInChat(t *testing.T) {
 		t.Fatalf("didn't finish: %+v", evs)
 	}
 	m := last.Message
-	if m.Content != "Let me check. The clock says: It is 9:41 AM in Saint Paul." {
-		t.Fatalf("content: %q", m.Content)
+	// "Let me check." came before the tool call: it's thinking out loud, not part of the answer.
+	if m.Content != "The clock says: It is 9:41 AM in Saint Paul." || !strings.Contains(m.Reasoning, "Let me check.") {
+		t.Fatalf("content: %q, thinking: %q", m.Content, m.Reasoning)
 	}
-	if len(m.Parts) != 3 || m.Parts[1].Tool == nil || m.Parts[1].Tool.Status != "done" || m.Parts[1].Tool.Server != "Clock" {
+	if len(m.Parts) != 2 || m.Parts[0].Tool == nil || m.Parts[0].Tool.Status != "done" || m.Parts[0].Tool.Server != "Clock" {
 		t.Fatalf("parts: %+v", m.Parts)
+	}
+	// What a page shows as it streams (words, then the aside taking them back) is the saved answer.
+	var shown string
+	for _, e := range evs {
+		switch e.Type {
+		case "delta":
+			shown += e.Text
+		case "aside":
+			if !strings.HasSuffix(shown, e.Text) {
+				t.Fatalf("aside %q doesn't match the end of %q", e.Text, shown)
+			}
+			shown = strings.TrimSuffix(shown, e.Text)
+		}
+	}
+	if shown != m.Content {
+		t.Fatalf("streamed %q, saved %q", shown, m.Content)
 	}
 
 	// "Always allow" sticks: the next question runs the tool without asking, and the saved
@@ -595,7 +612,7 @@ func TestToolsInChat(t *testing.T) {
 		}
 	})
 	last = evs[len(evs)-1]
-	if last.Type != "done" || last.Message.Parts[1].Tool.Status != "denied" || !strings.Contains(last.Message.Content, "Not run") {
+	if last.Type != "done" || last.Message.Parts[0].Tool.Status != "denied" || !strings.Contains(last.Message.Content, "Not run") {
 		t.Fatalf("denied: %+v", last.Message)
 	}
 
@@ -969,8 +986,8 @@ func TestQuickRepliesAndHistory(t *testing.T) {
 		{Role: "user", Content: "thanks"},
 	}
 	body := s.buildRequest(c, &store.Model{}, history, false, true)
-	kwargs, ok := body["chat_template_kwargs"].(map[string]bool)
-	if !ok || kwargs["enable_thinking"] || body["max_tokens"] != float64(123) {
+	kwargs, ok := body["chat_template_kwargs"].(map[string]any)
+	if !ok || kwargs["enable_thinking"] != false || kwargs["reasoning_effort"] != "low" || body["max_tokens"] != float64(123) {
 		t.Fatalf("quick settings: %+v", body)
 	}
 	msgs := body["messages"].([]map[string]any)

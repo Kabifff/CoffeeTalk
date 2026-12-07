@@ -30,13 +30,16 @@ It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source
 
 ## Getting quicker chat replies
 
-Kaffeprat asks supported models to skip extended thinking by default. For harder questions, open **Chat options** and check **Use the model’s usual thinking mode**. This setting follows the chat across devices. The wrench in the message box turns tools off when you only need conversation.
+- **The model stays loaded** until Kaffeprat closes, so only the first question after opening waits for it to load. To free your graphics card for games when nobody is chatting, pick **Settings → Engine → Unload a model → After 15 minutes unused** (or another time).
+- **Tools stay running too.** Web search, reading pages and the other tool servers start when Kaffeprat opens and keep running. If one stops or can't start, Kaffeprat starts it again by itself in the background (waiting a little longer after each failure), and replies don't wait for it. Only a question asked the moment Kaffeprat opens waits a few seconds for them. **Tools** shows how each one is doing.
+- **Quick thinking by default.** Kaffeprat asks models that think before answering to keep it short (gpt-oss thinks briefly; Qwen, Gemma and DeepSeek skip it). For harder questions, open **Chat options** and check **Use the model’s usual thinking mode**. The wrench in the message box turns tools off when you only need conversation.
+- **Every reply ends in words.** If a model keeps asking for tools, after a few rounds it's told to answer with what it has. What it says to itself before using a tool ("Let me look that up") goes under **Thought it through**, and the tools it used are under **Tool details**, so the reply is just the answer.
 
-For a quick speed check, ask two short questions in the same chat with tools off. The time to first text under a new reply includes loading the model, processing the question and waiting for the network. A slow first question followed by a quick second one often means the model was loading. If words still appear slowly, check **Settings → Engine** and compare a smaller model. The tokens per second figure comes from the engine. First-text times are measured on the device that sent the message and reset when the page reloads.
+The numbers under a reply show the time to its first words (loading the model, reading the question and any tools) and how fast the engine wrote. If words still appear slowly, check **Settings → Engine** and try a smaller model.
 
-Open **Tool details** below a reply to review completed calls. Requests for permission stay visible. Older chats with no written answer show a short saved result when available. In the Windows app, right-click an input to cut, copy or paste, or select part of an answer and right-click to copy it.
+**Right-click** in the Windows app for **Cut, Copy, Paste and Select all**; Select all on an answer picks just that answer. Shift + right-click shows the built-in menu instead (with spelling suggestions).
 
-On Android, the app shows a temporary notification while receiving a reply from your computer. Tap it to return to the chat. The microphone pauses when you leave the app. If the connection drops, the computer can still finish and save the answer.
+On Android, the app shows a temporary notification while receiving a reply from your computer. Tap it to return to the chat. The microphone pauses when you leave the app. If the connection drops, the computer still finishes and saves the answer, and it's there when you come back.
 
 ## Free forever
 

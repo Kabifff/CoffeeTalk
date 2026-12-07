@@ -197,6 +197,9 @@ func open(opts config.Options) (*app, error) {
 	port, _ := strconv.Atoi(portStr)
 	a := &app{opts: opts, st: st, port: port}
 	a.eng = engine.New(opts.EngineDir(), opts.LlamaServer, st)
+	if opts.Mobile && st.GetSetting("engine.idleMinutes", "") == "" {
+		a.eng.IdleTimeout = 15 * time.Minute // on a phone, give memory and battery back when idle
+	}
 	a.eng.ArchiveDir = opts.ArchivesDir()
 	a.mods = models.NewManager(opts.ModelsDir(), st)
 	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())

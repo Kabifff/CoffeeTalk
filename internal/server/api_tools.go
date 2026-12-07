@@ -141,12 +141,11 @@ func (s *Server) toolsFor(ctx context.Context, o replyOpts, emit func(event)) []
 	if len(s.MCP.Configs()) == 0 {
 		return nil
 	}
-	wait := 2 * time.Second // slow servers keep starting for the next turn
-	for _, st := range s.MCP.Statuses() {
-		if st.State == "starting" {
-			emit(event{Type: "status", Text: "Getting tools ready…"})
-			break
-		}
+	// Tool servers keep running between questions. Only right after Kaffeprat opens does a
+	// question wait (briefly) for them; a slow or broken one never holds a reply up.
+	wait := 6 * time.Second
+	if s.MCP.Warming(o.User.IsAdmin) {
+		emit(event{Type: "status", Text: "Getting tools ready…"})
 	}
 	tools := s.MCP.Tools(ctx, o.User.IsAdmin, wait)
 	if !o.Voice {
