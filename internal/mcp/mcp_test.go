@@ -137,3 +137,17 @@ func TestMissingProgram(t *testing.T) {
 		t.Fatalf("want a clear error, got %+v", st)
 	}
 }
+
+func TestToolsShareOneStartupDeadline(t *testing.T) {
+	m := New(t.TempDir(), false, &memSettings{m: map[string]string{
+		"mcp.servers": `[{"id":"a","enabled":true},{"id":"b","enabled":true}]`,
+	}})
+	for _, id := range []string{"a", "b"} {
+		m.states[id] = &state{starting: make(chan struct{})}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if tools := m.Tools(ctx, true, 20*time.Millisecond); len(tools) != 0 || ctx.Err() != nil {
+		t.Fatalf("chat waited for the outer context instead of the shared startup deadline: %v", ctx.Err())
+	}
+}

@@ -75,6 +75,25 @@ func fakeLlama() {
 		lastMsg := req.Messages[len(req.Messages)-1]
 		last := fmt.Sprint(lastMsg["content"])
 		reply := "You said: " + last
+		// Exercise templates that return thinking or tool calls but no answer.
+		var question string
+		for _, msg := range req.Messages {
+			if msg["role"] == "user" {
+				question, _ = msg["content"].(string)
+			}
+		}
+		final := strings.Contains(fmt.Sprint(req.Messages[0]["content"]), "Write a final answer")
+		if question == "always empty" || (question == "only thinking" && !final) ||
+			(question == "empty after tool" && lastMsg["role"] == "tool" && !final) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: "+`{"choices":[{"delta":{"reasoning_content":"private thought"}}]}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
+		if len(req.Tools) > 0 && (question == "repeat tool" || question == "empty after tool") {
+			w.Header().Set("Content-Type", "text/event-stream")
+			fmt.Fprint(w, "data: "+`{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call","function":{"name":"get_time","arguments":"{}"}}]}}]}`+"\n\ndata: [DONE]\n\n")
+			return
+		}
 		if lastMsg["role"] == "tool" {
 			reply = "The clock says: " + last
 		} else if strings.Contains(last, "what time") {
@@ -552,7 +571,7 @@ func TestToolsInChat(t *testing.T) {
 	}
 
 	// "Always allow" sticks: the next question runs the tool without asking, and the saved
-	// tool call goes back to the model as history.
+	// written answer goes back to the model as history.
 	evs = admin.stream(chat.ID, map[string]any{"content": "and what time is it now?"}, func(ev event) {
 		if ev.Type == "tool" && ev.Tool.Status == "asking" {
 			t.Error("asked again after always-allow")
@@ -885,5 +904,93 @@ func TestFolders(t *testing.T) {
 	}
 	if _, err := os.Stat(newTemp); err == nil {
 		t.Fatal("the emptied old temporary files folder was left behind")
+	}
+}
+
+func TestWrittenAnswerRecovery(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	model := h.addModel(t)
+	self, _ := os.Executable()
+	cfg := mcp.Config{Name: "Clock", Transport: "stdio", Command: self, Env: map[string]string{"KP_FAKE_MCP": "1"}, Enabled: true, AutoApprove: true}
+	if _, err := h.srv.MCP.SaveConfigs([]mcp.Config{cfg}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		question, want string
+		uses           int
+	}{
+		{"repeat tool", "9:41 AM", 1},
+		{"empty after tool", "9:41 AM", 1},
+		{"only thinking", "You said: only thinking", 0},
+		{"always empty", "no written answer", 0},
+	} {
+		t.Run(tc.question, func(t *testing.T) {
+			var chat store.Chat
+			admin.do("POST", "/api/chats", map[string]string{"model": model}, &chat)
+			evs := admin.stream(chat.ID, map[string]any{"content": tc.question}, nil)
+			var deltas strings.Builder
+			var calls, retries int
+			for _, e := range evs {
+				switch {
+				case e.Type == "delta":
+					deltas.WriteString(e.Text)
+				case e.Type == "tool" && e.Tool.Status == "done":
+					calls++
+				case e.Type == "status" && e.Text == "Writing the answer…":
+					retries++
+				}
+			}
+			last := evs[len(evs)-1]
+			if last.Type != "done" || calls != tc.uses || retries != 1 || !strings.Contains(deltas.String(), tc.want) || strings.Contains(deltas.String(), "private thought") {
+				t.Fatalf("events: %+v", evs)
+			}
+			msgs, err := h.st.Messages(chat.ID)
+			if err != nil || len(msgs) != 2 || msgs[1].Content != deltas.String() || last.Message.Content != msgs[1].Content {
+				t.Fatalf("saved answer differs from stream: %+v %v", msgs, err)
+			}
+			if calls > 0 && (len(msgs[1].Parts) != 2 || msgs[1].Parts[1].Text != msgs[1].Content) {
+				t.Fatalf("missing answer after tools: %+v", msgs[1].Parts)
+			}
+		})
+	}
+}
+
+func TestQuickRepliesAndHistory(t *testing.T) {
+	s := &Server{}
+	c := &store.Chat{SystemPrompt: "Be friendly.", Params: `{"max_tokens":123}`}
+	history := []store.Message{
+		{Role: "user", Content: "when?"},
+		{Role: "assistant", Content: "Noon.", Parts: []store.Part{
+			{Type: "tool", Tool: &store.ToolUse{Result: strings.Repeat("large search", 5000)}},
+			{Type: "text", Text: "Noon."},
+		}},
+		{Role: "user", Content: "thanks"},
+	}
+	body := s.buildRequest(c, &store.Model{}, history, false, true)
+	kwargs, ok := body["chat_template_kwargs"].(map[string]bool)
+	if !ok || kwargs["enable_thinking"] || body["max_tokens"] != float64(123) {
+		t.Fatalf("quick settings: %+v", body)
+	}
+	msgs := body["messages"].([]map[string]any)
+	if len(msgs) != 4 || msgs[2]["content"] != "Noon." {
+		t.Fatalf("expected concise history, got %d messages", len(msgs))
+	}
+	c.Params = `{"thinking":true}`
+	if body := s.buildRequest(c, &store.Model{}, history, false, false); body["chat_template_kwargs"] != nil || body["thinking"] != nil {
+		t.Fatalf("model default overridden: %+v", body)
+	}
+}
+
+func TestDuplicateToolArguments(t *testing.T) {
+	seen := make(map[string]bool)
+	calls := []toolCall{
+		{ID: "one", Name: "lookup", Args: `{"a":1,"b":2}`},
+		{ID: "two", Name: "lookup", Args: `{ "b":2, "a":1 }`},
+		{ID: "three", Name: "lookup", Args: `{"a":2,"b":2}`},
+	}
+	if got := newToolCalls(calls, seen); len(got) != 2 || got[1].ID != "three" {
+		t.Fatalf("unique calls: %v", got)
 	}
 }

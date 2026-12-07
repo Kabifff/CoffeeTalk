@@ -28,6 +28,16 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 
 It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
 
+## Getting quicker chat replies
+
+Kaffeprat asks supported models to skip extended thinking by default. For harder questions, open **Chat options** and check **Use the model’s usual thinking mode**. This setting follows the chat across devices. The wrench in the message box turns tools off when you only need conversation.
+
+For a quick speed check, ask two short questions in the same chat with tools off. The time to first text under a new reply includes loading the model, processing the question and waiting for the network. A slow first question followed by a quick second one often means the model was loading. If words still appear slowly, check **Settings → Engine** and compare a smaller model. The tokens per second figure comes from the engine. First-text times are measured on the device that sent the message and reset when the page reloads.
+
+Open **Tool details** below a reply to review completed calls. Requests for permission stay visible. Older chats with no written answer show a short saved result when available. In the Windows app, right-click an input to cut, copy or paste, or select part of an answer and right-click to copy it.
+
+On Android, the app shows a temporary notification while receiving a reply from your computer. Tap it to return to the chat. The microphone pauses when you leave the app. If the connection drops, the computer can still finish and save the answer.
+
 ## Free forever
 
 Kaffeprat has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. It's licensed under the [GNU AGPL-3.0](LICENSE): anyone may use, study, change and share it, and anyone who shares a changed version, including running it as an online service, must share their source code too.

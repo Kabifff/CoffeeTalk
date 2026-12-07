@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
     /** The page now showing; the bridge only answers the app's own start page. */
     @Volatile private var currentUrl = ""
+    private var replying = false
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private val prefs by lazy { getSharedPreferences("kaffeprat", MODE_PRIVATE) }
 
@@ -161,7 +162,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         web.evaluateJavascript("window.kaffepratPaused && kaffepratPaused()", null)
-        Updater.onAppHidden(this)
+        // A quiet update would kill the process in the middle of a reply.
+        if (!replying) Updater.onAppHidden(this)
     }
 
     private var updateAfterPermission = false
@@ -178,7 +180,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun setReplyActive(active: Boolean) {
+        if (replying == active) return
+        replying = active
+        // The on-phone engine already has its own foreground service.
+        val service = Intent(this, ReplyService::class.java)
+        if (!active) {
+            stopService(service)
+        } else if (!currentUrl.startsWith(LocalServerService.URL_LOCAL)) {
+            // The user may have switched apps just as the message was sent.
+            runCatching { startForegroundService(service) }
+        }
+    }
+
     override fun onDestroy() {
+        setReplyActive(false)
         voice.close()
         super.onDestroy()
     }
@@ -369,6 +385,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+            setReplyActive(false)
             currentUrl = url
         }
 
@@ -406,6 +423,14 @@ class MainActivity : ComponentActivity() {
             if (host == "127.0.0.1" || host == "localhost") return true
             if (Computers.indexOf(this@MainActivity, currentUrl) >= 0) return true
             return prefs.getString("last", "")?.let { Uri.parse(it).host == host } == true
+        }
+
+        @JavascriptInterface fun replyActive(active: Boolean) {
+            val page = currentUrl
+            if (allowed() || !trusted()) return
+            runOnUiThread {
+                if (!isDestroyed && currentUrl == page) setReplyActive(active)
+            }
         }
 
         @JavascriptInterface fun micStart(): Boolean {
