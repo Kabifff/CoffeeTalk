@@ -123,6 +123,7 @@ func TestAllTransports(t *testing.T) {
 
 func TestMissingProgram(t *testing.T) {
 	m := New(t.TempDir(), false, &memSettings{m: map[string]string{}})
+	defer m.StopAll()
 	_, err := m.SaveConfigs([]Config{{Name: "Nope", Command: "kaffeprat-no-such-program", Enabled: true}})
 	if err != nil {
 		t.Fatal(err)
@@ -149,5 +150,72 @@ func TestToolsShareOneStartupDeadline(t *testing.T) {
 	defer cancel()
 	if tools := m.Tools(ctx, true, 20*time.Millisecond); len(tools) != 0 || ctx.Err() != nil {
 		t.Fatalf("chat waited for the outer context instead of the shared startup deadline: %v", ctx.Err())
+	}
+}
+
+// A tool server that stops by itself is started again in the background, so it's ready for the
+// next question without anyone waiting.
+func TestStoppedServerComesBack(t *testing.T) {
+	self, _ := os.Executable()
+	m := New(t.TempDir(), false, &memSettings{m: map[string]string{}})
+	defer m.StopAll()
+	if _, err := m.SaveConfigs([]Config{{Name: "Program", Transport: "stdio", Command: self, Env: map[string]string{"KP_FAKE_MCP": "1"}, Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if tools := m.Tools(ctx, true, 20*time.Second); len(tools) == 0 {
+		t.Fatalf("not ready: %+v", m.Statuses())
+	}
+	id := m.Configs()[0].ID
+	m.mu.Lock()
+	cl := m.clients[id]
+	m.mu.Unlock()
+	cl.close() // as if it crashed
+
+	deadline := time.Now().Add(15 * time.Second)
+	for m.Statuses()[0].State != "ready" {
+		if time.Now().After(deadline) {
+			t.Fatalf("didn't come back: %+v", m.Statuses())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if m.Warming(true) {
+		t.Fatal("a server that started before isn't warming up")
+	}
+	start := time.Now()
+	if tools := m.Tools(ctx, true, 20*time.Second); len(tools) == 0 || time.Since(start) > time.Second {
+		t.Fatalf("tools after the restart: %d in %s", len(tools), time.Since(start))
+	}
+}
+
+// A server that fails to start doesn't hold up replies; it's tried again later, waiting longer
+// each time, until its settings are saved again.
+func TestFailingServerDoesNotHoldUpReplies(t *testing.T) {
+	m := New(t.TempDir(), false, &memSettings{m: map[string]string{}})
+	defer m.StopAll()
+	if _, err := m.SaveConfigs([]Config{{Name: "Nope", Command: "kaffeprat-no-such-program", Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for m.Statuses()[0].State != "error" {
+		if time.Now().After(deadline) {
+			t.Fatalf("never failed: %+v", m.Statuses())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if st := m.Statuses()[0]; st.RetryIn < 1 || st.RetryIn > 6 {
+		t.Fatalf("first retry should be in about 5 seconds: %+v", st)
+	}
+	start := time.Now()
+	if m.Warming(true) || len(m.Tools(context.Background(), true, 20*time.Second)) != 0 || time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("a reply waited %s for a broken server", time.Since(start))
+	}
+	for i, want := range []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second} {
+		if got := backoff(i + 1); got != want {
+			t.Fatalf("failure %d: wait %s, want %s", i+1, got, want)
+		}
+	}
+	if backoff(50) != 10*time.Minute {
+		t.Fatalf("longest wait %s", backoff(50))
 	}
 }

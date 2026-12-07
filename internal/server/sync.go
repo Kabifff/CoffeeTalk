@@ -28,7 +28,7 @@ type syncEvent struct {
 	Type    string         `json:"type"` // hello, chats, chat, message, reply, assistants
 	ChatID  string         `json:"chatId,omitempty"`
 	Deleted bool           `json:"deleted,omitempty"`
-	Kind    string         `json:"kind,omitempty"` // reply: start, status, delta, reasoning, tool, done, error
+	Kind    string         `json:"kind,omitempty"` // reply: start, status, delta, aside, reasoning, tool, done, error
 	Offset  int            `json:"offset"`         // delta and reasoning: where Text goes in the reply so far
 	Text    string         `json:"text,omitempty"` // the words, a status line or an error
 	Message *store.Message `json:"message,omitempty"`
@@ -219,6 +219,19 @@ func (lw *liveWriter) add(e event) {
 		}
 		lw.content.WriteString(e.Text)
 		lr.Status = ""
+	case "aside":
+		// Words before a tool call move from the reply to its thinking (a reasoning event follows).
+		all := lw.content.String()
+		if !strings.HasSuffix(all, e.Text) {
+			h.mu.Unlock()
+			return
+		}
+		lw.content.Reset()
+		lw.content.WriteString(strings.TrimSuffix(all, e.Text))
+		for _, r := range e.Text {
+			lw.contentUnits -= utf16.RuneLen(r)
+		}
+		ev.Offset, ev.Text = lw.contentUnits, e.Text
 	case "reasoning":
 		ev.Offset, ev.Text = lw.reasoningUnits, e.Text
 		for _, r := range e.Text {

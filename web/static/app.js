@@ -720,7 +720,7 @@
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
-        if (content) renderMD(body, content);
+        renderMD(body, content);
         thinkBox.textContent = reasoning; scrollDown();
       });
     };
@@ -765,6 +765,9 @@
             case 'status': statusLine.style.display = ''; statusLine.lastChild.textContent = ev.text; break;
             case 'start': statusLine.lastChild.textContent = 'Thinking…'; break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
+            // Words written just before a tool call were the model thinking out loud: they move
+            // to the thinking (a reasoning event follows), so the reply is only the written answer.
+            case 'aside': if (content.endsWith(ev.text)) content = content.slice(0, -ev.text.length); draw(); break;
             case 'delta': {
               content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through';
               draw(); break;
@@ -946,7 +949,7 @@
         renderTools(w.details, w.tools.map((t) => t.tool), w.chatId, true);
         w.toolsDirty = false;
       }
-      if (w.content) renderMD(w.body, w.content);
+      renderMD(w.body, w.content);
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
@@ -979,6 +982,9 @@
       case 'delta':
         if (off > w.content.length) { reloadChat(); return; } // missed a piece: load it as it stands
         w.content = w.content.slice(0, off) + ev.text; w.status = ''; break;
+      case 'aside':
+        if (off > w.content.length) { reloadChat(); return; }
+        w.content = w.content.slice(0, off); break;
       case 'reasoning':
         if (off > w.reasoning.length) { reloadChat(); return; }
         w.reasoning = w.reasoning.slice(0, off) + ev.text; w.status = ''; break;
@@ -1015,6 +1021,88 @@
     if (hiddenAt) { catchUp(); hiddenAt = 0; }
   };
   window.addEventListener('online', () => { if (state.user) catchUp(); });
+
+  // ---------- right-click menu (the Windows app) ----------
+  // The Windows app's window has no browser around it, so Kaffeprat brings the usual right-click
+  // menu: Cut, Copy, Paste and Select all. Shift + right-click shows the built-in one instead
+  // (with spelling suggestions). In a browser, the browser's own menu is used.
+  const inWindowsApp = () => typeof window.kaffepratShow === 'function';
+  let ctxMenu = null;
+  function closeMenu() { if (ctxMenu) { ctxMenu.remove(); ctxMenu = null; } }
+  function textField(el) {
+    const f = el && el.closest ? el.closest('textarea, input, [contenteditable="true"], [contenteditable=""]') : null;
+    if (!f || (f.tagName === 'INPUT' && !/^(text|search|email|url|tel|password|number)$/i.test(f.type || 'text'))) return null;
+    return f;
+  }
+  function selectAllIn(field, target) {
+    if (field) { field.focus(); if (field.select) field.select(); else document.execCommand('selectAll'); return; }
+    // The words of the message that was right-clicked, or else the whole page's main part.
+    const area = target.closest('.msg .md, .msg details.thinking > div, .msg .bubble') || $('#msgs') || $('#main') || document.body;
+    const r = document.createRange();
+    r.selectNodeContents(area);
+    const sel = window.getSelection();
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+  function showMenu(x, y, items) {
+    closeMenu();
+    const buttons = [];
+    ctxMenu = h('div', { class: 'ctx-menu', role: 'menu' }, items.map((it) => {
+      if (!it) return h('div', { class: 'ctx-sep', role: 'separator' });
+      const [label, keys, enabled, run] = it;
+      const b = h('button', { type: 'button', role: 'menuitem', disabled: !enabled }, h('span', {}, label), keys ? h('span', { class: 'keys' }, keys) : null);
+      // mousedown would move the focus (and the selection) away from what was right-clicked.
+      b.addEventListener('mousedown', (e) => e.preventDefault());
+      b.addEventListener('click', () => { closeMenu(); Promise.resolve().then(run).catch((e) => toast(e.message || 'That didn’t work', 'err')); });
+      if (enabled) buttons.push(b);
+      return b;
+    }));
+    ctxMenu.addEventListener('keydown', (e) => {
+      const i = buttons.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = buttons.length;
+        buttons[(i + (e.key === 'ArrowDown' ? 1 : n - 1) + n) % n]?.focus();
+      } else if (e.key === 'Escape') { e.preventDefault(); closeMenu(); }
+    });
+    document.body.append(ctxMenu);
+    const w = ctxMenu.offsetWidth, hgt = ctxMenu.offsetHeight;
+    ctxMenu.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + 'px';
+    ctxMenu.style.top = Math.max(4, Math.min(y, innerHeight - hgt - 4)) + 'px';
+  }
+  document.addEventListener('contextmenu', (e) => {
+    if (!inWindowsApp() || e.shiftKey) return;
+    e.preventDefault();
+    const field = textField(e.target);
+    const sel = window.getSelection();
+    let chosen = '', start = 0, end = 0;
+    if (field && 'selectionStart' in field && field.selectionStart !== null) {
+      start = field.selectionStart; end = field.selectionEnd;
+      chosen = field.value.slice(start, end);
+    } else if (sel && !sel.isCollapsed) chosen = sel.toString();
+    const secret = field && field.type === 'password';
+    const canEdit = !!field && !field.readOnly && !field.disabled;
+    const restore = () => { field.focus(); if (field.setSelectionRange) field.setSelectionRange(start, end); };
+    const link = e.target.closest && e.target.closest('a[href]');
+    const items = [
+      ['Cut', 'Ctrl+X', canEdit && !secret && chosen !== '', async () => {
+        await navigator.clipboard.writeText(chosen);
+        restore(); document.execCommand('delete');
+      }],
+      ['Copy', 'Ctrl+C', !secret && chosen !== '', () => navigator.clipboard.writeText(chosen)],
+      ['Paste', 'Ctrl+V', canEdit, async () => {
+        const text = await navigator.clipboard.readText();
+        restore(); document.execCommand('insertText', false, text);
+      }],
+      null,
+      ['Select all', 'Ctrl+A', true, () => selectAllIn(field, e.target)],
+    ];
+    if (link) items.unshift(['Copy link address', '', true, () => navigator.clipboard.writeText(link.href)], null);
+    showMenu(e.clientX, e.clientY, items);
+  });
+  ['mousedown', 'wheel', 'resize', 'blur'].forEach((ev) => window.addEventListener(ev, (e) => {
+    if (ctxMenu && !(e.target instanceof Node && ctxMenu.contains(e.target))) closeMenu();
+  }, true));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
 
   // ---------- voice ----------
   const voicePref = (k, d) => { const v = localStorage.getItem('kp_' + k); return v === null ? d : v; };
@@ -1562,7 +1650,8 @@
           h('span', { class: 'row', style: { gap: '.4em', fontWeight: 700, fontSize: '.88rem' } }, h('span', { class: 'dot ' + dot }), label),
           h('label', { class: 'switch' }, on, '')),
         h('div', { class: 'hint mono' }, c.transport === 'http' ? c.url : [c.command, ...(c.args || [])].join(' ')),
-        st.error ? h('div', { class: 'callout', style: { marginTop: '.5em' } }, st.error) : null,
+        st.error ? h('div', { class: 'callout', style: { marginTop: '.5em' } }, st.error,
+          st.retryIn ? h('div', { class: 'hint' }, 'Kaffeprat will try again by itself in ' + (st.retryIn < 90 ? st.retryIn + ' seconds' : Math.round(st.retryIn / 60) + ' minutes') + '. Replies don’t wait for it.') : null) : null,
         st.tools.length ? h('details', {}, h('summary', {}, 'Tools: ' + st.tools.map((t) => t.name).join(', ')), h('ul', { class: 'tool-list' }, st.tools.map((t) => h('li', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.description))))) : null,
         h('div', { class: 'row', style: { marginTop: '.6em', flexWrap: 'wrap' } },
           h('span', { class: 'pill' + (c.everyone ? ' river' : ' grey') }, c.everyone ? 'Everyone can use it' : 'Admins only'),
@@ -2112,11 +2201,14 @@
   }
   function limitsRow(e) {
     const max = h('input', { class: 'input', type: 'number', min: '1', max: '8', value: e.maxLoaded });
-    const idle = h('input', { class: 'input', type: 'number', min: '1', value: e.idleMinutes });
-    return h('div', { style: { marginTop: '1rem' } }, h('div', { class: 'row', style: { alignItems: 'flex-end' } },
-      h('div', { style: { flex: 1 } }, field('Models loaded at once', max)), h('div', { style: { flex: 1 } }, field('Unload after (minutes unused)', idle)),
+    // 0 keeps a model loaded until Kaffeprat closes, so replies start straight away.
+    const choices = [[0, 'Never (keep it ready until Kaffeprat closes)'], [5, 'After 5 minutes unused'], [15, 'After 15 minutes unused'], [30, 'After 30 minutes unused'], [60, 'After 1 hour unused']];
+    if (!choices.some(([m]) => m === e.idleMinutes)) choices.push([e.idleMinutes, 'After ' + e.idleMinutes + ' minutes unused']);
+    const idle = h('select', { class: 'input' }, choices.map(([m, label]) => h('option', { value: m, selected: m === e.idleMinutes }, label)));
+    return h('div', { style: { marginTop: '1rem' } }, h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'wrap' } },
+      h('div', { style: { flex: 1, minWidth: '10em' } }, field('Models loaded at once', max)), h('div', { style: { flex: 2, minWidth: '14em' } }, field('Unload a model', idle)),
       h('button', { class: 'btn', style: { marginBottom: '1em' }, onclick: safe(async () => { await api('PUT', '/api/engine/limits', { maxLoaded: Number(max.value), idleMinutes: Number(idle.value) }); toast('Saved', 'good'); }) }, 'Save')),
-      h('p', { class: 'hint', style: { marginTop: 0 } }, 'Unloading frees your graphics card for games when nobody is chatting.'));
+      h('p', { class: 'hint', style: { marginTop: 0 } }, 'Keeping the model loaded means no waiting for it to load before an answer. Unloading frees your graphics card for games when nobody is chatting.'));
   }
   async function drawEngineProgress() {
     const box = $('#engine-progress');

@@ -418,3 +418,13 @@ dialog .dlg h2 { margin-bottom: .8rem; }
 /* ---------- reports ---------- */
 .report-text { max-height: 40vh; overflow: auto; white-space: pre-wrap; word-break: break-word; font-size: .8rem; margin: .5rem 0; }
 dialog details > summary { cursor: pointer; color: var(--muted); margin: .4rem 0; }
+
+/* The right-click menu in the Windows app. */
+.ctx-menu { position: fixed; z-index: 1000; min-width: 13.5em; padding: .3em; background: var(--card); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); font-size: .92rem; animation: pop .12s ease; }
+.ctx-menu button { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 2em; padding: .5em .8em;
+  border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ctx-menu button:hover:not(:disabled), .ctx-menu button:focus-visible { background: var(--accent-soft); outline: none; }
+.ctx-menu button:disabled { opacity: .45; cursor: default; }
+.ctx-menu .keys { color: var(--muted); font-size: .85em; }
+.ctx-sep { height: 1px; margin: .3em .5em; background: var(--line); }

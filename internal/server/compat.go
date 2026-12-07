@@ -168,8 +168,12 @@ func (s *Server) handleOllamaPs(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
 	for _, run := range s.Eng.Status().Running {
 		if m, err := s.St.GetModel(run.ModelID); err == nil {
+			expires := run.LastUsed.Add(s.Eng.IdleTimeout)
+			if s.Eng.IdleTimeout == 0 { // kept loaded until Kaffeprat closes
+				expires = run.LastUsed.AddDate(100, 0, 0)
+			}
 			out = append(out, map[string]any{"name": m.ID, "model": m.ID, "size": m.Size, "digest": m.ID, "details": ollamaDetails(*m),
-				"expires_at": run.LastUsed.Add(s.Eng.IdleTimeout).Format(time.RFC3339), "size_vram": 0})
+				"expires_at": expires.Format(time.RFC3339), "size_vram": 0})
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"models": out})

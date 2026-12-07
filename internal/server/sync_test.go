@@ -238,6 +238,20 @@ func TestLiveReplySnapshot(t *testing.T) {
 	if h.srv.hub.liveFor(chat.ID, chat.OwnerID+100) != nil {
 		t.Fatal("someone who can't read the chat sees its reply")
 	}
+
+	// Words before the next tool call move to the thinking, on every device.
+	lw.add(event{Type: "delta", Text: " Now the weather… "})
+	lw.add(event{Type: "aside", Text: " Now the weather… "})
+	lw.add(event{Type: "reasoning", Text: "Now the weather…"})
+	owner.do("GET", "/api/chats/"+chat.ID, nil, &got)
+	if lr := got.Live; lr == nil || lr.Content != "Let me check. It's noon." || lr.Reasoning != "Now the weather…" {
+		t.Fatalf("after the aside %+v", lr)
+	}
+	lw.add(event{Type: "delta", Text: " Sunny."})
+	owner.do("GET", "/api/chats/"+chat.ID, nil, &got)
+	if lr := got.Live; lr == nil || lr.Content != "Let me check. It's noon. Sunny." {
+		t.Fatalf("after more words %+v", lr)
+	}
 	lw.finish(nil)
 	got.Live = nil
 	owner.do("GET", "/api/chats/"+chat.ID, nil, &got)

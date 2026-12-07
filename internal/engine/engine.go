@@ -103,7 +103,7 @@ type Manager struct {
 	ArchiveDir  string        // where downloads wait to be unpacked (in the temporary files folder)
 	FixedBinary string        // set on Android, where the engine ships inside the app
 	MaxLoaded   int           // how many models may stay loaded at once
-	IdleTimeout time.Duration // unload a model after this long unused
+	IdleTimeout time.Duration // unload a model after this long unused; 0 keeps it until Kaffeprat closes
 	// OnCrash hears about a loaded model's engine stopping by itself (for crash reports).
 	OnCrash func(model string, err error, output string)
 	st      *store.Store
@@ -122,12 +122,14 @@ type loadCall struct {
 
 // New makes a manager and starts the idle unloader.
 func New(dir, fixed string, st *store.Store) *Manager {
-	m := &Manager{Dir: dir, FixedBinary: fixed, MaxLoaded: 1, IdleTimeout: 15 * time.Minute, st: st,
+	// A model stays loaded until Kaffeprat closes, so every question is answered straight away
+	// (Settings → Engine can unload it after a while instead, to free the graphics card).
+	m := &Manager{Dir: dir, FixedBinary: fixed, MaxLoaded: 1, st: st,
 		runners: map[string]*Runner{}, loading: map[string]*loadCall{}}
 	if n, err := strconv.Atoi(st.GetSetting("engine.maxLoaded", "1")); err == nil && n > 0 {
 		m.MaxLoaded = n
 	}
-	if n, err := strconv.Atoi(st.GetSetting("engine.idleMinutes", "15")); err == nil && n > 0 {
+	if n, err := strconv.Atoi(st.GetSetting("engine.idleMinutes", "0")); err == nil && n > 0 {
 		m.IdleTimeout = time.Duration(n) * time.Minute
 	}
 	go m.reaper()
@@ -209,7 +211,8 @@ func (m *Manager) Status() Status {
 	return s
 }
 
-// SetLimits changes how many models stay loaded and the idle timeout.
+// SetLimits changes how many models stay loaded and the idle timeout (0: keep them loaded until
+// Kaffeprat closes; below 0: leave it as it is).
 func (m *Manager) SetLimits(maxLoaded, idleMinutes int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -217,7 +220,7 @@ func (m *Manager) SetLimits(maxLoaded, idleMinutes int) {
 		m.MaxLoaded = maxLoaded
 		_ = m.st.SetSetting("engine.maxLoaded", strconv.Itoa(maxLoaded))
 	}
-	if idleMinutes > 0 {
+	if idleMinutes >= 0 {
 		m.IdleTimeout = time.Duration(idleMinutes) * time.Minute
 		_ = m.st.SetSetting("engine.idleMinutes", strconv.Itoa(idleMinutes))
 	}
@@ -580,7 +583,7 @@ func (m *Manager) reaper() {
 	for range time.Tick(30 * time.Second) {
 		m.mu.Lock()
 		for id, r := range m.runners {
-			if time.Since(r.LastUsed) > m.IdleTimeout {
+			if m.IdleTimeout > 0 && time.Since(r.LastUsed) > m.IdleTimeout {
 				m.stopLocked(id)
 			}
 		}

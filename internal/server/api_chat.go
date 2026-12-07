@@ -424,6 +424,27 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		segment.WriteString(text)
 		emit(event{Type: "delta", Text: text})
 	}
+	// Words written just before asking for a tool are the model thinking out loud ("Let me look
+	// that up"). They join its thinking, so the reply itself is only the written answer.
+	aside := func() string {
+		said := segment.String()
+		segment.Reset()
+		if said == "" {
+			return ""
+		}
+		all := content.String()
+		content.Reset()
+		content.WriteString(strings.TrimSuffix(all, said))
+		emit(event{Type: "aside", Text: said})
+		if t := strings.TrimSpace(said); t != "" {
+			if reasoning.Len() > 0 {
+				t = "\n\n" + t
+			}
+			reasoning.WriteString(t)
+			emit(event{Type: "reasoning", Text: t})
+		}
+		return said
+	}
 	for round := 0; ; round++ {
 		if round >= maxToolRounds {
 			finalAttempt = true
@@ -434,14 +455,19 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 			// Some templates keep requesting tools even after receiving the
 			// result. Give them one explicit, tools-free turn to write prose.
 			body["messages"] = answerMessages(base, extra)
-			body["chat_template_kwargs"] = map[string]bool{"enable_thinking": false}
+			body["chat_template_kwargs"] = quickThinking
 			emit(event{Type: "status", Text: "Writing the answer…"})
 		} else if len(tools) > 0 {
 			body["tools"] = toolDefs(tools)
 		}
 		before := segment.Len()
+		freshRound := reasoning.Len() > 0 // more thinking after a tool starts on a new paragraph
 		res, err := streamChat(ctx, runner.Base(), body, func(kind, text string) {
 			if kind == "reasoning" {
+				if freshRound && strings.TrimSpace(text) != "" {
+					text = "\n\n" + strings.TrimLeft(text, "\n")
+					freshRound = false
+				}
 				reasoning.WriteString(text)
 				emit(event{Type: kind, Text: text})
 			} else {
@@ -478,6 +504,10 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		if len(res.calls) == 0 && !empty {
 			break
 		}
+		said := ""
+		if len(res.calls) > 0 {
+			said = aside()
+		}
 		res.calls = newToolCalls(res.calls, seen)
 		if len(res.calls) == 0 || body["tools"] == nil {
 			finalAttempt = true
@@ -485,15 +515,11 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		}
 		// The model asked for tools: run them (asking first where needed), then let it continue.
 		usedTools = true
-		if t := segment.String(); t != "" {
-			parts = append(parts, store.Part{Type: "text", Text: t})
-		}
 		calls := make([]map[string]any, 0, len(res.calls))
 		for _, tc := range res.calls {
 			calls = append(calls, map[string]any{"id": tc.ID, "type": "function", "function": map[string]any{"name": tc.Name, "arguments": tc.Args}})
 		}
-		extra = append(extra, map[string]any{"role": "assistant", "content": segment.String(), "tool_calls": calls})
-		segment.Reset()
+		extra = append(extra, map[string]any{"role": "assistant", "content": said, "tool_calls": calls})
 		for _, tc := range res.calls {
 			tu := &store.ToolUse{ID: tc.ID, Name: tc.Name, Args: tc.Args, Status: "running"}
 			parts = append(parts, store.Part{Type: "tool", Tool: tu})
@@ -605,10 +631,14 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 	// Reasoning-capable templates can spend hundreds of tokens before
 	// the first visible word. Each chat can opt back into the model default.
 	if p["thinking"] != true {
-		body["chat_template_kwargs"] = map[string]bool{"enable_thinking": false}
+		body["chat_template_kwargs"] = quickThinking
 	}
 	return body
 }
+
+// quickThinking asks models that think before answering to keep it short: Qwen, Gemma and
+// DeepSeek-style templates skip it (enable_thinking), and gpt-oss thinks briefly (reasoning_effort).
+var quickThinking = map[string]any{"enable_thinking": false, "reasoning_effort": "low"}
 
 // Keep results in tool messages, never in the system instruction. Preserve
 // chat and voice instructions while asking explicitly for the final answer.
