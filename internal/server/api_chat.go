@@ -405,6 +405,9 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	emit(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
 	runner, err := s.Eng.Ensure(ctx, mod)
 	if err != nil {
+		if ctx.Err() != nil {
+			return nil, errors.New("Stopped before " + mod.Name + " finished loading.")
+		}
 		return nil, err
 	}
 	tools := s.toolsFor(ctx, o, emit)
