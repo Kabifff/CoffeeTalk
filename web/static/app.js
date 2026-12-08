@@ -33,6 +33,7 @@
     bot: 'M8 8h8a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3v-5a3 3 0 0 1 3-3zM12 4v4M9.5 13h.01M14.5 13h.01',
     gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 13a7.5 7.5 0 0 0 0-2l2-1.5-2-3.5-2.4 1a7.6 7.6 0 0 0-1.7-1L15 3.5h-4L10.6 6a7.6 7.6 0 0 0-1.7 1l-2.4-1-2 3.5 2 1.5a7.5 7.5 0 0 0 0 2l-2 1.5 2 3.5 2.4-1a7.6 7.6 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 1.7-1l2.4 1 2-3.5z',
     user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 20a8 8 0 0 1 16 0',
+    help: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01',
     share: 'M16 6a2.5 2.5 0 1 0 0-.01M6 12a2.5 2.5 0 1 0 0-.01M16 18a2.5 2.5 0 1 0 0-.01M8.2 11l5.6-3.4M8.2 13l5.6 3.4',
     dots: 'M5 12h.01M12 12h.01M19 12h.01',
     copy: 'M8 8h11v11H8zM5 16V5h11',
@@ -299,7 +300,9 @@
     searchInput.addEventListener('input', () => { clearTimeout(st); st = setTimeout(() => { state.search = searchInput.value; renderChatList(); }, 250); });
     const shell = h('div', { class: 'shell', id: 'shell' },
       h('aside', { class: 'sidebar', 'aria-label': 'Chats and menu' },
-        h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), h('b', {}, 'Kaffeprat')),
+        h('div', { class: 'brand-row' },
+          h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), h('b', {}, 'Kaffeprat')),
+          h('a', { class: 'help-link', href: '#/help', 'data-nav': '#/help', title: tr('Help (F1)'), 'aria-label': tr('Help (F1)'), onclick: closeNav }, icon('help'))),
         wave(),
         h('div', { class: 'side-actions' },
           h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
@@ -372,12 +375,19 @@
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash.startsWith('#/account')) return showAccount();
+    if (hash.startsWith('#/help')) return showHelp(hash.slice(7));
     return showHome();
   }
   window.addEventListener('hashchange', () => { if (state.user) route(); });
   // Keyboard shortcuts, like LM Studio and ChatGPT: Ctrl+Shift+O new chat, Ctrl+K search chats,
   // Esc stops a reply that's being written, Ctrl+Shift+C copies the last answer.
   document.addEventListener('keydown', (e) => {
+    // F1 opens Help, the Windows way. Always taken from the browser, so it never opens a web page instead.
+    if (e.key === 'F1') {
+      e.preventDefault();
+      if (state.user && !document.querySelector('dialog[open]')) { closeNav(); location.hash = '#/help'; }
+      return;
+    }
     if (!state.user || document.querySelector('dialog[open]')) return;
     const mod = e.ctrlKey || e.metaKey;
     const k = e.key.toLowerCase();
@@ -1974,6 +1984,115 @@
         }) }, 'Add')));
   }
 
+  // ---------- help ----------
+  // Help for the Windows app (installed and portable) and the browser. F1 or the ? in the sidebar
+  // opens it; #/help/<topic> opens one topic.
+  function helpTopics() {
+    const st = state.status || {};
+    const admin = state.user && state.user.isAdmin;
+    const b = (t) => h('b', {}, t);
+    const link = (href, text) => h('a', { href }, text);
+    const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
+    const ul = (...items) => h('ul', {}, items.filter(Boolean).map((x) => h('li', {}, ...[].concat(x))));
+    const p = (...kids) => h('p', {}, ...kids);
+    const adminNote = admin ? null : p(h('i', {}, 'Some of these are set up by an admin. If an option is missing, ask them.'));
+    return [
+      { id: 'start', title: 'Getting started', body: [
+        p('Kaffeprat is free, private AI chat that runs on this computer. Nothing you write leaves it unless you set up tools that reach the internet.'),
+        h('ol', {},
+          h('li', {}, b('The engine'), ' that runs models comes with the app. You can switch it under ', link('#/settings', 'Settings → Engine'), '.'),
+          h('li', {}, b('Get a model: '), 'open ', link('#/models/free', 'Models → Free models'), ' and download one. The list shows which ones fit your graphics card.'),
+          h('li', {}, b('Chat: '), 'press ', b('New chat'), ', type a question and press Enter.')),
+        p('Closing the window keeps Kaffeprat running in the tray (near the clock) so your phone and watch can still reach it. Choose ', b('Quit'), ' there to stop it and free the graphics card.'),
+        adminNote] },
+      { id: 'chat', title: 'Chatting', body: [
+        ul(['Pick the model at the top of a chat. The ', b('●'), ' marks models that are already loaded and answer straight away.'],
+          ['Press ', b('Stop'), ' (or Esc) to end an answer. What was written so far is kept. Stop also works while a model is still loading.'],
+          ['Attach pictures (for models that can see) and documents: text, Markdown, code, CSV, Word, OpenDocument and PowerPoint.'],
+          ['Right-click a message to copy, edit, retry or ', b('branch'), ' the chat from that point. Shift + right-click shows the built-in menu with spelling suggestions.'],
+          ['The first question after opening Kaffeprat or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
+          [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
+          [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
+          ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
+      { id: 'models', title: 'Models', body: [
+        ul(['Download free models in ', link('#/models/free', 'Models → Free models'), ', or search all of Hugging Face for any GGUF model.'],
+          ['Already use Ollama? Kaffeprat can use those models without downloading them again.'],
+          ['You can also import a .gguf file you already have.'],
+          ['Each model has its own speed and memory settings (context size, graphics card layers, flash attention, a draft model, keeping it in memory).'],
+          ['To free the graphics card when nobody is chatting, set ', b('Unload a model'), ' under ', link('#/settings', 'Settings → Engine'), '.'],
+          ['Answers slow? Try a smaller model, or check that the model fits your graphics card.'])] },
+      { id: 'voice', title: 'Talking to Kaffeprat', body: [
+        ul([b('🎤 Dictate: '), 'tap the microphone in the message box, talk, and your words appear.'],
+          [b('〰️ Talk mode: '), 'tap the wave button for a spoken back-and-forth. Say “goodbye” to finish.'],
+          [b('👂 “Hey Kaffeprat”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever Kaffeprat is running, even in the tray.']),
+        p('Speech is turned into text on this computer. Nothing you say leaves the device until it hears “Hey Kaffeprat”, and then only goes to this computer.')] },
+      { id: 'tools', title: 'Tools', body: [
+        p('Tools let a model search the web, read pages, check the time, work with files and more.'),
+        ul(['Add them under ', link('#/tools', 'Tools'), ': pick a ready-made one, add your own, or paste a config from Claude Desktop, Jan or Cursor.'],
+          ['The wrench in the message box turns tools on or off for a chat.'],
+          ['Kaffeprat asks before a tool runs: ', b('Allow once'), ', ', b('Always allow'), ' or ', b('Don’t allow'), '.'],
+          ['Tools work best with models trained for them, like Qwen, gpt-oss, Mistral Small and Gemma.'])] },
+      { id: 'phone', title: 'Phone and watch', body: [
+        ul(['To use Kaffeprat away from this computer, turn on a way to reach it under ', link('#/settings', 'Settings → Reach this computer from anywhere'), ': Home Wi-Fi, Tailscale or Cloudflare.'],
+          ['Then open ', link('#/account', 'Account → Your phone and watch → Link a phone'), ' and scan the code with the phone. A paired Galaxy Watch is set up too.'],
+          ['Chats stay in step on every device as they happen. The green dot next to your name means the live connection is on.'],
+          ['Leave the computer on and awake while you use it from elsewhere.'])] },
+      { id: 'folders', title: st.portable ? 'Folders (portable version)' : 'Folders and your data', body: st.portable ? [
+        p('This is the portable version. It keeps everything next to itself instead of in your user profile, so it can run from a USB stick.'),
+        ul(['Its folder choices are saved in ', h('code', {}, 'portable.txt'), ' beside ', h('code', {}, 'Kaffeprat.exe'), '. Folders inside the Kaffeprat folder are saved relative to it, so it keeps working when the USB stick gets another drive letter.'],
+          ['Change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. Kaffeprat copies itself or your data and restarts from the new place.'],
+          ['To move it to another computer, close Kaffeprat (Quit in the tray) and copy the whole folder.'])
+      ] : [
+        ul([b('Your data'), ' (chats, accounts, downloaded models) is kept in its own folder. Updating or uninstalling Kaffeprat never touches it.'],
+          [b('Temporary files'), ' (downloads in progress, updates waiting to install) go in a temp folder inside your data folder unless you choose another.'],
+          ['See or change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. Moving your data copies it and keeps the old copy until you delete it.'])] },
+      { id: 'updates', title: 'Updates', body: [
+        p('Kaffeprat checks for new versions every few hours.'),
+        ul(['By default it downloads the update and installs it when nobody has chatted for 10 minutes, then restarts the way it was (window or tray).'],
+          ['Change this under ', link('#/settings', 'Settings → Updates'), ': install by themselves, ask first, or don’t check.'],
+          ['Your chats, accounts and models are never touched by an update.'])] },
+      { id: 'keys', title: 'Keyboard shortcuts', body: [
+        h('table', { class: 'help-keys' }, h('tbody', {}, [
+          ['F1', 'Open Help'], ['Ctrl+Shift+O', 'New chat'], ['Ctrl+K', 'Search chats'], ['Enter', 'Send'],
+          ['Shift+Enter', 'New line'], ['Esc', 'Stop the answer being written'], ['Ctrl+Shift+C', 'Copy the last answer'],
+        ].map(([k, what]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, what)))))] },
+      { id: 'trouble', title: 'Fixing problems', body: [
+        ul([b('A model is slow to start or switch: '), 'the first answer waits for the model to load. Press Stop to give up; picking another model stops the one that was loading.'],
+          [b('A model won’t load: '), 'it may be too big for your graphics card or memory. Try a smaller one, or lower its graphics card layers in its settings.'],
+          [b('Windows says “Windows protected your PC”: '), 'Kaffeprat isn’t code-signed yet. Click More info → Run anyway.'],
+          [b('The phone can’t connect: '), 'check that the computer is on and awake, and that a way to reach it is turned on in ', link('#/settings', 'Settings → Reach this computer from anywhere'), '.'],
+          [b('Something went wrong: '), 'send a report under ', link('#/settings', 'Settings → Crash and bug reports'), '. Reports never include your chats.'])] },
+      { id: 'about', title: 'About Kaffeprat', body: [
+        p('Kaffeprat is Norwegian for a chat over coffee. It’s free and open source (GNU AGPL-3.0): no ads, no subscriptions, no limits.'),
+        p(tr('Version {0}', st.version || '?'), st.portable ? ' · ' + tr('portable') : ''),
+        p(ext('https://github.com/Kabifff/Kaffeprat#readme', 'Full guide (README)'), ' · ', ext('https://github.com/Kabifff/Kaffeprat/releases', 'Releases'), ' · ', ext('https://github.com/Kabifff/Kaffeprat/issues', 'Report an issue on GitHub'))] },
+    ];
+  }
+
+  function showHelp(open) {
+    const topics = helpTopics();
+    const search = h('input', { class: 'input', type: 'search', placeholder: tr('Search help'), 'aria-label': tr('Search help') });
+    const none = h('p', { class: 'hint', hidden: true }, 'Nothing matches. Try another word, or open the full guide under About Kaffeprat.');
+    const cards = topics.map((t) => h('details', { class: 'card help-topic', id: 'help-' + t.id, open: open === t.id || (!open && t.id === 'start') ? '' : null },
+      h('summary', {}, h('h3', {}, t.title)), h('div', { class: 'help-body' }, ...t.body)));
+    search.addEventListener('input', () => {
+      const q = search.value.trim().toLowerCase();
+      let shown = 0;
+      cards.forEach((c) => {
+        const hit = !q || c.textContent.toLowerCase().includes(q);
+        c.hidden = !hit;
+        if (hit) shown++;
+        if (q) c.open = hit;
+      });
+      none.hidden = shown > 0;
+    });
+    page('Help',
+      h('p', { class: 'hint' }, state.status.mobile ? 'How to use Kaffeprat. Tap a topic to open it.' : 'How to use Kaffeprat. Press F1 any time to come back here.'),
+      search, none, h('div', { class: 'help-list' }, ...cards));
+    const target = open && $('#help-' + open);
+    if (target) target.scrollIntoView({ block: 'start' }); else search.focus();
+  }
+
   // ---------- settings ----------
   async function showSettings() {
     const u = state.user;
@@ -1982,7 +2101,7 @@
     const kids = [
       sectionTitle('Look and feel'),
       h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
-        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line')),
+        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Press F1 any time for Help.')),
     ];
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
