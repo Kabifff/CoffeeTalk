@@ -1134,7 +1134,7 @@
   async function voiceReady() {
     if (!window.KPVoice || !KPVoice.canTalk()) {
       dialog(h('h2', {}, '🎙️ Microphone not available here'),
-        h('p', {}, 'Browsers only let pages use the microphone on https addresses or on the computer running Kaffeprat. Use the Kaffeprat app on Windows or Android, or connect through a https address (like your Cloudflare one).'));
+        h('p', {}, 'Browsers only let pages use the microphone on https addresses or on the computer running Kaffeprat. Use the Kaffeprat app on Windows or Android, or connect through an https address (your Tailscale or Cloudflare one).'));
       return false;
     }
     const vs = await api('GET', '/api/voice').catch(() => ({ ready: false }));
@@ -2282,8 +2282,11 @@
       ts.error ? h('p', { class: 'error-text' }, ts.error) : null,
       ts.loginUrl && ts.state !== 'Running' ? h('p', {}, h('a', { class: 'btn warm', href: ts.loginUrl, target: '_blank', rel: 'noopener' }, 'Sign in to Tailscale'), h('span', { class: 'hint' }, ' This adds “' + ts.hostname + '” to your Tailscale devices.')) : null,
       ts.state === 'Running' && ts.url ? urlBlock(ts.url) : null,
+      ts.state === 'Running' && ts.https ? h('p', { class: 'hint' }, '🔒 Secure (https), with a certificate from Tailscale. Devices set up with ' + ts.plainUrl + ' keep working.') : null,
+      ts.state === 'Running' && ts.httpsHint ? h('p', { class: 'hint' }, 'For a secure https address, turn on HTTPS certificates for your tailnet: ',
+        h('a', { href: 'https://login.tailscale.com/admin/dns', target: '_blank', rel: 'noopener' }, 'Tailscale admin console → DNS'), ' → HTTPS Certificates → Enable. Kaffeprat picks it up within a minute.') : null,
       h('details', { style: { marginTop: '.8rem' } }, h('summary', { class: 'hint' }, 'Options'), h('div', { style: { marginTop: '.6rem' } },
-        field('Device name', tsHost, 'Your address becomes http://' + (ts.hostname || 'kaffeprat') + '.<your-tailnet>.ts.net'),
+        field('Device name', tsHost, 'Your address becomes https://' + (ts.hostname || 'kaffeprat') + '.<your-tailnet>.ts.net'),
         field('Auth key (optional)', tsKey, 'Only needed if you can’t open the sign-in link on this computer.'),
         h('button', { class: 'btn small danger', onclick: safe(async () => { if (await confirmDialog('Sign this computer out of Tailscale?', 'You can sign in again later.', 'Sign out', true)) { await api('POST', '/api/remote/tailscale/logout'); remoteSig = ''; drawRemote(); } }) }, 'Sign out of Tailscale'))));
     tsOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { tailscale: { enabled: tsOn.checked, hostname: tsHost.value, authKey: tsKey.value } }); remoteSig = ''; toast(tsOn.checked ? 'Starting Tailscale…' : 'Tailscale off', 'good'); setTimeout(drawRemote, 800); }));
@@ -2398,6 +2401,7 @@
     };
     tick();
     const timer = setInterval(tick, 1000);
+    r.addresses = r.addresses.filter((a) => a.kind !== 'tailscale-http'); // the https one is enough to show
     const addrs = r.addresses.length
       ? h('div', {}, h('p', { class: 'hint', style: { marginBottom: '.3em' } }, 'The phone will reach this computer at:'),
         h('ul', { class: 'hint', style: { marginTop: 0 } }, r.addresses.map((a) => h('li', {}, (ADDRESS_KIND[a.kind] || a.kind) + ': ' + a.url))),
