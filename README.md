@@ -16,6 +16,12 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Reuse your Ollama models** without downloading them again.
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
+- **In your language:** English, Español, Français, Norsk and Deutsch. Kaffeprat follows your device's language, or pick one in **Settings → Look and feel**.
+- **Chat about documents:** attach or drop in text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them.
+- **Branch a chat** from any message to try a different direction without losing the original.
+- **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
+- **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, Kaffeprat runs models on the card, and shows which models fit it before you download.
+- **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, and embedding models.
 - **Talk to it.** Say **“Hey Kaffeprat”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
 - **Galaxy Watch app** (Wear OS 3 and newer): talk or type a question and hear the answer, and read and carry on your conversations. Works straight over Wi-Fi or LTE, or through your phone.
 - **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. Kaffeprat asks before each tool runs unless you say it's fine.
@@ -215,7 +221,7 @@ Kaffeprat can send crash and bug reports to its developer ([kabifff@gmail.com](m
 Make a key under **Account → API keys**, then:
 
 - **OpenAI-style apps:** base URL `http://127.0.0.1:11500/v1`, your key, and a model ID from the Models page.
-- **Ollama-style apps:** server `http://127.0.0.1:11500` (no key needed from the same computer).
+- **Ollama-style apps:** server `http://127.0.0.1:11500` (no key needed from the same computer). Chat, generate, embeddings, JSON output (`format`), `think` and `keep_alive` work, and admins can `pull` (catalog names or `hf.co/owner/repo:QUANT`) and `delete` models.
 - **Claude Code:** run `kaffeprat launch claude` on the Kaffeprat computer.
 
 ## Command line
@@ -272,7 +278,8 @@ The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (se
 
 ## Coming next
 
-- Chatting with your documents
+- PDF documents
+- The Android and watch apps' own screens in more languages
 - More wake words, and a wake word on the watch
 - Code signing for Windows, so it doesn't say "Windows protected your PC"
 

@@ -57,6 +57,8 @@
     tool: 'M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18v3h3l6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-2.4z',
     plug: 'M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4',
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
+    branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
+    file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   };
   function icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -98,13 +100,15 @@
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
     return n.toFixed(i >= 3 ? 1 : 0) + ' ' + u[i];
   };
+  // Translated text with values filled in ({0}, {1}...). Plain text is translated by i18n.js as it's shown.
+  const tr = (text, ...v) => (window.KPI18N ? KPI18N.t(text, ...v) : text.replace(/\{(\d)\}/g, (_, i) => v[i]));
   const initials = (name) => (name || '?').trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
   const ago = (t) => {
     const s = Date.now() / 1000 - t;
     if (s < 60) return 'just now';
-    if (s < 3600) return Math.floor(s / 60) + ' min ago';
-    if (s < 86400) return Math.floor(s / 3600) + ' h ago';
-    return new Date(t * 1000).toLocaleDateString();
+    if (s < 3600) return tr('{0} min ago', Math.floor(s / 60));
+    if (s < 86400) return tr('{0} h ago', Math.floor(s / 3600));
+    return new Date(t * 1000).toLocaleDateString(window.KPI18N ? KPI18N.locale : undefined);
   };
 
   function toast(msg, kind) {
@@ -176,7 +180,7 @@
   const state = {
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
     chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
-    attachments: [], timers: [], search: '', engine: null,
+    attachments: [], docs: [], timers: [], search: '', engine: null,
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
   const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
@@ -230,7 +234,17 @@
       h('img', { class: 'logo-big', src: 'icon.svg', alt: '' }),
       h('h1', {}, 'Kaffeprat'),
       h('p', { class: 'tag' }, 'Free, private AI chat. Your computer, your models, your conversations.'),
-      h('div', { class: 'card' }, ...kids)));
+      h('div', { class: 'card' }, ...kids),
+      h('div', { class: 'welcome-lang' }, languagePicker())));
+  }
+  // English, Español, Français, Norsk or Deutsch. Changing it reloads the page in that language.
+  function languagePicker() {
+    const L = window.KPI18N;
+    if (!L) return null;
+    const sel = h('select', { class: 'input', 'aria-label': 'Language', translate: 'no' }, L.languages.map(([code, name]) => h('option', { value: code }, name)));
+    sel.value = L.lang;
+    sel.addEventListener('change', () => L.setLang(sel.value));
+    return sel;
   }
   function renderSetup() {
     if (state.status.chooseFolders) { renderFolderChoice().catch((e) => toast(e.message, 'err')); return; }
@@ -316,7 +330,7 @@
     const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : ''), href: '#/c/' + c.id, onclick: closeNav },
       c.pinned ? icon('pin') : null,
       h('span', { class: 't' }, c.title, snippet ? h('div', { class: 'hint', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, snippet) : null),
-      c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: 'Shared by ' + c.ownerName }, initials(c.ownerName)) : null);
+      c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: tr('Shared by {0}', c.ownerName) }, initials(c.ownerName)) : null);
     const kids = [];
     if (hits) {
       kids.push(h('h4', {}, hits.length ? 'Search results' : 'Nothing found'));
@@ -361,6 +375,20 @@
     return showHome();
   }
   window.addEventListener('hashchange', () => { if (state.user) route(); });
+  // Keyboard shortcuts, like LM Studio and ChatGPT: Ctrl+Shift+O new chat, Ctrl+K search chats,
+  // Esc stops a reply that's being written, Ctrl+Shift+C copies the last answer.
+  document.addEventListener('keydown', (e) => {
+    if (!state.user || document.querySelector('dialog[open]')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const k = e.key.toLowerCase();
+    if (mod && e.shiftKey && k === 'o') { e.preventDefault(); state.pendingAssistant = ''; location.hash = '#/'; if (location.hash === '#/') route(); }
+    else if (mod && !e.shiftKey && k === 'k') { e.preventDefault(); openNav(); const q = $('.sidebar .search input'); if (q) { q.focus(); q.select(); } }
+    else if (e.key === 'Escape' && replyBusy()) { e.preventDefault(); stopReply(); }
+    else if (mod && e.shiftKey && k === 'c' && state.chat) {
+      const last = state.messages.filter((m) => m.role === 'assistant').pop();
+      if (last) { e.preventDefault(); copyText(last.content); }
+    }
+  });
 
   // ---------- chat ----------
   function modelPicker(current, onChange) {
@@ -395,11 +423,11 @@
       h('img', { src: 'icon.svg', alt: '' }),
       h('h1', {}, asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
       h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
-        : asst ? 'This chat starts with your “' + asst.name + '” instructions.' : 'What are we brewing up today?'),
-      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(s.p, []) }, h('b', {}, s.t), s.p))),
+        : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : 'What are we brewing up today?'),
+      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(tr(s.p), []) }, h('b', {}, s.t), s.p))),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
-    main.replaceChildren(topbar('New chat', pick), body, composer(false));
+    main.replaceChildren(topbar(tr('New chat'), pick), body, composer(false));
   }
   function greeting() { const hr = new Date().getHours(); return hr < 5 ? 'God natt' : hr < 12 ? 'God morgen' : hr < 18 ? 'God ettermiddag' : 'God kveld'; }
   function setupSteps() {
@@ -414,23 +442,33 @@
   function composer(readOnly) {
     if (readOnly) return h('div', { class: 'composer-wrap' }, h('div', { class: 'composer-note' }, 'You can read this shared chat. The owner hasn’t let you add messages.'));
     const ta = h('textarea', { rows: 1, placeholder: 'Message Kaffeprat…', 'aria-label': 'Message', enterkeyhint: 'send' });
-    const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
+    const fileIn = h('input', { type: 'file', accept: 'image/*,' + DOC_TYPES, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
     const attachRow = h('div', { class: 'attach-row' });
     const sendBtn = h('button', { class: 'send' + (replyBusy() ? ' stop' : ''), 'aria-label': replyBusy() ? 'Stop' : 'Send', id: 'send-btn' }, icon(replyBusy() ? 'stop' : 'send'));
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; };
-    const drawAttach = () => attachRow.replaceChildren(...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))));
+    const drawAttach = () => attachRow.replaceChildren(
+      ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
+      ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
+        h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×'))));
     const submit = () => {
       if (replyBusy()) { stopReply(); return; }
-      const text = ta.value.trim();
-      if (!text && !state.attachments.length) return;
+      let text = ta.value.trim();
+      if (!text && !state.attachments.length && !state.docs.length) return;
+      if (state.docs.length) text = state.docs.map(docBlock).join('\n\n') + (text ? '\n\n' + text : '');
       const imgs = state.attachments.slice();
-      ta.value = ''; grow(); state.attachments = []; drawAttach();
+      ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
       if (state.chat) sendMessage(text, imgs, false); else startChat(text, imgs);
     };
     ta.addEventListener('input', grow);
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
-    ta.addEventListener('paste', (e) => { for (const it of e.clipboardData?.items || []) if (it.type.startsWith('image/')) addImage(it.getAsFile(), drawAttach); });
-    fileIn.addEventListener('change', () => { [...fileIn.files].forEach((f) => addImage(f, drawAttach)); fileIn.value = ''; });
+    ta.addEventListener('paste', (e) => { for (const it of e.clipboardData?.items || []) if (it.kind === 'file') { e.preventDefault(); addFile(it.getAsFile(), drawAttach); } });
+    fileIn.addEventListener('change', () => { [...fileIn.files].forEach((f) => addFile(f, drawAttach)); fileIn.value = ''; });
+    // Drop pictures and documents anywhere on the message box.
+    const dropZone = (el) => {
+      el.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); el.classList.add('drop'); } });
+      el.addEventListener('dragleave', () => el.classList.remove('drop'));
+      el.addEventListener('drop', (e) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); el.classList.remove('drop'); [...e.dataTransfer.files].forEach((f) => addFile(f, drawAttach)); });
+    };
     sendBtn.addEventListener('click', submit);
     // Dictation: speak, and the words appear in the box.
     const micBtn = h('button', { class: 'btn ghost icon mic-btn', 'aria-label': 'Speak a message', title: 'Speak a message' }, icon('mic'));
@@ -459,11 +497,92 @@
     setTimeout(drawToolsButton, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    return h('div', { class: 'composer-wrap' }, attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, attachRow,
       h('div', { class: 'composer' },
-        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture', title: 'Attach a picture (for models that can see)', onclick: () => fileIn.click() }, icon('image')),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
         fileIn, ta, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
+    dropZone(wrap);
+    return wrap;
+  }
+  // ---------- documents ----------
+  // Like LM Studio's "chat with documents": the text of a file goes into the message, so every
+  // model and every device sees it. Text and code files are read as they are; Word, OpenDocument
+  // and PowerPoint files are zip archives whose text is pulled out here, in the browser.
+  const TEXT_EXT = 'txt md markdown csv tsv json jsonl xml html htm css scss js mjs ts tsx jsx py go java kt swift c h cpp hpp cs rb rs php sh bash zsh ps1 bat cmd yaml yml toml ini cfg conf env log sql r m tex srt vtt rst org lua pl dart scala vue svelte gradle properties'.split(' ');
+  const ZIP_EXT = ['docx', 'odt', 'ods', 'odp', 'pptx'];
+  const DOC_TYPES = TEXT_EXT.concat(ZIP_EXT).map((x) => '.' + x).join(',') + ',text/*';
+  const MAX_DOC = 400000; // characters per document
+  const docBlock = (d) => '<document name="' + d.name.replace(/"/g, "'") + '">\n' + d.text + '\n</document>';
+  const DOC_RE = /<document name="([^"]*)">\n([\s\S]*?)\n<\/document>\n*/g;
+  function addFile(file, done) {
+    if (!file) return;
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    if (file.type.startsWith('image/')) return addImage(file, done);
+    if (ext === 'pdf') { toast('PDFs can’t be read yet. Copy the text in, or save it as a .txt or .docx file.', 'err'); return; }
+    readDocument(file, ext).then((text) => {
+      text = (text || '').replace(/\r\n?/g, '\n').trim();
+      if (!text) { toast(tr('No text found in {0}', file.name), 'err'); return; }
+      if (text.length > MAX_DOC) { text = text.slice(0, MAX_DOC); toast(tr('{0} is long, so only the first part was added.', file.name), 'err'); }
+      else if (text.length > 60000) toast(tr('{0} is long. Give the model a big “Memory for conversation” in its settings, or it may not see all of it.', file.name), 'good');
+      state.docs.push({ name: file.name, text });
+      done();
+    }).catch(() => toast(tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'));
+  }
+  async function readDocument(file, ext) {
+    if (ZIP_EXT.includes(ext)) {
+      const files = await unzip(await file.arrayBuffer(), (n) => n === 'word/document.xml' || n === 'content.xml' || /^ppt\/slides\/slide\d+\.xml$/.test(n));
+      if (ext === 'docx') return xmlText(files['word/document.xml'] || '', 'w:p');
+      if (ext === 'pptx') {
+        return Object.keys(files).sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))
+          .map((n, i) => '--- Slide ' + (i + 1) + ' ---\n' + xmlText(files[n], 'a:p')).join('\n\n');
+      }
+      return xmlText(files['content.xml'] || '', 'text:p');
+    }
+    if (TEXT_EXT.includes(ext) || file.type.startsWith('text/') || !ext) return file.text();
+    const t = await file.text(); // maybe text with an unusual ending; refuse binaries
+    if (/\u0000/.test(t.slice(0, 4000))) throw new Error('binary');
+    return t;
+  }
+  function xmlText(xml, para) {
+    const s = xml.replace(new RegExp('</' + para + '>', 'g'), '\n').replace(/<(w|text):tab\/>/g, '\t').replace(/<(w:br|text:line-break|a:br)\/>/g, '\n').replace(/<[^>]+>/g, '');
+    const d = document.createElement('textarea');
+    d.innerHTML = s; // only decodes entities like &amp;
+    return d.value.replace(/\n{3,}/g, '\n\n').trim();
+  }
+  // A small zip reader (stored and deflated entries), enough for office documents.
+  async function unzip(buf, want) {
+    const dv = new DataView(buf);
+    let end = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { end = i; break; }
+    if (end < 0) throw new Error('not a zip file');
+    const n = dv.getUint16(end + 10, true);
+    let p = dv.getUint32(end + 16, true);
+    const out = {}, dec = new TextDecoder();
+    for (let k = 0; k < n; k++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) break;
+      const method = dv.getUint16(p + 10, true), size = dv.getUint32(p + 20, true);
+      const nameLen = dv.getUint16(p + 28, true), extraLen = dv.getUint16(p + 30, true), noteLen = dv.getUint16(p + 32, true), at = dv.getUint32(p + 42, true);
+      const name = dec.decode(new Uint8Array(buf, p + 46, nameLen));
+      p += 46 + nameLen + extraLen + noteLen;
+      if (!want(name)) continue;
+      const data = new Uint8Array(buf, at + 30 + dv.getUint16(at + 26, true) + dv.getUint16(at + 28, true), size);
+      if (method === 0) out[name] = dec.decode(data);
+      else if (method === 8) out[name] = dec.decode(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    }
+    return out;
+  }
+  // A message's text, with attached documents shown as cards that open to show their text.
+  function messageBody(text) {
+    const kids = [];
+    let last = 0;
+    for (const m of (text || '').matchAll(DOC_RE)) {
+      if (m.index > last) kids.push(text.slice(last, m.index));
+      kids.push(h('details', { class: 'doc-card' }, h('summary', {}, icon('file'), m[1], h('small', {}, fmtBytes(m[2].length))), h('pre', {}, m[2])));
+      last = m.index + m[0].length;
+    }
+    kids.push(text.slice(last).replace(/^\n+/, ''));
+    return kids;
   }
   function addImage(file, done) {
     if (!file) return;
@@ -489,7 +608,7 @@
     b.classList.toggle('on', toolsOn());
     b.lastChild.textContent = n;
     const names = [...new Set(((state.tools && state.tools.tools) || []).map((t) => t.server))].join(', ');
-    const label = (toolsOn() ? 'Tools on' : 'Tools off') + ' (' + n + ' from ' + names + '). Click to turn ' + (toolsOn() ? 'off' : 'on') + '.';
+    const label = toolsOn() ? tr('Tools on ({0} from {1}). Click to turn them off.', n, names) : tr('Tools off ({0} from {1}). Click to turn them on.', n, names);
     b.title = label;
     b.setAttribute('aria-label', label);
     b.setAttribute('aria-pressed', toolsOn() ? 'true' : 'false');
@@ -566,7 +685,7 @@
     const scroller = h('div', { class: 'messages', id: 'scroller' }, list);
     main.replaceChildren(
       topbar(c.title,
-        c.access < 3 ? h('span', { class: 'pill lilac' }, 'Shared by ' + c.ownerName) : null,
+        c.access < 3 ? h('span', { class: 'pill lilac' }, tr('Shared by {0}', c.ownerName)) : null,
         pick,
         c.access === 3 ? h('button', { class: 'btn ghost icon', 'aria-label': 'Share', title: 'Share', onclick: () => shareDialog(c) }, icon('share')) : null,
         h('button', { class: 'btn ghost icon', 'aria-label': 'Chat options', title: 'Chat options', onclick: () => chatMenu(c) }, icon('dots'))),
@@ -590,7 +709,7 @@
     el.replaceChildren(...pending.map((t) => toolCard(t, chatId, live)));
     if (finished.length) {
       el.append(h('details', { class: 'tool-history', open },
-        h('summary', {}, 'Tool details (' + finished.length + ')'),
+        h('summary', {}, tr('Tool details ({0})', finished.length)),
         finished.map((t) => toolCard(t, chatId, false))));
     }
   }
@@ -624,7 +743,7 @@
         if (decision === 'always') loadTools();
       });
       kids.push(h('div', { class: 'tool-ask' },
-        h('p', {}, 'Let the model use ', h('b', {}, name), t.server ? ' from ' + t.server : '', ' with these settings?'),
+        h('p', {}, 'Let the model use ', h('b', {}, name), t.server ? tr(' from {0}', t.server) : '', ' with these settings?'),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary small', onclick: decide('once') }, icon('check'), 'Allow once'),
           h('button', { class: 'btn small', onclick: decide('always') }, 'Always allow'),
@@ -637,9 +756,9 @@
   const replyTimes = new Map();
   function replyStats(m) {
     const stats = [];
-    if (replyTimes.has(m.id)) stats.push(replyTimes.get(m.id) + ' s to first text');
-    if (m.tokens) stats.push(m.tokens + ' tokens');
-    if (m.tps) stats.push(m.tps.toFixed(1) + ' tokens/s');
+    if (replyTimes.has(m.id)) stats.push(tr('{0} s to first text', replyTimes.get(m.id)));
+    if (m.tokens) stats.push(tr('{0} tokens', m.tokens));
+    if (m.tps) stats.push(tr('{0} tokens/s', m.tps.toFixed(1)));
     return stats.length ? h('span', { class: 'stats' }, stats.join(' · ')) : null;
   }
 
@@ -648,10 +767,11 @@
     if (m.role === 'user') {
       return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
         h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author)),
-        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), m.content),
-        state.chat && state.chat.access >= 2 && !state.streaming ? h('div', { class: 'tools' },
-          h('button', { class: 'btn ghost small', title: 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')),
-          h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(m.content) }, icon('copy'))) : null);
+        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), messageBody(m.content)),
+        state.chat && !state.streaming ? h('div', { class: 'tools' },
+          state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
+          h('button', { class: 'btn ghost small', title: 'Copy', 'aria-label': 'Copy', onclick: () => copyText(m.content) }, icon('copy')),
+          h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch'))) : null);
     }
     const body = h('div', { class: 'md' });
     const tools = (m.parts || []).filter((p) => p.type === 'tool' && p.tool).map((p) => p.tool);
@@ -671,7 +791,8 @@
       h('div', { class: 'row' },
         h('div', { class: 'tools' },
           h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(words) }, icon('copy')),
-          state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null),
+          state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', 'aria-label': 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null,
+          state.chat && m.id ? h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch')) : null),
         replyStats(m)));
   }
   // Copies text. The clipboard API only exists on secure pages (https or this computer), so the
@@ -704,6 +825,15 @@
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
     sendMessage(text, m.images || [], false);
+  }
+  // A copy of the chat up to this message, to try another direction without losing this one.
+  async function branchFrom(m) {
+    try {
+      const c = await api('POST', '/api/chats/' + state.chat.id + '/branch', { upToId: m.id });
+      state.chats.unshift(c);
+      location.hash = '#/c/' + c.id;
+      toast('Branched into a new chat', 'good');
+    } catch (e) { toast(e.message, 'err'); }
   }
   async function regenerate(m) {
     await api('POST', '/api/chats/' + state.chat.id + '/truncate', { fromId: m.id });
@@ -1285,7 +1415,7 @@
         h('h3', {}, 'On this device'),
         !KPVoice.canTalk() ? h('p', { class: 'callout' }, 'This page can’t use the microphone (browsers allow it only on https or on the Kaffeprat computer). The Windows and Android apps can.') : null,
         h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, wakeOn, 'Listen for “Hey Kaffeprat”'),
-        h('p', { class: 'hint' }, where + ' The wake word is detected on this device; nothing is sent anywhere until it hears you.'),
+        h('p', { class: 'hint' }, tr(where) + ' ' + tr('The wake word is detected on this device; nothing is sent anywhere until it hears you.')),
         field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
         KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey Kaffeprat”)', meter) : null,
         field('Speaking speed', rate),
@@ -1362,6 +1492,36 @@
     });
   }
 
+  // How the model picks its words, like LM Studio's sampling settings. Empty means the model's own default.
+  function samplingFields(params, disabled) {
+    const num = (key, attrs) => h('input', { class: 'input', type: 'number', placeholder: 'model default', value: params[key] ?? '', disabled, ...attrs });
+    const f = {
+      temperature: num('temperature', { step: '0.1', min: '0', max: '2' }),
+      max_tokens: num('max_tokens', { min: '1', placeholder: 'no limit' }),
+      top_p: num('top_p', { step: '0.05', min: '0', max: '1' }),
+      top_k: num('top_k', { step: '1', min: '0' }),
+      min_p: num('min_p', { step: '0.01', min: '0', max: '1' }),
+      repeat_penalty: num('repeat_penalty', { step: '0.05', min: '0', max: '2' }),
+      seed: num('seed', { step: '1', placeholder: 'random' }),
+    };
+    const stop = h('textarea', { class: 'input', rows: 2, placeholder: 'One per line', disabled });
+    stop.value = (Array.isArray(params.stop) ? params.stop : params.stop ? [params.stop] : []).join('\n');
+    const pair = (a, b) => h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { style: { flex: 1 } }, a), h('div', { style: { flex: 1 } }, b));
+    const el = h('div', {},
+      pair(field('Creativity (temperature)', f.temperature, '0 = focused, 1 = creative'), field('Longest reply (tokens)', f.max_tokens)),
+      h('details', { class: 'more' }, h('summary', {}, 'More sampling settings'),
+        pair(field('Top P', f.top_p, 'Only the likeliest words adding up to this share'), field('Top K', f.top_k, 'Only the K likeliest words')),
+        pair(field('Min P', f.min_p, 'Skip words much less likely than the best'), field('Repeat penalty', f.repeat_penalty, 'Above 1 repeats less')),
+        pair(field('Seed', f.seed, 'The same seed gives the same reply'), field('Stop at', stop, 'The reply ends where one of these appears'))));
+    const read = (p) => {
+      for (const [k, input] of Object.entries(f)) { if (input.value === '') delete p[k]; else p[k] = Number(input.value); }
+      const words = stop.value.split('\n').map((x) => x.trim()).filter(Boolean);
+      if (words.length) p.stop = words; else delete p.stop;
+      return p;
+    };
+    return { el, read };
+  }
+
   function chatMenu(c) {
     const owner = c.access === 3, canWrite = c.access >= 2;
     let params = {};
@@ -1369,16 +1529,15 @@
     const title = h('input', { class: 'input', value: c.title, disabled: !canWrite });
     const prompt = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: You are a patient tutor. Keep answers short.', disabled: !canWrite });
     prompt.value = c.systemPrompt || '';
-    const temp = h('input', { class: 'input', type: 'number', step: '0.1', min: '0', max: '2', placeholder: 'model default', value: params.temperature ?? '', disabled: !canWrite });
+    const sampling = samplingFields(params, !canWrite);
     const thinking = h('input', { type: 'checkbox', checked: params.thinking === true, disabled: !canWrite });
-    const maxTok = h('input', { class: 'input', type: 'number', min: '1', placeholder: 'no limit', value: params.max_tokens ?? '', disabled: !canWrite });
     const d = dialog(h('h2', {}, 'Chat options'),
       field('Title', title),
       h('label', { class: 'row' }, thinking, 'Use the model’s usual thinking mode'),
       h('p', { class: 'hint' }, 'Leave this off for quicker answers on supported models. Turn it on for harder questions.'),
       field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
-      h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, field('Creativity (temperature)', temp, '0 = focused, 1 = creative')), h('div', { style: { flex: 1 } }, field('Longest reply (tokens)', maxTok))),
-      h('div', { class: 'row', style: { marginBottom: '1rem' } },
+      sampling.el,
+      h('div', { class: 'row', style: { marginBottom: '1rem', flexWrap: 'wrap' } },
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export', download: '' }, icon('down'), 'Save as Markdown'),
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export?format=json', download: '' }, icon('down'), 'Save as JSON'),
         owner ? h('button', { class: 'btn small', onclick: safe(async () => { state.chat = await api('PATCH', '/api/chats/' + c.id, { pinned: !c.pinned }); d.close(); refreshChats(); }) }, icon('pin'), c.pinned ? 'Unpin' : 'Pin') : null),
@@ -1390,9 +1549,7 @@
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
         canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
-          const p = { ...params, thinking: thinking.checked };
-          temp.value === '' ? delete p.temperature : (p.temperature = Number(temp.value));
-          maxTok.value === '' ? delete p.max_tokens : (p.max_tokens = Number(maxTok.value));
+          const p = sampling.read({ ...params, thinking: thinking.checked });
           state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p });
           d.close(); drawChat(); refreshChats(); toast('Saved', 'good');
         }) }, 'Save') : null));
@@ -1407,7 +1564,7 @@
       sel.value = s ? (s.canWrite ? 'write' : 'read') : 'none';
       return { p, sel, el: h('div', { class: 'list-row' }, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username)), sel) };
     });
-    const d = dialog(h('h2', {}, 'Share “' + c.title + '”'),
+    const d = dialog(h('h2', {}, tr('Share “{0}”', c.title)),
       h('p', { class: 'hint' }, 'Chats are private. Only the people you pick here can see this one.'),
       rows.length ? h('div', { class: 'list' }, rows.map((r) => r.el)) : h('p', {}, 'There are no other accounts yet. An admin can add them in Settings → Accounts.'),
       h('div', { class: 'row end', style: { marginTop: '1rem' } },
@@ -1421,7 +1578,7 @@
 
   // ---------- models ----------
   function page(title, ...kids) {
-    $('#main').replaceChildren(topbar(title), h('div', { class: 'page' }, h('div', { class: 'page-inner' }, ...kids)));
+    $('#main').replaceChildren(topbar(tr(title)), h('div', { class: 'page' }, h('div', { class: 'page-inner' }, ...kids)));
   }
   function sectionTitle(text, ...extra) { return h('div', { class: 'section-title' }, h('span', { class: 'bar' }), h('h2', { style: { margin: 0, flex: 1 } }, text), ...extra); }
 
@@ -1443,7 +1600,7 @@
           j.status === 'failed' && state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/models/download', j.request); }) }, 'Try again') : null),
         j.status === 'failed' ? h('p', { class: 'error-text' }, j.error) : [
           h('div', { class: 'progress', style: { margin: '.6em 0 .3em' } }, h('i', { style: { width: (j.total ? (100 * j.done / j.total) : 2) + '%' } })),
-          h('div', { class: 'hint' }, fmtBytes(j.done) + (j.total ? ' of ' + fmtBytes(j.total) : '') + ' · ' + j.file)])));
+          h('div', { class: 'hint' }, fmtBytes(j.done) + (j.total ? ' ' + tr('of') + ' ' + fmtBytes(j.total) : '') + ' · ' + j.file)])));
       const done = jobs.filter((j) => j.status === 'done').map((j) => j.id);
       if (seenDone && done.some((x) => !seenDone.has(x))) {
         await refreshModels();
@@ -1473,12 +1630,12 @@
     wrap.append(h('div', { class: 'list' }, state.models.map((m) => h('div', { class: 'list-row' },
       h('span', { class: 'dot ' + (m.loaded ? 'on' : '') , title: m.loaded ? 'Loaded' : 'Not loaded' }),
       h('div', { class: 'grow' }, h('b', {}, m.name), ' ', m.id === state.defaultModel ? h('span', { class: 'pill gold' }, 'default') : null, ' ', m.vision ? h('span', { class: 'pill river' }, 'sees pictures') : null,
-        h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + ({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
+        h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
       m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/models/' + m.id + '/unload'); showModels(); }) }, 'Unload') : null)
-        : h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; e.target.textContent = 'Loading…'; await api('POST', '/api/models/' + m.id + '/load'); toast(m.name + ' is ready', 'good'); showModels(); }) }, icon('play'), 'Load'),
+        : h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; e.target.textContent = 'Loading…'; await api('POST', '/api/models/' + m.id + '/load'); toast(tr('{0} is ready', m.name), 'good'); showModels(); }) }, icon('play'), 'Load'),
       state.user.isAdmin ? h('button', { class: 'btn small', onclick: () => modelSettings(m) }, icon('gear'), 'Settings') : null,
-      state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': 'Delete ' + m.name, onclick: safe(async () => {
-        if (!(await confirmDialog('Remove ' + m.name + '?', m.source === 'ollama' || m.source === 'file' ? 'Kaffeprat will forget it. The file itself stays where it is.' : 'This deletes the downloaded file (' + fmtBytes(m.size) + ').', 'Remove', true))) return;
+      state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.name), onclick: safe(async () => {
+        if (!(await confirmDialog(tr('Remove {0}?', m.name), m.source === 'ollama' || m.source === 'file' ? 'Kaffeprat will forget it. The file itself stays where it is.' : tr('This deletes the downloaded file ({0}).', fmtBytes(m.size)), 'Remove', true))) return;
         await api('DELETE', '/api/models/' + m.id); showModels();
       }) }, icon('trash')) : null))));
     return wrap;
@@ -1493,11 +1650,25 @@
     const par = h('input', { class: 'input', type: 'number', min: '0', placeholder: 'Automatic', value: s.parallel || '' });
     const extra = h('input', { class: 'input', placeholder: 'e.g. --flash-attn on', value: s.extraArgs || '' });
     const def = h('input', { type: 'checkbox', checked: m.id === state.defaultModel });
+    const opt = (pairs, v) => { const sel = h('select', { class: 'input' }, pairs.map(([val, label]) => h('option', { value: val }, label))); sel.value = v || ''; return sel; };
+    const fa = opt([['', 'Automatic'], ['on', 'On'], ['off', 'Off']], s.flashAttn);
+    const cache = opt([['', 'Full quality (usual)'], ['q8_0', 'Half size (q8_0), almost no difference'], ['q4_0', 'Quarter size (q4_0), a little less accurate']], s.cacheType);
+    const draft = opt([['', 'None']].concat(state.models.filter((x) => x.id !== m.id).map((x) => [x.id, x.name + ' · ' + fmtBytes(x.size)])), s.draft);
+    const keep = h('input', { type: 'checkbox', checked: !!s.keepInRam });
+    const embed = h('input', { type: 'checkbox', checked: !!s.embedding });
     const d = dialog(h('h2', {}, m.name),
       field('Name', name),
       field('Memory for conversation (context, tokens)', ctx, 'Leave empty to let the engine fit it to your graphics card. Bigger remembers more but uses more memory.'),
       field('Layers on the graphics card', ngl, '“all”, “auto” or a number. Leave empty for automatic.'),
       field('People at once (parallel slots)', par),
+      h('details', { class: 'more' }, h('summary', {}, 'Speed and memory'),
+        field('Flash attention', fa, 'Usually faster and uses less memory. Automatic turns it on where the graphics card supports it.'),
+        field('Conversation memory size (KV cache)', cache, 'Smaller sizes fit longer conversations, or a bigger model, on the same graphics card.'),
+        field('Draft model (speculative decoding)', draft, 'A small model from the same family (like Qwen 0.6B for a bigger Qwen) guesses the next words and this model checks them. Answers come faster and are exactly the same.'),
+        h('label', { class: 'switch' }, keep, 'Keep in memory (never moved out to disk)'),
+        h('p', { class: 'hint' }, 'Stops Windows from moving parts of the model out of memory when other programs need it, so it never slows down. Needs enough free memory.'),
+        h('label', { class: 'switch' }, embed, 'Embedding model'),
+        h('p', { class: 'hint' }, 'For models made to turn text into numbers (like nomic-embed-text), used by search and document apps through the API. These can’t chat.')),
       field('Extra llama.cpp options', extra, 'For advanced users.'),
       h('label', { class: 'switch', style: { marginBottom: '1rem' } }, def, 'Use this model for new chats'),
       m.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, 'File: ' + m.path) : null,
@@ -1506,7 +1677,8 @@
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: safe(async () => {
-          await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim() } });
+          await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim(),
+            flashAttn: fa.value, cacheType: cache.value, draft: draft.value, keepInRam: keep.checked, embedding: embed.checked } });
           d.close(); toast('Saved. The model reloads with the new settings next time.', 'good'); showModels();
         }) }, 'Save')));
   }
@@ -1526,13 +1698,13 @@
       grid.replaceChildren(...cat.filter((e) => current === 'all' || e.tags.includes(current)).map((e) => h('div', { class: 'card model-card' },
         h('div', { class: 'maker' }, e.maker),
         h('h3', { style: { margin: 0 } }, e.name),
-        h('div', { class: 'tags' }, e.tags.map((t) => h('span', { class: 'pill ' + (TAG_STYLE[t] || '') }, TAG_LABEL[t] || t))),
+        h('div', { class: 'tags' }, e.tags.map((t) => h('span', { class: 'pill ' + (TAG_STYLE[t] || '') }, TAG_LABEL[t] || t)), fitPill(e.sizeGB * 1073741824)),
         h('p', {}, e.about),
         h('div', { class: 'facts' }, h('span', {}, 'Download ', h('b', {}, e.sizeGB.toFixed(1) + ' GB')), h('span', {}, 'Needs ', h('b', {}, '~' + e.minRamGB + ' GB'), ' memory')),
         h('div', { class: 'facts' }, h('span', {}, 'License: ', h('a', { href: e.pageUrl, target: '_blank', rel: 'noopener' }, e.license))),
         e.installed ? h('span', { class: 'pill', style: { alignSelf: 'flex-start' } }, icon('check'), 'Installed')
           : busy.has(e.id) ? h('span', { class: 'pill gold', style: { alignSelf: 'flex-start' } }, 'Downloading…')
-            : state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async (ev) => { ev.target.disabled = true; await api('POST', '/api/models/download', { catalogId: e.id }); toast('Downloading ' + e.name, 'good'); busy.add(e.id); draw(); }) }, icon('down'), 'Download free')
+            : state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async (ev) => { ev.target.disabled = true; await api('POST', '/api/models/download', { catalogId: e.id }); toast(tr('Downloading {0}', e.name), 'good'); busy.add(e.id); draw(); }) }, icon('down'), 'Download free')
               : h('span', { class: 'hint' }, 'Ask the admin to download it'))));
     };
     draw();
@@ -1547,7 +1719,7 @@
       const list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value));
       results.replaceChildren(...(list.length ? list : []).map((m) => h('div', { class: 'list-row' },
         h('div', { class: 'grow' }, h('b', {}, m.repo), m.gated ? h('span', { class: 'pill brick', style: { marginLeft: '.4em' } }, 'needs license approval') : null,
-          h('div', { class: 'sub' }, (m.downloads || 0).toLocaleString() + ' downloads · ' + (m.likes || 0).toLocaleString() + ' likes')),
+          h('div', { class: 'sub' }, tr('{0} downloads · {1} likes', (m.downloads || 0).toLocaleString(), (m.likes || 0).toLocaleString()))),
         h('a', { class: 'btn small ghost', href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, icon('globe')),
         h('button', { class: 'btn small primary', onclick: () => pickFiles(m.repo) }, 'See files'))));
       if (!list.length) results.append(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
@@ -1567,11 +1739,11 @@
       h('p', { class: 'hint' }, 'Pick a size. “Q4_K_M” is a good balance; smaller numbers are smaller and a bit less smart. The file should be smaller than your graphics card’s memory for best speed.'),
       projs.length ? field('Picture reader (lets the model see images)', mm) : null,
       h('div', { class: 'list', style: { maxHeight: '50vh', overflow: 'auto' } }, weights.map((f) => h('div', { class: 'list-row' },
-        h('div', { class: 'grow' }, h('b', {}, f.quant || f.name), h('div', { class: 'sub' }, f.name + (f.parts.length > 1 ? ' (' + f.parts.length + ' parts)' : ''))),
+        h('div', { class: 'grow' }, h('b', {}, f.quant || f.name), ' ', fitPill(f.size), h('div', { class: 'sub' }, f.name + (f.parts.length > 1 ? ' (' + f.parts.length + ' parts)' : ''))),
         h('b', {}, fmtBytes(f.size)),
         state.user.isAdmin ? h('button', { class: 'btn small primary', onclick: safe(async () => {
           await api('POST', '/api/models/download', { repo, files: f.parts, mmproj: mm.value, name: repo.split('/')[1].replace(/-GGUF$/i, '') + ' ' + (f.quant || '') });
-          d.close(); toast('Downloading ' + f.name, 'good');
+          d.close(); toast(tr('Downloading {0}', f.name), 'good');
         }) }, icon('down'), 'Get') : null))),
       h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
   }
@@ -1581,7 +1753,7 @@
     return h('div', {},
       h('div', { class: 'card' }, h('h3', {}, '🦙 Use models you already got with Ollama'),
         h('p', {}, 'Kaffeprat can use the models Ollama already downloaded, without copying them. Most work; a few made only for Ollama’s own engine may not load.'),
-        state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async () => { const list = await api('POST', '/api/models/import-ollama', {}); toast(list.length ? 'Added ' + list.length + ' models from Ollama' : 'No Ollama models found', list.length ? 'good' : 'err'); refreshModels(); }) }, 'Find Ollama models') : h('p', { class: 'hint' }, 'Admins only.')),
+        state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async () => { const list = await api('POST', '/api/models/import-ollama', {}); toast(list.length ? tr('Added {0} models from Ollama', list.length) : 'No Ollama models found', list.length ? 'good' : 'err'); refreshModels(); }) }, 'Find Ollama models') : h('p', { class: 'hint' }, 'Admins only.')),
       h('div', { class: 'card' }, h('h3', {}, '📁 Add a GGUF file'),
         h('p', { class: 'hint' }, 'Paste the full path to a .gguf file on this computer.'),
         h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, path), h('button', { class: 'btn primary', disabled: !state.status.local || !state.user.isAdmin, onclick: safe(async () => { await api('POST', '/api/models/import-file', { path: path.value }); toast('Added', 'good'); path.value = ''; refreshModels(); }) }, 'Add'))));
@@ -1602,17 +1774,17 @@
       model.classList.add('input');
       model.prepend(h('option', { value: '' }, 'Whatever is picked'));
       if (!a.model) model.value = '';
-      const temp = h('input', { class: 'input', type: 'number', step: '0.1', min: '0', max: '2', placeholder: 'model default', value: p.temperature ?? '' });
+      const sampling = samplingFields(p, false);
       const d = dialog(h('h2', {}, a.id ? 'Edit assistant' : 'New assistant'),
         h('div', { class: 'row', style: { alignItems: 'flex-start' } }, field('Emoji', emoji), h('div', { style: { flex: 1 } }, field('Name', name))),
         field('Instructions', ins, 'Tell it who to be and how to answer. These go at the start of every chat with this assistant.'),
-        field('Model', model), field('Creativity (temperature)', temp),
+        field('Model', model), sampling.el,
         h('div', { class: 'row' },
           a.id ? h('button', { class: 'btn danger', onclick: safe(async () => { await api('DELETE', '/api/assistants/' + a.id); d.close(); showAssistants(); }) }, icon('trash'), 'Delete') : null,
           h('span', { class: 'spacer' }),
           h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
           h('button', { class: 'btn primary', onclick: safe(async () => {
-            const params = temp.value === '' ? {} : { temperature: Number(temp.value) };
+            const params = sampling.read({ ...p });
             const body = { name: name.value, emoji: emoji.value, instructions: ins.value, model: model.value, params: JSON.stringify(params) };
             await api(a.id ? 'PUT' : 'POST', '/api/assistants' + (a.id ? '/' + a.id : ''), body);
             d.close(); showAssistants();
@@ -1635,7 +1807,7 @@
       await loadTools();
       const t = state.tools.tools;
       mineBox.replaceChildren(h('div', { class: 'card' },
-        h('h3', {}, t.length ? '🔧 ' + t.length + ' tools you can use' : '🔧 No tools yet'),
+        h('h3', {}, t.length ? tr('🔧 {0} tools you can use', t.length) : '🔧 No tools yet'),
         t.length ? h('p', { class: 'hint' }, 'In a chat, the wrench button next to the message box turns tools on or off. Kaffeprat asks before using a tool unless it’s marked as safe to run without asking.')
           : h('p', { class: 'hint' }, state.user.isAdmin ? 'Add some below. They work with models that can call tools, like Qwen, gpt-oss, Mistral Small and Gemma.' : 'Ask an admin to add tools and share them with everyone.'),
         t.length ? h('ul', { class: 'tool-list' }, t.map((x) => h('li', {}, h('b', {}, x.server + ' · ' + (x.title || x.name)), x.asks ? null : h('span', { class: 'pill gold' }, 'runs without asking'), h('div', { class: 'hint' }, x.description)))) : null,
@@ -1664,7 +1836,7 @@
       const on = h('input', { type: 'checkbox', checked: c.enabled });
       on.addEventListener('change', safe(async () => { const list = mcpState.servers.slice(); list[i] = { ...c, enabled: on.checked }; await save(list); }));
       const dot = { ready: 'on', starting: 'warn', error: 'bad', off: '' }[st.state] || '';
-      const label = { ready: st.tools.length + ' tools ready', starting: 'Starting…', error: 'Problem', off: 'Off' }[st.state] || st.state;
+      const label = { ready: tr('{0} tools ready', st.tools.length), starting: 'Starting…', error: 'Problem', off: 'Off' }[st.state] || st.state;
       return h('div', { class: 'card mcp-card' },
         h('div', { class: 'row' },
           h('h3', { style: { margin: 0, flex: 1 } }, c.name),
@@ -1672,15 +1844,15 @@
           h('label', { class: 'switch' }, on, '')),
         h('div', { class: 'hint mono' }, c.transport === 'http' ? c.url : [c.command, ...(c.args || [])].join(' ')),
         st.error ? h('div', { class: 'callout', style: { marginTop: '.5em' } }, st.error,
-          st.retryIn ? h('div', { class: 'hint' }, 'Kaffeprat will try again by itself in ' + (st.retryIn < 90 ? st.retryIn + ' seconds' : Math.round(st.retryIn / 60) + ' minutes') + '. Replies don’t wait for it.') : null) : null,
+          st.retryIn ? h('div', { class: 'hint' }, st.retryIn < 90 ? tr('Kaffeprat will try again by itself in {0} seconds. Replies don’t wait for it.', st.retryIn) : tr('Kaffeprat will try again by itself in {0} minutes. Replies don’t wait for it.', Math.round(st.retryIn / 60))) : null) : null,
         st.tools.length ? h('details', {}, h('summary', {}, 'Tools: ' + st.tools.map((t) => t.name).join(', ')), h('ul', { class: 'tool-list' }, st.tools.map((t) => h('li', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.description))))) : null,
         h('div', { class: 'row', style: { marginTop: '.6em', flexWrap: 'wrap' } },
           h('span', { class: 'pill' + (c.everyone ? ' river' : ' grey') }, c.everyone ? 'Everyone can use it' : 'Admins only'),
           h('span', { class: 'pill' + (c.autoApprove ? ' gold' : ' grey') }, c.autoApprove ? 'Runs without asking' : 'Asks first'),
           h('span', { class: 'spacer' }),
-          c.enabled ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/mcp/' + c.id + '/restart'); toast('Restarting ' + c.name, 'good'); setTimeout(drawMCP, 800); }) }, icon('refresh'), 'Restart') : null,
+          c.enabled ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/mcp/' + c.id + '/restart'); toast(tr('Restarting {0}', c.name), 'good'); setTimeout(drawMCP, 800); }) }, icon('refresh'), 'Restart') : null,
           h('button', { class: 'btn small', onclick: () => editToolServer(c, (n) => { const list = mcpState.servers.slice(); list[i] = n; return save(list); }) }, icon('edit'), 'Edit'),
-          h('button', { class: 'btn ghost small', onclick: safe(async () => { if (!(await confirmDialog('Remove ' + c.name + '?', 'Its tools stop being available.', 'Remove', true))) return; await save(mcpState.servers.filter((x) => x.id !== c.id)); }) }, icon('trash'))));
+          h('button', { class: 'btn ghost small', onclick: safe(async () => { if (!(await confirmDialog(tr('Remove {0}?', c.name), 'Its tools stop being available.', 'Remove', true))) return; await save(mcpState.servers.filter((x) => x.id !== c.id)); }) }, icon('trash'))));
     });
     box.replaceChildren(...(cards.length ? cards : [h('div', { class: 'empty' }, h('p', {}, 'No tool servers yet.'), h('button', { class: 'btn warm', onclick: () => addToolServer() }, icon('plus'), 'Add tools'))]),
       ...(mcpState.mobile ? [h('p', { class: 'hint' }, 'On a phone, only tool servers with a web address work. Programs need the Kaffeprat computer.')] : []));
@@ -1792,7 +1964,8 @@
     const accentRow = h('div', { class: 'accent-dots' }, ACCENTS.map((a) => h('button', { class: (localStorage.getItem('kp_accent') || 'como') === a.id ? 'on' : '', title: a.name, 'aria-label': a.name, style: { background: a.light }, onclick: () => { localStorage.setItem('kp_accent', a.id); applyTheme(); showSettings(); } })));
     const kids = [
       sectionTitle('Look and feel'),
-      h('div', { class: 'card' }, field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow)),
+      h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
+        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line')),
     ];
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
@@ -1831,20 +2004,20 @@
     if (!u.canInstall) mode.querySelector('[value=ask]').remove();
     mode.addEventListener('change', safe(async () => { await api('PUT', '/api/update', { mode: mode.value }); toast('Saved', 'good'); }));
     const latest = u.latest;
-    const when = u.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString() : 'not yet';
+    const when = u.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString(KPI18N.locale) : tr('not yet');
     let line;
     if (u.state === 'checking') line = 'Checking GitHub…';
-    else if (u.state === 'downloading') line = 'Downloading ' + latest.version + '… ' + (u.total ? Math.round((u.done / u.total) * 100) + '%' : '');
-    else if (u.state === 'installing') line = 'Installing ' + latest.version + '. Kaffeprat will restart in a moment.';
-    else if (u.available) line = 'Kaffeprat ' + latest.version + ' is available' + (u.state === 'ready' ? ' and downloaded.' : '.');
+    else if (u.state === 'downloading') line = tr('Downloading {0}…', latest.version) + ' ' + (u.total ? Math.round((u.done / u.total) * 100) + '%' : '');
+    else if (u.state === 'installing') line = tr('Installing {0}. Kaffeprat will restart in a moment.', latest.version);
+    else if (u.available) line = tr(u.state === 'ready' ? 'Kaffeprat {0} is available and downloaded.' : 'Kaffeprat {0} is available.', latest.version);
     else if (latest) line = 'You have the newest version.';
-    else line = 'Last checked: ' + when;
+    else line = tr('Last checked: {0}', when);
     box.replaceChildren(h('div', { class: 'card' },
       h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
-      h('p', { class: 'hint' }, 'This is Kaffeprat ' + u.current + '. Updates come from the Releases page of Kaffeprat on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: ' + when + '.'),
+      h('p', { class: 'hint' }, tr('This is Kaffeprat {0}. Updates come from the Releases page of Kaffeprat on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: {1}.', u.current, when)),
       field('Updates', mode),
       h('div', { class: 'row' },
         h('button', { class: 'btn', disabled: u.state === 'checking', onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? 'Kaffeprat ' + r.latest.version + ' is available' : 'You have the newest version', 'good'); drawUpdates(); }) }, icon('refresh'), 'Check now'),
@@ -2212,13 +2385,41 @@
     variant.addEventListener('change', setNote);
     setNote();
     box.replaceChildren(h('div', { class: 'card' },
-      h('div', { class: 'row' }, h('span', { class: 'dot ' + (e.installed ? 'on' : 'warn') }), h('b', {}, e.installed ? 'llama.cpp ' + e.version + ' is installed' : 'Not installed yet'), e.installed ? h('span', { class: 'pill' }, (e.variants.find((v) => v.id === e.variant) || {}).label || e.variant) : null),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (e.installed ? 'on' : 'warn') }), h('b', {}, e.installed ? tr('llama.cpp {0} is installed', e.version) : 'Not installed yet'), e.installed ? h('span', { class: 'pill' }, (e.variants.find((v) => v.id === e.variant) || {}).label || e.variant) : null),
       h('p', { class: 'hint' }, 'The engine is llama.cpp, the open-source program that actually runs the models (Jan uses it too). Kaffeprat downloads the official build from GitHub.'),
+      devicesList(e),
       field('Type', variant), note,
       h('div', { id: 'engine-progress' }),
       h('button', { class: 'btn primary', disabled: e.install.active, onclick: safe(async () => { await api('POST', '/api/engine/install', { variant: variant.value }); toast('Installing engine…', 'good'); drawEngineProgress(); }) }, icon('down'), e.installed ? 'Update / switch' : 'Install engine'),
       limitsRow(e)));
     drawEngineProgress();
+  }
+  // The graphics cards the engine found, and which ones models run on.
+  function devicesList(e) {
+    if (!e.devices || !e.devices.length) return null;
+    const used = (e.usesDevices || '').split(',').filter(Boolean);
+    const isUsed = (d) => !used.length || used.includes(d.id);
+    return h('div', { style: { margin: '.4rem 0 1rem' } },
+      h('div', { class: 'list' }, e.devices.map((d) => h('div', { class: 'list-row' },
+        h('span', { class: 'dot ' + (isUsed(d) ? 'on' : '') }),
+        h('div', { class: 'grow' }, h('b', {}, d.name), h('div', { class: 'sub' }, fmtBytes(d.memoryMB * 1048576) + ' · ' + tr(d.integrated ? 'Built into the processor' : 'Graphics card'))),
+        h('span', { class: 'pill' + (isUsed(d) ? '' : ' grey') }, isUsed(d) ? 'Runs models' : 'Not used')))),
+      used.length ? h('p', { class: 'hint' }, 'Graphics built into the processor are left out: they share the computer’s slower memory, so models load and answer much more slowly there. To choose yourself, add -dev to a model’s extra options.') : null);
+  }
+  // Graphics card memory models can use, in bytes (0 if unknown).
+  function gpuBytes() {
+    const e = state.engine;
+    if (!e || !e.devices || !e.devices.length) return 0;
+    const used = (e.usesDevices || '').split(',').filter(Boolean);
+    return e.devices.filter((d) => used.length ? used.includes(d.id) : !d.integrated).reduce((n, d) => n + d.memoryMB * 1048576, 0);
+  }
+  // Like LM Studio's "full GPU offload possible": will a model this size fit on the graphics card?
+  function fitPill(bytes) {
+    const gpu = gpuBytes();
+    if (!gpu || !bytes) return null;
+    if (bytes < gpu * 0.85) return h('span', { class: 'pill', title: 'The whole model fits on the graphics card, with room for the conversation' }, 'Fits your graphics card');
+    if (bytes < gpu * 1.6) return h('span', { class: 'pill gold', title: 'Part of the model runs on the processor, which is slower' }, 'Partly on the graphics card');
+    return h('span', { class: 'pill brick', title: 'Most of it would run on the processor: slow' }, 'Too big for your graphics card');
   }
   function limitsRow(e) {
     const max = h('input', { class: 'input', type: 'number', min: '1', max: '8', value: e.maxLoaded });
@@ -2357,7 +2558,7 @@
       field('Default instructions for every new chat', prompt),
       field('Hugging Face token (optional)', hf, 'Only needed for models that ask you to accept a license on huggingface.co first.'),
       h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, ollama, 'Let apps on this computer use the Ollama-style API without a key'),
-      h('p', { class: 'hint' }, 'Apps made for Ollama can connect to ', h('code', {}, location.origin), '. From other devices they need an API key.'),
+      h('p', { class: 'hint' }, tr('Apps made for Ollama can connect to'), ' ', h('code', {}, location.origin), tr('. From other devices they need an API key.')),
       h('dl', { class: 'kv' }, h('dt', {}, 'Data folder'), h('dd', {}, s.dataDir), h('dt', {}, 'Temporary files'), h('dd', {}, s.tempDir || ''), h('dt', {}, 'Listening on'), h('dd', {}, s.listen)),
       h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
         const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0' };
