@@ -156,7 +156,12 @@ textarea.input { resize: vertical; min-height: 6em; }
   display: flex; flex-direction: column; min-height: 0; position: relative;
 }
 .sidebar .hint { color: var(--side-muted); }
-.brand { display: flex; align-items: center; gap: .65em; padding: 1rem 1rem .4rem; text-decoration: none; color: inherit; }
+.brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: .65em; padding: 1rem 1rem .4rem; text-decoration: none; color: inherit; }
+.brand-row { display: flex; align-items: center; padding-right: .75rem; }
+.help-link { display: grid; place-items: center; width: 38px; height: 38px; margin-top: .6rem; border-radius: 50%; color: var(--side-muted); }
+.help-link svg { width: 24px; height: 24px; }
+.help-link:hover { color: #fff; background: var(--side-hover); }
+.help-link.active { color: #2A1600; background: var(--warm); }
 .brand img { width: 40px; height: 40px; filter: drop-shadow(0 4px 10px rgba(0,80,60,.25)); }
 .brand b { font-family: var(--serif); font-style: italic; font-size: 1.55rem; color: #fff; text-shadow: 0 2px 10px rgba(0, 0, 0, .18); }
 .wave { display: block; width: 100%; height: 18px; margin: .2rem 0 .4rem; }
@@ -448,3 +453,17 @@ details.more[open] { padding-bottom: .4em; }
 .msg.user .doc-card pre { color: inherit; background: transparent; }
 .welcome-lang { display: flex; justify-content: center; margin-top: 1rem; }
 .welcome-lang select { width: auto; min-width: 10em; }
+
+/* Help */
+.help-list { display: grid; gap: .8rem; margin-top: 1rem; }
+.help-topic { padding: 0; }
+.help-topic > summary { cursor: pointer; list-style: none; padding: 1em 1.25em; display: flex; align-items: center; gap: .6em; }
+.help-topic > summary::-webkit-details-marker { display: none; }
+.help-topic > summary::before { content: "›"; font-weight: 800; font-size: 1.3em; color: var(--accent); transition: transform .2s; }
+.help-topic[open] > summary::before { transform: rotate(90deg); }
+.help-topic > summary h3 { margin: 0; font-size: 1.05rem; }
+.help-body { padding: 0 1.25em 1.1em 2.6em; line-height: 1.55; }
+.help-body ul, .help-body ol { padding-left: 1.2em; margin: .4em 0; }
+.help-body li { margin: .3em 0; }
+.help-keys td { padding: .3em 1em .3em 0; }
+kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-radius: 6px; background: var(--bg2); box-shadow: inset 0 -2px 0 var(--line); white-space: nowrap; }
