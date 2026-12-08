@@ -185,15 +185,18 @@ type Status struct {
 	Running   []Runner     `json:"running"`
 	MaxLoaded int          `json:"maxLoaded"`
 	IdleMins  int          `json:"idleMinutes"`
+	Devices   []Device     `json:"devices"` // graphics cards the engine can use
+	UsesDev   string       `json:"usesDevices"`
 }
 
 // Status returns the current engine status.
 func (m *Manager) Status() Status {
+	devs := m.Devices() // asks the engine once, so not while holding the lock
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := Status{Installed: m.Binary() != "", Bundled: m.FixedBinary != "", Version: m.st.GetSetting("engine.version", ""),
 		Variant: m.st.GetSetting("engine.variant", ""), Variants: Variants(), Install: m.install,
-		MaxLoaded: m.MaxLoaded, IdleMins: int(m.IdleTimeout / time.Minute)}
+		MaxLoaded: m.MaxLoaded, IdleMins: int(m.IdleTimeout / time.Minute), Devices: devs, UsesDev: pickDevices(devs)}
 	if s.Bundled {
 		s.Version = "bundled"
 	} else if s.Installed && m.st.GetSetting("engine.path", "") == "" {
@@ -395,6 +398,12 @@ type ModelSettings struct {
 	GPULayers string `json:"gpuLayers"` // "", "auto", "all" or a number
 	Parallel  int    `json:"parallel"`
 	ExtraArgs string `json:"extraArgs"`
+	// Like LM Studio's advanced options:
+	FlashAttn string `json:"flashAttn"` // "", "on" or "off"
+	CacheType string `json:"cacheType"` // "", "q8_0" or "q4_0": smaller conversation memory, so more fits
+	KeepInRAM bool   `json:"keepInRam"` // lock the model in memory so Windows never pages it out
+	Draft     string `json:"draft"`     // a small model of the same family that drafts words (speculative decoding)
+	Embedding bool   `json:"embedding"` // an embedding model, for search and document apps
 }
 
 // ParseSettings reads a model's settings JSON.
@@ -483,14 +492,45 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 	if set.Parallel > 0 {
 		args = append(args, "-np", strconv.Itoa(set.Parallel))
 	}
+	if set.FlashAttn == "on" || set.FlashAttn == "off" {
+		args = append(args, "-fa", set.FlashAttn)
+	}
+	if set.CacheType == "q8_0" || set.CacheType == "q4_0" {
+		// A quantized V cache needs flash attention, which "auto" turns on where it can.
+		args = append(args, "-ctk", set.CacheType, "-ctv", set.CacheType)
+	}
+	if set.Embedding {
+		args = append(args, "--embeddings")
+	}
+	if set.Draft != "" && set.Draft != model.ID {
+		if d, err := m.st.GetModel(set.Draft); err == nil {
+			if _, err := os.Stat(d.Path); err == nil {
+				args = append(args, "-md", d.Path, "-ngld", "99")
+			}
+		}
+	}
 	extra := SplitArgs(set.ExtraArgs)
 	args = append(args, extra...)
+	if m.FixedBinary == "" && !hasDevice(extra) {
+		if dev := pickDevices(m.Devices()); dev != "" {
+			args = append(args, "-dev", dev)
+			if set.Draft != "" {
+				args = append(args, "-devd", dev)
+			}
+		}
+	}
 	// Read the model file straight through instead of memory-mapping it. Mapping pages it in
 	// piece by piece in a scattered order, which on a spinning disk crawls along at a few MB/s:
 	// a 15 GB model then takes the best part of an hour to load. Plain reads take minutes.
 	// (Not on Android, where mapping keeps memory use down.)
 	if m.FixedBinary == "" && !hasLoadMode(extra) && supportsLoadMode(bin) {
-		args = append(args, "-lm", "none")
+		if set.KeepInRAM {
+			args = append(args, "-lm", "mlock")
+		} else {
+			args = append(args, "-lm", "none")
+		}
+	} else if set.KeepInRAM && !hasLoadMode(extra) {
+		args = append(args, "--mlock")
 	}
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = filepath.Dir(bin)

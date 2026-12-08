@@ -116,6 +116,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/chats/{id}", s.user(s.handleDeleteChat))
 	m.HandleFunc("POST /api/chats/{id}/messages", s.user(s.handleSend))
 	m.HandleFunc("POST /api/chats/{id}/truncate", s.user(s.handleTruncate))
+	m.HandleFunc("POST /api/chats/{id}/branch", s.user(s.handleBranch))
 	m.HandleFunc("POST /api/chats/{id}/stop", s.user(s.handleStopReply))
 	m.HandleFunc("GET /api/chats/{id}/shares", s.user(s.handleGetShares))
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
@@ -200,6 +201,10 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/show", s.ollamaGate(s.handleOllamaShow))
 	m.HandleFunc("POST /api/chat", s.ollamaGate(s.handleOllamaChat))
 	m.HandleFunc("POST /api/generate", s.ollamaGate(s.handleOllamaGenerate))
+	m.HandleFunc("POST /api/embed", s.ollamaGate(s.handleOllamaEmbed(false)))
+	m.HandleFunc("POST /api/embeddings", s.ollamaGate(s.handleOllamaEmbed(true)))
+	m.HandleFunc("POST /api/pull", s.ollamaGate(s.ollamaAdmin(s.handleOllamaPull)))
+	m.HandleFunc("DELETE /api/delete", s.ollamaGate(s.ollamaAdmin(s.handleOllamaDelete)))
 	// The interface
 	m.HandleFunc("GET /", s.handleStatic)
 }
@@ -265,14 +270,23 @@ func (s *Server) identify(next http.Handler) http.Handler {
 			if strings.HasPrefix(tok, "kps_") {
 				u, _ = s.St.SessionUser(h)
 				sess = h
+				if u != nil && !u.Disabled {
+					s.St.UnlockWithSession(u.ID, h, tok)
+				}
 			} else {
 				u, _ = s.St.APIKeyUser(h)
+				if u != nil && !u.Disabled {
+					s.St.UnlockWithAPIKey(u.ID, h, tok)
+				}
 			}
 		} else if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
 			h := auth.HashToken(c.Value)
 			u, _ = s.St.SessionUser(h)
 			sess = h
 			viaCookie = true
+			if u != nil && !u.Disabled {
+				s.St.UnlockWithSession(u.ID, h, c.Value)
+			}
 		}
 		if u != nil && u.Disabled {
 			u = nil
