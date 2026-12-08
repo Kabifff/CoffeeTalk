@@ -58,6 +58,10 @@ func (s *Server) handleCreateChat(w http.ResponseWriter, r *http.Request, u *sto
 	}
 	if in.AssistantID != nil && *in.AssistantID != "" {
 		if a, err := s.St.GetAssistant(u.ID, *in.AssistantID); err == nil {
+			if a.Locked && prompt == "" {
+				writeErr(w, http.StatusConflict, store.ErrAssistantLocked.Error())
+				return
+			}
 			aid = a.ID
 			if prompt == "" {
 				prompt = a.Instructions

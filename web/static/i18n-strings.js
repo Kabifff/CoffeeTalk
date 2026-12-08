@@ -688,3 +688,8 @@ Object.assign(window.KP_STRINGS, {
 Object.assign(window.KP_STRINGS, {
   'of': ['de', 'sur', 'av', 'von'],
 });
+Object.assign(window.KP_STRINGS, {
+  'Locked until you sign in with your password. Other changes are saved; the instructions are kept as they are.': ['Bloqueadas hasta que inicies sesión con tu contraseña. Los demás cambios se guardan; las instrucciones se quedan como están.', 'Verrouillées jusqu’à votre connexion avec votre mot de passe. Les autres modifications sont enregistrées ; les instructions restent telles quelles.', 'Låst til du logger inn med passordet ditt. Andre endringer lagres; instruksjonene beholdes som de er.', 'Gesperrt, bis du dich mit deinem Passwort anmeldest. Andere Änderungen werden gespeichert; die Anweisungen bleiben, wie sie sind.'],
+  '🔒 Locked until you sign in with your password.': ['🔒 Bloqueado hasta que inicies sesión con tu contraseña.', '🔒 Verrouillé jusqu’à votre connexion avec votre mot de passe.', '🔒 Låst til du logger inn med passordet ditt.', '🔒 Gesperrt, bis du dich mit deinem Passwort anmeldest.'],
+  "this assistant's instructions are locked: sign in with your password once so Kaffeprat can open them": ['las instrucciones de este asistente están bloqueadas: inicia sesión una vez con tu contraseña para que Kaffeprat pueda abrirlas', 'les instructions de cet assistant sont verrouillées : connectez-vous une fois avec votre mot de passe pour que Kaffeprat puisse les ouvrir', 'instruksjonene til denne assistenten er låst: logg inn med passordet ditt én gang så Kaffeprat kan åpne dem', 'die Anweisungen dieses Assistenten sind gesperrt: Melde dich einmal mit deinem Passwort an, damit Kaffeprat sie öffnen kann'],
+});
