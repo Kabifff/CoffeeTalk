@@ -78,6 +78,11 @@ func (s *Server) addresses() []linkAddress {
 	}
 	if st.Tailscale.Enabled && st.Tailscale.State == "Running" && st.Tailscale.URL != "" {
 		out = append(out, linkAddress{"tailscale", strings.TrimRight(st.Tailscale.URL, "/") + "/"})
+		// With https on, the http address comes after it: phones set up with it try https first,
+		// and older ones still reach the computer.
+		if st.Tailscale.PlainURL != "" {
+			out = append(out, linkAddress{"tailscale-http", strings.TrimRight(st.Tailscale.PlainURL, "/") + "/"})
+		}
 	}
 	if st.Cloudflare.Enabled && st.Cloudflare.PublicURL != "" && st.Cloudflare.State == "Running" {
 		out = append(out, linkAddress{"cloudflare", strings.TrimRight(st.Cloudflare.PublicURL, "/") + "/"})

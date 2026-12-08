@@ -55,9 +55,15 @@ type TSStatus struct {
 	Hostname string `json:"hostname"`
 	State    string `json:"state"` // Starting, NeedsLogin, Running, Stopped, Error
 	LoginURL string `json:"loginUrl"`
-	URL      string `json:"url"` // http://kaffeprat.your-tailnet.ts.net
+	URL      string `json:"url"` // https://kaffeprat.your-tailnet.ts.net (http:// until HTTPS is on)
 	IP       string `json:"ip"`
 	Error    string `json:"error"`
+
+	// HTTPS is true when the tailnet gives this computer a certificate. PlainURL is then the
+	// http address, which keeps working for devices set up with it.
+	HTTPS     bool   `json:"https"`
+	PlainURL  string `json:"plainUrl,omitempty"`
+	HTTPSHint string `json:"httpsHint,omitempty"`
 }
 
 // CFStatus describes the Cloudflare tunnel.

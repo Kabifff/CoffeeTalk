@@ -483,7 +483,15 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 	if set.Parallel > 0 {
 		args = append(args, "-np", strconv.Itoa(set.Parallel))
 	}
-	args = append(args, SplitArgs(set.ExtraArgs)...)
+	extra := SplitArgs(set.ExtraArgs)
+	args = append(args, extra...)
+	// Read the model file straight through instead of memory-mapping it. Mapping pages it in
+	// piece by piece in a scattered order, which on a spinning disk crawls along at a few MB/s:
+	// a 15 GB model then takes the best part of an hour to load. Plain reads take minutes.
+	// (Not on Android, where mapping keeps memory use down.)
+	if m.FixedBinary == "" && !hasLoadMode(extra) && supportsLoadMode(bin) {
+		args = append(args, "-lm", "none")
+	}
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = filepath.Dir(bin)
 	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(bin))
@@ -651,4 +659,31 @@ func (t *tail) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return strings.Join(append(append([]string{}, t.lines...), t.part), "\n")
+}
+
+// hasLoadMode reports whether a model's own engine options already say how to load it.
+func hasLoadMode(args []string) bool {
+	for _, a := range args {
+		switch strings.SplitN(a, "=", 2)[0] {
+		case "-lm", "--load-mode", "--mmap", "--no-mmap", "--mlock", "-dio", "--direct-io", "--no-direct-io":
+			return true
+		}
+	}
+	return false
+}
+
+var loadModeSeen sync.Map // engine path → whether it knows -lm
+
+// supportsLoadMode asks the engine once whether it has the -lm/--load-mode option (newer builds).
+func supportsLoadMode(bin string) bool {
+	if v, ok := loadModeSeen.Load(bin); ok {
+		return v.(bool)
+	}
+	cmd := exec.Command(bin, "--help")
+	cmd.Dir = filepath.Dir(bin)
+	proc.HideWindow(cmd)
+	out, _ := cmd.CombinedOutput()
+	ok := strings.Contains(string(out), "--load-mode")
+	loadModeSeen.Store(bin, ok)
+	return ok
 }
