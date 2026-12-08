@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+# Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 """
-Trains Kaffeprat's "Hey Kaffeprat" wake word.
+Trains CoffeeTalk's "Hey CoffeeTalk" wake word.
 
 How it works (the openWakeWord method):
   1. Turn audio into 96-number "speech embeddings" every 80 ms, using two fixed models:
      a melspectrogram and Google's speech_embedding network (both Apache-2.0).
   2. Train a small classifier that looks at the last 16 embeddings (about 1.3 s) and
-     answers "was that 'Hey Kaffeprat'?".
+     answers "was that 'Hey CoffeeTalk'?".
 
 Training data, all with licenses that allow sharing the result:
-  - "Hey Kaffeprat" spoken by ~1,100 synthetic voices (Piper TTS; voices trained on
+  - "Hey CoffeeTalk" spoken by ~1,100 synthetic voices (Piper TTS; voices trained on
     LibriTTS-R, VCTK, ARCTIC and others), with noise, echo and other speech mixed in.
-  - Look-alike phrases ("hey coffee pot", "hey cafe", "hey Google" ...) as things NOT to answer.
+  - Look-alike phrases ("hey coffee", "coffee talk", "hey Google" ...) as things NOT to answer.
   - Hours of real people talking (LibriSpeech, CC BY 4.0) as things NOT to answer.
 
 Usage:
   pip install piper-tts onnxruntime soundfile pyarrow scipy numpy
   python train.py --voices VOICES_DIR --speech LIBRISPEECH_PARQUET_DIR --features FEATURE_MODELS_DIR --out OUT_DIR
 
-The result is OUT_DIR/hey_kaffeprat.json, which the Kaffeprat interface loads.
+The result is OUT_DIR/hey_coffeetalk.json, which the CoffeeTalk interface loads.
 """
 import argparse
 import base64
@@ -43,20 +43,20 @@ CLIP = 3 * SR          # each training example is 3 s of audio
 N_EMB = 16             # the classifier sees the last 16 embeddings (~1.3 s)
 
 POSITIVE_TEXTS = [
-    "hey kaffeprat", "hey kaffeprat", "hey kaffeprat",
-    "hey kaffa prat", "hey kaffeh praht", "hey kaffa prot", "hey kahfeh praht",
-    "hey caffuh prat", "hey kaffe prat", "hey kaffeprat!", "hey, kaffeprat",
+    "hey coffeetalk", "hey coffee talk", "hey coffee talk", "hey, coffee talk",
+    "hey coffee-talk!", "hey coffee talk!", "hey kawfee talk", "hey caw fee tawk", "hey coffee tok",
 ]
-POSITIVE_TEXTS_NO = ["hei kaffeprat", "hey kaffeprat", "hei, kaffeprat"]
+# The Norwegian voices say it too, for an accent the English voices don't have.
+POSITIVE_TEXTS_NO = ["hey coffee talk", "hei coffee talk", "hey, coffee talk"]
 ADVERSARIAL_TEXTS = [
-    "hey coffee pot", "hey cafe", "hey coffee", "hey prat", "hey cat", "coffee break", "hey kevin",
-    "hey caffeine", "a coffee pot", "hey jarvis", "hey google", "okay google", "hey siri", "alexa",
-    "coffee chat", "happy cat", "hey copper pot", "cafe patio", "hey kathy", "hey calf", "hey there",
-    "hey everybody", "hey pat", "hey taffy", "hey daffy", "hey cafe patron", "coffee prep", "copy that",
-    "hey buddy", "hey grandpa", "hey brat", "hey kaffe", "kafka", "hey carrot", "hey parrot",
-    "have a prat", "half a pot", "hey caffe latte", "hey kevin pratt", "hey chris", "hey courtney",
-    "hey, what's that", "hey, that's fat", "hey, rap battle", "can I have a coffee please",
-    "hey there coffee pot", "hey alfie", "hey Taffy pratt", "hey happy brat",
+    "hey coffee", "coffee talk", "let's talk coffee", "hey coffee pot", "hey coffee shop", "hey coffee table",
+    "hey cafe", "hey talk", "talk to me", "hey copy that", "copy talk", "hey cough", "coffee break",
+    "hey caffeine", "a coffee to go", "hey costa", "hey jarvis", "hey google", "okay google", "hey siri", "alexa",
+    "hey kathy", "hey there", "hey everybody", "hey hockey", "hockey talk", "hey toffee", "hey coffee cup",
+    "hey Tuck", "hey Doc", "have a coffee, Tom", "hey buddy", "hey grandpa", "small talk", "pillow talk",
+    "hey, what's up", "hey, coffee's hot", "coffee time", "hey Cody", "hey Connie", "hey Tom", "hey hawk",
+    "can I have a coffee please", "hey there coffee pot", "hey chris", "hey Courtney", "hey coughing",
+    "hey office talk", "hey, golf talk", "hey, Fox talk",
 ]
 HOLDOUT_VOICES = {"en_US-l2arctic-medium", "en_GB-alba-medium", "en_US-ryan-high", "no_NO-nvcc-medium"}
 
@@ -447,13 +447,13 @@ def main():
 
     pos_train = pos_hold = adv = []
     if not have("pos"):
-        log("synthesizing 'Hey Kaffeprat'")
+        log("synthesizing 'Hey CoffeeTalk'")
         pos_train = synthesize(train_v, POSITIVE_TEXTS, POSITIVE_TEXTS_NO, a.positives, 1, a.procs)
         pos_hold = synthesize(hold_v, POSITIVE_TEXTS, POSITIVE_TEXTS_NO, 400, 2, a.procs)
         log(f"{len(pos_train)} training and {len(pos_hold)} held-out wake words")
     if not have("adv"):
         log("synthesizing look-alike phrases")
-        adv = synthesize(train_v, ADVERSARIAL_TEXTS, ["hei", "kaffe", "hei kaffe", "god morgen", "takk for kaffen"], a.adversarial, 3, a.procs)
+        adv = synthesize(train_v, ADVERSARIAL_TEXTS, ["hei", "kaffe", "hei kaffe", "god morgen", "takk for kaffen", "coffee"], a.adversarial, 3, a.procs)
 
     log("computing features for wake words")
     Xp = cached("pos", lambda: clip_embeddings(pos_train, babble, 2, a.features, a.procs, 11))
@@ -560,10 +560,10 @@ def main():
         return base64.b64encode(np.ascontiguousarray(arr, dtype=np.float32).tobytes()).decode()
 
     out = {
-        "name": "hey_kaffeprat",
-        "phrase": "Hey Kaffeprat",
+        "name": "hey_coffeetalk",
+        "phrase": "Hey CoffeeTalk",
         "version": 1,
-        "license": "CC-BY-4.0 (trained by the Kaffeprat contributors on LibriSpeech and Piper/LibriTTS-R synthetic speech)",
+        "license": "CC-BY-4.0 (trained by the CoffeeTalk contributors on LibriSpeech and Piper/LibriTTS-R synthetic speech)",
         "frames": N_EMB, "features": 96, "hidden": a.hidden,
         "threshold": best["threshold"],
         "patience": best["patience"],
@@ -574,7 +574,7 @@ def main():
             {"w": b64(model.W3), "b": b64(model.b3), "in": a.hidden, "out": 1},
         ],
     }
-    path = os.path.join(a.out, "hey_kaffeprat.json")
+    path = os.path.join(a.out, "hey_coffeetalk.json")
     json.dump(out, open(path, "w"))
     log(f"saved {path} ({os.path.getsize(path) // 1024} KB)")
 

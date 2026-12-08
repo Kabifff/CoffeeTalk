@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 //go:build windows
 
@@ -54,7 +54,7 @@ func KeepAwake(on bool) {
 }
 
 // NoThrottle asks Windows 11 not to slow a process down when none of its windows are showing
-// (minimized, in the tray, behind other windows). Kaffeprat and the engines it starts keep thinking
+// (minimized, in the tray, behind other windows). CoffeeTalk and the engines it starts keep thinking
 // at full speed while you do something else.
 func NoThrottle(pid int) {
 	if procSetProcessInformation.Find() != nil {

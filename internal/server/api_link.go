@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/auth"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/auth"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // Linking the phone app (and, through it, the watch) to an account on this computer. Signed in
@@ -176,7 +176,7 @@ func (s *Server) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleLinkInfo tells a linked phone who it's signed in as and how to reach this computer now
-// (a Cloudflare quick address changes every time Kaffeprat starts).
+// (a Cloudflare quick address changes every time CoffeeTalk starts).
 func (s *Server) handleLinkInfo(w http.ResponseWriter, r *http.Request, u *store.User) {
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "computer": computerName(), "addresses": s.addresses()})
 }

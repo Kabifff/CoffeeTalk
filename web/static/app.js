@@ -1,5 +1,5 @@
-// Kaffeprat web interface. SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// CoffeeTalk web interface. SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 'use strict';
 (() => {
   // ---------- tiny helpers ----------
@@ -193,7 +193,7 @@
     try {
       state.status = await api('GET', '/api/status');
     } catch (e) {
-      $('#app').replaceChildren(h('div', { class: 'boot' }, h('img', { src: 'icon.svg', width: 96, height: 96, alt: '' }), h('p', {}, "Can't reach Kaffeprat. Is it running?"), h('button', { class: 'btn primary', onclick: boot }, 'Try again')));
+      $('#app').replaceChildren(h('div', { class: 'boot' }, h('img', { src: 'icon.svg', width: 96, height: 96, alt: '' }), h('p', {}, "Can't reach CoffeeTalk. Is it running?"), h('button', { class: 'btn primary', onclick: boot }, 'Try again')));
       return;
     }
     state.user = state.status.user;
@@ -233,7 +233,7 @@
   function welcome(...kids) {
     return h('div', { class: 'welcome' }, h('div', { class: 'panel' },
       h('img', { class: 'logo-big', src: 'icon.svg', alt: '' }),
-      h('h1', {}, 'Kaffeprat'),
+      h('h1', {}, 'CoffeeTalk'),
       h('p', { class: 'tag' }, 'Free, private AI chat. Your computer, your models, your conversations.'),
       h('div', { class: 'card' }, ...kids),
       h('div', { class: 'welcome-lang' }, languagePicker())));
@@ -250,7 +250,7 @@
   function renderSetup() {
     if (state.status.chooseFolders) { renderFolderChoice().catch((e) => toast(e.message, 'err')); return; }
     if (!state.status.setupAllowed) {
-      $('#app').replaceChildren(welcome(h('h2', {}, 'Almost ready'), h('p', {}, 'Finish setting up Kaffeprat on the computer where it runs. Then come back here and sign in.')));
+      $('#app').replaceChildren(welcome(h('h2', {}, 'Almost ready'), h('p', {}, 'Finish setting up CoffeeTalk on the computer where it runs. Then come back here and sign in.')));
       return;
     }
     const err = h('div', { class: 'error-text' });
@@ -301,7 +301,7 @@
     const shell = h('div', { class: 'shell', id: 'shell' },
       h('aside', { class: 'sidebar', 'aria-label': 'Chats and menu' },
         h('div', { class: 'brand-row' },
-          h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), h('b', {}, 'Kaffeprat')),
+          h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), h('b', {}, 'CoffeeTalk')),
           h('a', { class: 'help-link', href: '#/help', 'data-nav': '#/help', title: tr('Help (F1)'), 'aria-label': tr('Help (F1)'), onclick: closeNav }, icon('help'))),
         wave(),
         h('div', { class: 'side-actions' },
@@ -410,6 +410,70 @@
     return sel;
   }
 
+  // Which model the message box would use right now.
+  const currentModelId = () => (state.chat ? state.chat.model : state.pendingModel) || state.defaultModel || (state.models[0] && state.models[0].id) || '';
+
+  // The line above the message box: a reminder when no model is loaded (nothing can answer until
+  // one is), how a load is going, and a way to unload the model so none is loaded.
+  function modelBar() {
+    const el = h('div', { class: 'model-bar', 'aria-live': 'polite' });
+    drawModelBar(el);
+    return el;
+  }
+  function drawModelBar(el) {
+    if (!state.models.length || !(state.engine && state.engine.installed) || replyBusy()) { el.replaceChildren(); return; }
+    const loading = state.models.find((m) => m.loading);
+    const loaded = state.models.filter((m) => m.loaded);
+    const want = state.models.find((m) => m.id === currentModelId()) || state.models[0];
+    const unload = (m) => h('button', { class: 'btn small', onclick: safe(async (e) => {
+      e.target.disabled = true;
+      await api('POST', '/api/models/' + m.id + '/unload');
+      await pollModels(true);
+    }) }, m.loading ? tr('Stop') : tr('Unload'));
+    if (loading) {
+      el.replaceChildren(h('div', { class: 'callout blue model-note' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }),
+        h('span', { class: 'grow' }, loadingText(loading.loading)), state.user.isAdmin ? unload(loading) : null));
+    } else if (!loaded.length) {
+      el.replaceChildren(h('div', { class: 'callout model-note' },
+        h('span', { class: 'grow' }, h('b', {}, tr('No model is loaded.') + ' '), tr('A model must be loaded before CoffeeTalk can answer, talk or use tools. Sending a message loads the chosen one, or load it now.')),
+        h('button', { class: 'btn small primary', onclick: safe(async (e) => {
+          e.target.disabled = true;
+          api('POST', '/api/models/' + want.id + '/load').then(() => pollModels(true), (err) => { toast(err.message, 'err'); pollModels(true); });
+          setTimeout(() => pollModels(true), 300);
+        }) }, icon('play'), tr('Load {0}', want.name))));
+    } else {
+      el.replaceChildren(h('div', { class: 'model-loaded' }, h('span', { class: 'dot on' }),
+        h('span', { class: 'grow' }, tr('{0} is loaded', loaded.map((m) => m.name).join(', '))),
+        state.user.isAdmin ? loaded.map(unload) : null));
+    }
+  }
+  function loadingText(l) {
+    if (!l) return '';
+    if (l.freeing) return tr('Closing the last model to make room for {0}…', l.name);
+    return tr('Loading {0}…', l.name) + (l.percent >= 0 ? ' ' + l.percent + '%' : l.seconds >= 5 ? ' ' + l.seconds + ' s' : '');
+  }
+  // Keeps the loaded/loading state fresh while something shows it: every 2 seconds while a model is
+  // loading, otherwise every 10.
+  let modelPollTick = 0, modelsSig = '';
+  async function pollModels(force) {
+    const bars = document.querySelectorAll('.model-bar');
+    const mine = document.getElementById('my-models');
+    if (!force && ((!bars.length && !mine) || document.visibilityState !== 'visible')) return;
+    if (!force && !state.models.some((m) => m.loading) && (modelPollTick++ % 5)) return;
+    await refreshModels();
+    bars.forEach(drawModelBar);
+    const sig = JSON.stringify(state.models.map((m) => [m.id, m.loaded, m.loading && m.loading.percent, m.loading && m.loading.freeing]));
+    if (sig !== modelsSig) {
+      modelsSig = sig;
+      if (mine && mine._draw) mine._draw();
+      document.querySelectorAll('select.model-picker').forEach((sel) => [...sel.options].forEach((o) => {
+        const m = state.models.find((x) => x.id === o.value);
+        if (m) o.textContent = (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : '');
+      }));
+    }
+  }
+  setInterval(() => { if (state.user) pollModels(false).catch(() => {}); }, 2000);
+
   const SUGGESTIONS = [
     { c: 'var(--accent)', t: 'Plan a weekend', p: 'Plan a relaxed fall weekend in Saint Paul with parks, coffee shops and something for kids.' },
     { c: 'var(--river)', t: 'Explain it simply', p: 'Explain how LoRa mesh radios like Meshtastic pass messages along, in plain words.' },
@@ -451,7 +515,7 @@
 
   function composer(readOnly) {
     if (readOnly) return h('div', { class: 'composer-wrap' }, h('div', { class: 'composer-note' }, 'You can read this shared chat. The owner hasn’t let you add messages.'));
-    const ta = h('textarea', { rows: 1, placeholder: 'Message Kaffeprat…', 'aria-label': 'Message', enterkeyhint: 'send' });
+    const ta = h('textarea', { rows: 1, placeholder: 'Message CoffeeTalk…', 'aria-label': 'Message', enterkeyhint: 'send' });
     const fileIn = h('input', { type: 'file', accept: 'image/*,' + DOC_TYPES, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
     const attachRow = h('div', { class: 'attach-row' });
     const sendBtn = h('button', { class: 'send' + (replyBusy() ? ' stop' : ''), 'aria-label': replyBusy() ? 'Stop' : 'Send', id: 'send-btn' }, icon(replyBusy() ? 'stop' : 'send'));
@@ -507,7 +571,7 @@
         else toast("I didn't catch that.", 'err');
       } finally { micBtn.classList.remove('rec', 'busy'); }
     }));
-    const talkBtn = h('button', { class: 'btn ghost icon', 'aria-label': 'Talk with Kaffeprat', title: 'Voice conversation (or say “Hey Kaffeprat”)', onclick: () => voiceMode() }, icon('wave'));
+    const talkBtn = h('button', { class: 'btn ghost icon', 'aria-label': 'Talk with CoffeeTalk', title: 'Voice conversation (or say “Hey CoffeeTalk”)', onclick: () => voiceMode() }, icon('wave'));
     const toolsBtn = h('button', { class: 'btn ghost icon tools-btn', id: 'tools-btn', hidden: true, onclick: () => {
       localStorage.setItem('kp_tools', toolsOn() ? '0' : '1');
       drawToolsButton();
@@ -516,7 +580,7 @@
     setTimeout(drawToolsButton, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    const wrap = h('div', { class: 'composer-wrap' }, attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
         fileIn, ta, toolsBtn, micBtn, talkBtn, sendBtn),
@@ -822,7 +886,7 @@
         replyStats(m)));
   }
   // Copies text. The clipboard API only exists on secure pages (https or this computer), so the
-  // phone app reaching Kaffeprat over plain http (home Wi-Fi, Tailscale) falls back to the old way.
+  // phone app reaching CoffeeTalk over plain http (home Wi-Fi, Tailscale) falls back to the old way.
   function clip(text) {
     if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => oldCopy(text));
     return oldCopy(text);
@@ -876,6 +940,7 @@
     let firstText = null;
     state.streaming = true;
     setSendButton();
+    document.querySelectorAll('.model-bar').forEach(drawModelBar);
     const ctrl = new AbortController();
     state.abort = ctrl;
     const list = $('#msgs');
@@ -954,7 +1019,7 @@
               renderTools(details, [...tools.values()], chat.id, true);
               statusLine.style.display = ['asking', 'running'].includes(ev.tool.status) ? 'none' : '';
               statusLine.lastChild.textContent = 'Writing the answer…';
-              if (ev.tool.status === 'asking') toast('Kaffeprat wants to use a tool. Check the chat to allow it.', 'good');
+              if (ev.tool.status === 'asking') toast('CoffeeTalk wants to use a tool. Check the chat to allow it.', 'good');
               draw(); break;
             }
             case 'done':
@@ -979,7 +1044,7 @@
       }
       if (dropped && !answered && !document.hidden) {
         // It may never have reached the computer: check below, and give the words back if not.
-        toast('Couldn’t reach Kaffeprat. Check the connection and try again.', 'err');
+        toast('Couldn’t reach CoffeeTalk. Check the connection and try again.', 'err');
       }
     } finally {
       resumeStream = null;
@@ -989,6 +1054,7 @@
       // Carry on following the reply live, as written on the computer, instead of an error.
       if (dropped) adopted = chat.id;
       setSendButton();
+      pollModels(true).catch(() => {});
       if (state.chat === chat) {
         const d = await api('GET', '/api/chats/' + chat.id).catch(() => null);
         if (d && state.chat === chat && !state.streaming) {
@@ -1014,7 +1080,7 @@
   }
 
   // ---------- live sync ----------
-  // Every page signed in to this account keeps one connection to Kaffeprat open. Chats, messages
+  // Every page signed in to this account keeps one connection to CoffeeTalk open. Chats, messages
   // and replies being written on the computer, the phone or a browser show up everywhere at once.
   const LIVE_TITLES = { on: 'Live: changes on your other devices show up here straight away', wait: 'Reconnecting…', off: 'Not connected' };
   let events = null, liveState = 'off', syncTimer = null, hiddenAt = 0, helloCount = 0;
@@ -1044,7 +1110,7 @@
       if (events !== es) return;
       setLiveState('wait'); // the browser tries again by itself every few seconds
       if (es.readyState === EventSource.CLOSED) {
-        // Refused outright: signed out, or Kaffeprat restarted. Check, then start again.
+        // Refused outright: signed out, or CoffeeTalk restarted. Check, then start again.
         clearTimeout(syncTimer);
         syncTimer = setTimeout(() => { api('GET', '/api/me').then(() => { if (events === es) startSync(); }).catch(() => {}); }, 4000);
       }
@@ -1170,7 +1236,7 @@
         w.status = ['asking', 'running'].includes(ev.tool.tool.status) ? '' : 'Writing the answer…';
         const at = w.tools.findIndex((t) => t.tool.id === ev.tool.tool.id);
         if (at >= 0) w.tools[at] = ev.tool; else w.tools.push(ev.tool);
-        if (ev.tool.tool.status === 'asking') toast('Kaffeprat wants to use a tool. Check the chat to allow it.', 'good');
+        if (ev.tool.tool.status === 'asking') toast('CoffeeTalk wants to use a tool. Check the chat to allow it.', 'good');
         break;
       }
     }
@@ -1200,7 +1266,7 @@
   window.addEventListener('online', () => { if (state.user) catchUp(); });
 
   // ---------- right-click menu (the Windows app) ----------
-  // The Windows app's window has no browser around it, so Kaffeprat brings the usual right-click
+  // The Windows app's window has no browser around it, so CoffeeTalk brings the usual right-click
   // menu: Cut, Copy, Paste and Select all. Shift + right-click shows the built-in one instead
   // (with spelling suggestions). In a browser, the browser's own menu is used.
   const inWindowsApp = () => typeof window.kaffepratShow === 'function';
@@ -1290,13 +1356,13 @@
   async function voiceReady() {
     if (!window.KPVoice || !KPVoice.canTalk()) {
       dialog(h('h2', {}, '🎙️ Microphone not available here'),
-        h('p', {}, 'Browsers only let pages use the microphone on https addresses or on the computer running Kaffeprat. Use the Kaffeprat app on Windows or Android, or connect through an https address (your Tailscale or Cloudflare one).'));
+        h('p', {}, 'Browsers only let pages use the microphone on https addresses or on the computer running CoffeeTalk. Use the CoffeeTalk app on Windows or Android, or connect through an https address (your Tailscale or Cloudflare one).'));
       return false;
     }
     const vs = await api('GET', '/api/voice').catch(() => ({ ready: false }));
     if (!vs.ready) {
       dialog(h('h2', {}, '🎙️ Voice needs one more step'),
-        h('p', {}, 'Kaffeprat turns speech into text right on your own computer, so nothing you say leaves your devices. It needs a speech model first.'),
+        h('p', {}, 'CoffeeTalk turns speech into text right on your own computer, so nothing you say leaves your devices. It needs a speech model first.'),
         state.user.isAdmin ? h('a', { class: 'btn primary', href: '#/settings', onclick: () => document.querySelector('dialog[open]')?.close() }, 'Set up voice') : h('p', { class: 'hint' }, 'Ask the admin to set it up in Settings → Voice.'));
       return false;
     }
@@ -1392,7 +1458,7 @@
     }
   }
 
-  // "Hey Kaffeprat": listens on this device while Kaffeprat is open (and, on Windows, in the tray).
+  // "Hey CoffeeTalk": listens on this device while CoffeeTalk is open (and, on Windows, in the tray).
   async function startWakeWord() {
     if (!window.KPVoice) return;
     KPVoice.stopWake();
@@ -1405,7 +1471,7 @@
       }, Number(voicePref('sensitivity', 0.5)));
     } catch (e) {
       KPVoice.wakeState.error = e.message;
-      toast('“Hey Kaffeprat” couldn’t start: ' + e.message, 'err');
+      toast('“Hey CoffeeTalk” couldn’t start: ' + e.message, 'err');
     }
     drawWakeChip();
   }
@@ -1414,7 +1480,7 @@
     if (!me) return;
     me.querySelector('.wake-chip')?.remove();
     if (KPVoice && KPVoice.wakeState.listening) {
-      me.insertBefore(h('button', { class: 'wake-chip', title: 'Listening for “Hey Kaffeprat”. Tap to talk now.', onclick: () => voiceMode() }, icon('ear'), 'Hey Kaffeprat'), me.lastChild);
+      me.insertBefore(h('button', { class: 'wake-chip', title: 'Listening for “Hey CoffeeTalk”. Tap to talk now.', onclick: () => voiceMode() }, icon('ear'), 'Hey CoffeeTalk'), me.lastChild);
     }
   }
 
@@ -1436,18 +1502,18 @@
       fill();
       if (window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
       voiceSel.addEventListener('change', () => setVoicePref('voice', voiceSel.value));
-      const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while Kaffeprat runs, even with the window closed to the tray.' : 'Listens while the Kaffeprat app is open on screen.';
+      const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while CoffeeTalk runs, even with the window closed to the tray.' : 'Listens while the CoffeeTalk app is open on screen.';
       kids.push(h('div', { class: 'card' },
         h('h3', {}, 'On this device'),
-        !KPVoice.canTalk() ? h('p', { class: 'callout' }, 'This page can’t use the microphone (browsers allow it only on https or on the Kaffeprat computer). The Windows and Android apps can.') : null,
-        h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, wakeOn, 'Listen for “Hey Kaffeprat”'),
+        !KPVoice.canTalk() ? h('p', { class: 'callout' }, 'This page can’t use the microphone (browsers allow it only on https or on the CoffeeTalk computer). The Windows and Android apps can.') : null,
+        h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, wakeOn, 'Listen for “Hey CoffeeTalk”'),
         h('p', { class: 'hint' }, tr(where) + ' ' + tr('The wake word is detected on this device; nothing is sent anywhere until it hears you.')),
         field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
-        KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey Kaffeprat”)', meter) : null,
+        KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey CoffeeTalk”)', meter) : null,
         field('Speaking speed', rate),
         KPVoice.canSpeak() && window.speechSynthesis ? field('Voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).'),
         h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: () => KPVoice.speak('Hei! This is how Kaffeprat sounds. God morgen, Saint Paul.', { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
+          h('button', { class: 'btn', onclick: () => KPVoice.speak('Hei! This is how CoffeeTalk sounds. God morgen, Saint Paul.', { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
           h('button', { class: 'btn primary', onclick: () => voiceMode() }, icon('wave'), 'Start a voice chat'))));
       if (KPVoice.wakeState.listening) {
         clearInterval(box._meter);
@@ -1467,10 +1533,10 @@
         const p = vs.progress || {};
         kids.push(h('div', { class: 'card' },
           h('h3', {}, 'Speech recognition on this computer'),
-          h('p', { class: 'hint' }, 'Kaffeprat uses Whisper, running right here, to turn speech into text. Your voice never leaves your devices. The phone and watch apps send recordings here too.'),
+          h('p', { class: 'hint' }, 'CoffeeTalk uses Whisper, running right here, to turn speech into text. Your voice never leaves your devices. The phone and watch apps send recordings here too.'),
           h('div', { class: 'row' }, h('span', { class: 'dot ' + (vs.ready ? 'on' : 'warn') }), h('b', {}, vs.ready ? 'Ready' : !vs.engine ? 'Speech engine missing' : 'Needs a speech model')),
           !vs.engine && vs.canInstall ? h('p', {}, h('button', { class: 'btn warm', disabled: p.active, onclick: safe(async () => { await api('POST', '/api/voice/engine'); draw(); }) }, 'Install the speech engine')) : null,
-          !vs.engine && !vs.canInstall && !vs.bundled ? h('p', { class: 'hint' }, 'Install whisper.cpp and make sure whisper-server is on your PATH, then restart Kaffeprat.') : null,
+          !vs.engine && !vs.canInstall && !vs.bundled ? h('p', { class: 'hint' }, 'Install whisper.cpp and make sure whisper-server is on your PATH, then restart CoffeeTalk.') : null,
           field('Speech model', model), note,
           field('Language you speak', lang),
           p.active ? h('div', {}, h('div', { class: 'hint' }, 'Downloading ' + p.what + (p.total ? ' · ' + fmtBytes(p.done) + ' of ' + fmtBytes(p.total) : '')), h('div', { class: 'progress' }, h('i', { style: { width: (p.total ? 100 * p.done / p.total : 3) + '%' } }))) : null,
@@ -1647,21 +1713,43 @@
   async function myModels() {
     await refreshModels();
     const eng = state.engine = await api('GET', '/api/engine');
+    const wrap = h('div', { id: 'my-models' });
+    wrap._draw = () => wrap.replaceChildren(...myModelsList(eng).childNodes);
+    wrap._draw();
+    return wrap;
+  }
+  function myModelsList(eng) {
     const wrap = h('div');
     if (!eng.installed) wrap.append(h('div', { class: 'callout', style: { marginBottom: '1rem' } }, h('b', {}, 'No engine yet. '), state.user.isAdmin ? h('span', {}, 'Install it in ', h('a', { href: '#/settings' }, 'Settings → Engine'), ' so models can run.') : 'Ask the admin to install it.'));
     if (!state.models.length) {
       wrap.append(h('div', { class: 'empty' }, h('img', { src: 'icon.svg', alt: '' }), h('p', {}, 'No models yet.'), h('a', { class: 'btn primary', href: '#/models/free' }, 'Browse free models')));
       return wrap;
     }
+    const busy = state.models.filter((m) => m.loaded);
+    if (state.user.isAdmin && busy.length) wrap.append(h('div', { class: 'row', style: { justifyContent: 'flex-end', marginBottom: '.6rem' } },
+      h('button', { class: 'btn small', onclick: safe(async (e) => {
+        e.target.disabled = true;
+        for (const m of busy) await api('POST', '/api/models/' + m.id + '/unload');
+        await pollModels(true);
+        toast(tr('No model is loaded now. One loads again when you send a message.'), 'good');
+      }) }, busy.length > 1 ? tr('Unload all') : tr('Unload'))));
     wrap.append(h('div', { class: 'list' }, state.models.map((m) => h('div', { class: 'list-row' },
-      h('span', { class: 'dot ' + (m.loaded ? 'on' : '') , title: m.loaded ? 'Loaded' : 'Not loaded' }),
+      h('span', { class: 'dot ' + (m.loaded ? 'on' : m.loading ? 'warn' : ''), title: m.loaded ? tr('Loaded') : m.loading ? tr('Loading') : tr('Not loaded') }),
       h('div', { class: 'grow' }, h('b', {}, m.name), ' ', m.id === state.defaultModel ? h('span', { class: 'pill gold' }, 'default') : null, ' ', m.vision ? h('span', { class: 'pill river' }, 'sees pictures') : null,
         h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
-      m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/models/' + m.id + '/unload'); showModels(); }) }, 'Unload') : null)
-        : h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; e.target.textContent = 'Loading…'; await api('POST', '/api/models/' + m.id + '/load'); toast(tr('{0} is ready', m.name), 'good'); showModels(); }) }, icon('play'), 'Load'),
+      m.loading ? [h('span', { class: 'pill river' }, loadingText(m.loading)),
+        state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, 'Stop') : null]
+      : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, 'Unload') : null)
+        : h('button', { class: 'btn small', onclick: safe(async (e) => {
+          e.target.disabled = true;
+          // The load goes on in the background; the list shows how it's going.
+          api('POST', '/api/models/' + m.id + '/load').then(() => { toast(tr('{0} is ready', m.name), 'good'); pollModels(true); },
+            (err) => { if (!/stopped/i.test(err.message)) toast(err.message, 'err'); pollModels(true); });
+          setTimeout(() => pollModels(true), 300);
+        }) }, icon('play'), 'Load'),
       state.user.isAdmin ? h('button', { class: 'btn small', onclick: () => modelSettings(m) }, icon('gear'), 'Settings') : null,
       state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.name), onclick: safe(async () => {
-        if (!(await confirmDialog(tr('Remove {0}?', m.name), m.source === 'ollama' || m.source === 'file' ? 'Kaffeprat will forget it. The file itself stays where it is.' : tr('This deletes the downloaded file ({0}).', fmtBytes(m.size)), 'Remove', true))) return;
+        if (!(await confirmDialog(tr('Remove {0}?', m.name), m.source === 'ollama' || m.source === 'file' ? 'CoffeeTalk will forget it. The file itself stays where it is.' : tr('This deletes the downloaded file ({0}).', fmtBytes(m.size)), 'Remove', true))) return;
         await api('DELETE', '/api/models/' + m.id); showModels();
       }) }, icon('trash')) : null))));
     return wrap;
@@ -1753,7 +1841,7 @@
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
     run();
     return h('div', {}, h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, q), h('button', { class: 'btn primary', onclick: run }, icon('search'), 'Search')),
-      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. Kaffeprat runs any model in GGUF format. Check each model’s license on its page.'), results);
+      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. CoffeeTalk runs any model in GGUF format. Check each model’s license on its page.'), results);
   }
   async function pickFiles(repo) {
     const files = await api('GET', '/api/hub/files?repo=' + encodeURIComponent(repo));
@@ -1775,10 +1863,10 @@
   }
 
   function importModels() {
-    const path = h('input', { class: 'input', placeholder: state.status.local ? 'C:\\Users\\you\\Downloads\\model.gguf' : 'Only available on the computer running Kaffeprat', disabled: !state.status.local });
+    const path = h('input', { class: 'input', placeholder: state.status.local ? 'C:\\Users\\you\\Downloads\\model.gguf' : 'Only available on the computer running CoffeeTalk', disabled: !state.status.local });
     return h('div', {},
       h('div', { class: 'card' }, h('h3', {}, '🦙 Use models you already got with Ollama'),
-        h('p', {}, 'Kaffeprat can use the models Ollama already downloaded, without copying them. Most work; a few made only for Ollama’s own engine may not load.'),
+        h('p', {}, 'CoffeeTalk can use the models Ollama already downloaded, without copying them. Most work; a few made only for Ollama’s own engine may not load.'),
         state.user.isAdmin ? h('button', { class: 'btn primary', onclick: safe(async () => { const list = await api('POST', '/api/models/import-ollama', {}); toast(list.length ? tr('Added {0} models from Ollama', list.length) : 'No Ollama models found', list.length ? 'good' : 'err'); refreshModels(); }) }, 'Find Ollama models') : h('p', { class: 'hint' }, 'Admins only.')),
       h('div', { class: 'card' }, h('h3', {}, '📁 Add a GGUF file'),
         h('p', { class: 'hint' }, 'Paste the full path to a .gguf file on this computer.'),
@@ -1835,10 +1923,10 @@
       const t = state.tools.tools;
       mineBox.replaceChildren(h('div', { class: 'card' },
         h('h3', {}, t.length ? tr('🔧 {0} tools you can use', t.length) : '🔧 No tools yet'),
-        t.length ? h('p', { class: 'hint' }, 'In a chat, the wrench button next to the message box turns tools on or off. Kaffeprat asks before using a tool unless it’s marked as safe to run without asking.')
+        t.length ? h('p', { class: 'hint' }, 'In a chat, the wrench button next to the message box turns tools on or off. CoffeeTalk asks before using a tool unless it’s marked as safe to run without asking.')
           : h('p', { class: 'hint' }, state.user.isAdmin ? 'Add some below. They work with models that can call tools, like Qwen, gpt-oss, Mistral Small and Gemma.' : 'Ask an admin to add tools and share them with everyone.'),
         t.length ? h('ul', { class: 'tool-list' }, t.map((x) => h('li', {}, h('b', {}, x.server + ' · ' + (x.title || x.name)), x.asks ? null : h('span', { class: 'pill gold' }, 'runs without asking'), h('div', { class: 'hint' }, x.description)))) : null,
-        t.length ? h('button', { class: 'btn small', onclick: safe(async () => { await api('DELETE', '/api/tools/approvals'); toast('Kaffeprat will ask again before using tools', 'good'); drawMine(); }) }, 'Forget my “Always allow” choices') : null));
+        t.length ? h('button', { class: 'btn small', onclick: safe(async () => { await api('DELETE', '/api/tools/approvals'); toast('CoffeeTalk will ask again before using tools', 'good'); drawMine(); }) }, 'Forget my “Always allow” choices') : null));
     };
     const kids = [
       h('p', { class: 'hint' }, 'Tools let models do more than talk: search the web, read pages, check the time, work with files and more. They use MCP (Model Context Protocol), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work here.'),
@@ -1871,7 +1959,7 @@
           h('label', { class: 'switch' }, on, '')),
         h('div', { class: 'hint mono' }, c.transport === 'http' ? c.url : [c.command, ...(c.args || [])].join(' ')),
         st.error ? h('div', { class: 'callout', style: { marginTop: '.5em' } }, st.error,
-          st.retryIn ? h('div', { class: 'hint' }, st.retryIn < 90 ? tr('Kaffeprat will try again by itself in {0} seconds. Replies don’t wait for it.', st.retryIn) : tr('Kaffeprat will try again by itself in {0} minutes. Replies don’t wait for it.', Math.round(st.retryIn / 60))) : null) : null,
+          st.retryIn ? h('div', { class: 'hint' }, st.retryIn < 90 ? tr('CoffeeTalk will try again by itself in {0} seconds. Replies don’t wait for it.', st.retryIn) : tr('CoffeeTalk will try again by itself in {0} minutes. Replies don’t wait for it.', Math.round(st.retryIn / 60))) : null) : null,
         st.tools.length ? h('details', {}, h('summary', {}, 'Tools: ' + st.tools.map((t) => t.name).join(', ')), h('ul', { class: 'tool-list' }, st.tools.map((t) => h('li', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.description))))) : null,
         h('div', { class: 'row', style: { marginTop: '.6em', flexWrap: 'wrap' } },
           h('span', { class: 'pill' + (c.everyone ? ' river' : ' grey') }, c.everyone ? 'Everyone can use it' : 'Admins only'),
@@ -1882,7 +1970,7 @@
           h('button', { class: 'btn ghost small', onclick: safe(async () => { if (!(await confirmDialog(tr('Remove {0}?', c.name), 'Its tools stop being available.', 'Remove', true))) return; await save(mcpState.servers.filter((x) => x.id !== c.id)); }) }, icon('trash'))));
     });
     box.replaceChildren(...(cards.length ? cards : [h('div', { class: 'empty' }, h('p', {}, 'No tool servers yet.'), h('button', { class: 'btn warm', onclick: () => addToolServer() }, icon('plus'), 'Add tools'))]),
-      ...(mcpState.mobile ? [h('p', { class: 'hint' }, 'On a phone, only tool servers with a web address work. Programs need the Kaffeprat computer.')] : []));
+      ...(mcpState.mobile ? [h('p', { class: 'hint' }, 'On a phone, only tool servers with a web address work. Programs need the CoffeeTalk computer.')] : []));
   }
 
   function addToolServer() {
@@ -1903,7 +1991,7 @@
       drawMCP(); setTimeout(loadTools, 3000);
     });
     const d = dialog(h('h2', {}, 'Add tools'),
-      h('p', { class: 'hint' }, 'Free, open-source tool servers. Each downloads the first time it starts (Kaffeprat fetches Node or Python helpers itself if needed).'),
+      h('p', { class: 'hint' }, 'Free, open-source tool servers. Each downloads the first time it starts (CoffeeTalk fetches Node or Python helpers itself if needed).'),
       h('div', { class: 'preset-grid' }, mcpState.presets.map((p) => h('div', { class: 'card preset' },
         h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
         h('p', { class: 'hint' }, p.about),
@@ -1944,7 +2032,7 @@
     headers.value = kvText(c.headers, ': ');
     const everyone = h('input', { type: 'checkbox', checked: !!c.everyone });
     const auto = h('input', { type: 'checkbox', checked: !!c.autoApprove });
-    const progBox = h('div', {}, field('Command', cmd, 'The program and its options, as in its instructions.'), field('Environment variables (one per line)', env, 'For API keys and settings. {data} means Kaffeprat’s data folder.'));
+    const progBox = h('div', {}, field('Command', cmd, 'The program and its options, as in its instructions.'), field('Environment variables (one per line)', env, 'For API keys and settings. {data} means CoffeeTalk’s data folder.'));
     const webBox = h('div', {}, field('Address', url), field('Headers (one per line)', headers, 'For example an API key the service gave you.'));
     const sync = () => { progBox.hidden = kind.value !== 'stdio'; webBox.hidden = kind.value === 'stdio'; };
     kind.addEventListener('change', sync); sync();
@@ -1998,56 +2086,56 @@
     const adminNote = admin ? null : p(h('i', {}, 'Some of these are set up by an admin. If an option is missing, ask them.'));
     return [
       { id: 'start', title: 'Getting started', body: [
-        p('Kaffeprat is free, private AI chat that runs on this computer. Nothing you write leaves it unless you set up tools that reach the internet.'),
+        p('CoffeeTalk is free, private AI chat that runs on this computer. Nothing you write leaves it unless you set up tools that reach the internet.'),
         h('ol', {},
           h('li', {}, b('The engine'), ' that runs models comes with the app. You can switch it under ', link('#/settings', 'Settings → Engine'), '.'),
           h('li', {}, b('Get a model: '), 'open ', link('#/models/free', 'Models → Free models'), ' and download one. The list shows which ones fit your graphics card.'),
           h('li', {}, b('Chat: '), 'press ', b('New chat'), ', type a question and press Enter.')),
-        p('Closing the window keeps Kaffeprat running in the tray (near the clock) so your phone and watch can still reach it. Choose ', b('Quit'), ' there to stop it and free the graphics card.'),
+        p('Closing the window keeps CoffeeTalk running in the tray (near the clock) so your phone and watch can still reach it. Choose ', b('Quit'), ' there to stop it and free the graphics card.'),
         adminNote] },
       { id: 'chat', title: 'Chatting', body: [
         ul(['Pick the model at the top of a chat. The ', b('●'), ' marks models that are already loaded and answer straight away.'],
           ['Press ', b('Stop'), ' (or Esc) to end an answer. What was written so far is kept. Stop also works while a model is still loading.'],
           ['Attach pictures (for models that can see) and documents: text, Markdown, code, CSV, Word, OpenDocument and PowerPoint.'],
           ['Right-click a message to copy, edit, retry or ', b('branch'), ' the chat from that point. Shift + right-click shows the built-in menu with spelling suggestions.'],
-          ['The first question after opening Kaffeprat or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
+          ['The first question after opening CoffeeTalk or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
           [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
           [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
           ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
       { id: 'models', title: 'Models', body: [
         ul(['Download free models in ', link('#/models/free', 'Models → Free models'), ', or search all of Hugging Face for any GGUF model.'],
-          ['Already use Ollama? Kaffeprat can use those models without downloading them again.'],
+          ['Already use Ollama? CoffeeTalk can use those models without downloading them again.'],
           ['You can also import a .gguf file you already have.'],
           ['Each model has its own speed and memory settings (context size, graphics card layers, flash attention, a draft model, keeping it in memory).'],
           ['To free the graphics card when nobody is chatting, set ', b('Unload a model'), ' under ', link('#/settings', 'Settings → Engine'), '.'],
           ['Answers slow? Try a smaller model, or check that the model fits your graphics card.'])] },
-      { id: 'voice', title: 'Talking to Kaffeprat', body: [
+      { id: 'voice', title: 'Talking to CoffeeTalk', body: [
         ul([b('🎤 Dictate: '), 'tap the microphone in the message box, talk, and your words appear.'],
           [b('〰️ Talk mode: '), 'tap the wave button for a spoken back-and-forth. Say “goodbye” to finish.'],
-          [b('👂 “Hey Kaffeprat”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever Kaffeprat is running, even in the tray.']),
-        p('Speech is turned into text on this computer. Nothing you say leaves the device until it hears “Hey Kaffeprat”, and then only goes to this computer.')] },
+          [b('👂 “Hey CoffeeTalk”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever CoffeeTalk is running, even in the tray.']),
+        p('Speech is turned into text on this computer. Nothing you say leaves the device until it hears “Hey CoffeeTalk”, and then only goes to this computer.')] },
       { id: 'tools', title: 'Tools', body: [
         p('Tools let a model search the web, read pages, check the time, work with files and more.'),
         ul(['Add them under ', link('#/tools', 'Tools'), ': pick a ready-made one, add your own, or paste a config from Claude Desktop, Jan or Cursor.'],
           ['The wrench in the message box turns tools on or off for a chat.'],
-          ['Kaffeprat asks before a tool runs: ', b('Allow once'), ', ', b('Always allow'), ' or ', b('Don’t allow'), '.'],
+          ['CoffeeTalk asks before a tool runs: ', b('Allow once'), ', ', b('Always allow'), ' or ', b('Don’t allow'), '.'],
           ['Tools work best with models trained for them, like Qwen, gpt-oss, Mistral Small and Gemma.'])] },
       { id: 'phone', title: 'Phone and watch', body: [
-        ul(['To use Kaffeprat away from this computer, turn on a way to reach it under ', link('#/settings', 'Settings → Reach this computer from anywhere'), ': Home Wi-Fi, Tailscale or Cloudflare.'],
+        ul(['To use CoffeeTalk away from this computer, turn on a way to reach it under ', link('#/settings', 'Settings → Reach this computer from anywhere'), ': Home Wi-Fi, Tailscale or Cloudflare.'],
           ['Then open ', link('#/account', 'Account → Your phone and watch → Link a phone'), ' and scan the code with the phone. A paired Galaxy Watch is set up too.'],
           ['Chats stay in step on every device as they happen. The green dot next to your name means the live connection is on.'],
           ['Leave the computer on and awake while you use it from elsewhere.'])] },
       { id: 'folders', title: st.portable ? 'Folders (portable version)' : 'Folders and your data', body: st.portable ? [
         p('This is the portable version. It keeps everything next to itself instead of in your user profile, so it can run from a USB stick.'),
-        ul(['Its folder choices are saved in ', h('code', {}, 'portable.txt'), ' beside ', h('code', {}, 'Kaffeprat.exe'), '. Folders inside the Kaffeprat folder are saved relative to it, so it keeps working when the USB stick gets another drive letter.'],
-          ['Change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. Kaffeprat copies itself or your data and restarts from the new place.'],
-          ['To move it to another computer, close Kaffeprat (Quit in the tray) and copy the whole folder.'])
+        ul(['Its folder choices are saved in ', h('code', {}, 'portable.txt'), ' beside ', h('code', {}, 'CoffeeTalk.exe'), '. Folders inside the CoffeeTalk folder are saved relative to it, so it keeps working when the USB stick gets another drive letter.'],
+          ['Change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. CoffeeTalk copies itself or your data and restarts from the new place.'],
+          ['To move it to another computer, close CoffeeTalk (Quit in the tray) and copy the whole folder.'])
       ] : [
-        ul([b('Your data'), ' (chats, accounts, downloaded models) is kept in its own folder. Updating or uninstalling Kaffeprat never touches it.'],
+        ul([b('Your data'), ' (chats, accounts, downloaded models) is kept in its own folder. Updating CoffeeTalk never touches it. Uninstalling CoffeeTalk removes everything it keeps on the computer, so copy anything you want to keep first.'],
           [b('Temporary files'), ' (downloads in progress, updates waiting to install) go in a temp folder inside your data folder unless you choose another.'],
           ['See or change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. Moving your data copies it and keeps the old copy until you delete it.'])] },
       { id: 'updates', title: 'Updates', body: [
-        p('Kaffeprat checks for new versions every few hours.'),
+        p('CoffeeTalk checks for new versions every few hours.'),
         ul(['By default it downloads the update and installs it when nobody has chatted for 10 minutes, then restarts the way it was (window or tray).'],
           ['Change this under ', link('#/settings', 'Settings → Updates'), ': install by themselves, ask first, or don’t check.'],
           ['Your chats, accounts and models are never touched by an update.'])] },
@@ -2059,20 +2147,20 @@
       { id: 'trouble', title: 'Fixing problems', body: [
         ul([b('A model is slow to start or switch: '), 'the first answer waits for the model to load. Press Stop to give up; picking another model stops the one that was loading.'],
           [b('A model won’t load: '), 'it may be too big for your graphics card or memory. Try a smaller one, or lower its graphics card layers in its settings.'],
-          [b('Windows says “Windows protected your PC”: '), 'Kaffeprat isn’t code-signed yet. Click More info → Run anyway.'],
+          [b('Windows says “Windows protected your PC”: '), 'CoffeeTalk isn’t code-signed yet. Click More info → Run anyway.'],
           [b('The phone can’t connect: '), 'check that the computer is on and awake, and that a way to reach it is turned on in ', link('#/settings', 'Settings → Reach this computer from anywhere'), '.'],
           [b('Something went wrong: '), 'send a report under ', link('#/settings', 'Settings → Crash and bug reports'), '. Reports never include your chats.'])] },
-      { id: 'about', title: 'About Kaffeprat', body: [
-        p('Kaffeprat is Norwegian for a chat over coffee. It’s free and open source (GNU AGPL-3.0): no ads, no subscriptions, no limits.'),
+      { id: 'about', title: 'About CoffeeTalk', body: [
+        p('CoffeeTalk is named for a chat over coffee. It’s free and open source (GNU AGPL-3.0): no ads, no subscriptions, no limits.'),
         p(tr('Version {0}', st.version || '?'), st.portable ? ' · ' + tr('portable') : ''),
-        p(ext('https://github.com/Kabifff/Kaffeprat#readme', 'Full guide (README)'), ' · ', ext('https://github.com/Kabifff/Kaffeprat/releases', 'Releases'), ' · ', ext('https://github.com/Kabifff/Kaffeprat/issues', 'Report an issue on GitHub'))] },
+        p(ext('https://github.com/Kabifff/CoffeeTalk#readme', 'Full guide (README)'), ' · ', ext('https://github.com/Kabifff/CoffeeTalk/releases', 'Releases'), ' · ', ext('https://github.com/Kabifff/CoffeeTalk/issues', 'Report an issue on GitHub'))] },
     ];
   }
 
   function showHelp(open) {
     const topics = helpTopics();
     const search = h('input', { class: 'input', type: 'search', placeholder: tr('Search help'), 'aria-label': tr('Search help') });
-    const none = h('p', { class: 'hint', hidden: true }, 'Nothing matches. Try another word, or open the full guide under About Kaffeprat.');
+    const none = h('p', { class: 'hint', hidden: true }, 'Nothing matches. Try another word, or open the full guide under About CoffeeTalk.');
     const cards = topics.map((t) => h('details', { class: 'card help-topic', id: 'help-' + t.id, open: open === t.id || (!open && t.id === 'start') ? '' : null },
       h('summary', {}, h('h3', {}, t.title)), h('div', { class: 'help-body' }, ...t.body)));
     search.addEventListener('input', () => {
@@ -2087,7 +2175,7 @@
       none.hidden = shown > 0;
     });
     page('Help',
-      h('p', { class: 'hint' }, state.status.mobile ? 'How to use Kaffeprat. Tap a topic to open it.' : 'How to use Kaffeprat. Press F1 any time to come back here.'),
+      h('p', { class: 'hint' }, state.status.mobile ? 'How to use CoffeeTalk. Tap a topic to open it.' : 'How to use CoffeeTalk. Press F1 any time to come back here.'),
       search, none, h('div', { class: 'help-list' }, ...cards));
     const target = open && $('#help-' + open);
     if (target) target.scrollIntoView({ block: 'start' }); else search.focus();
@@ -2131,7 +2219,7 @@
     const box = $('#update-box');
     if (!box || box.querySelector('select:focus')) return;
     const u = await api('GET', '/api/update');
-    if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The Kaffeprat app updates itself on this phone.'))); return; }
+    if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
     const mode = h('select', { class: 'input' },
       h('option', { value: 'auto' }, u.canInstall ? 'Install updates by themselves (when nobody is chatting)' : 'Check for updates and tell me'),
       h('option', { value: 'ask' }, 'Download, but ask me before installing'),
@@ -2144,8 +2232,8 @@
     let line;
     if (u.state === 'checking') line = 'Checking GitHub…';
     else if (u.state === 'downloading') line = tr('Downloading {0}…', latest.version) + ' ' + (u.total ? Math.round((u.done / u.total) * 100) + '%' : '');
-    else if (u.state === 'installing') line = tr('Installing {0}. Kaffeprat will restart in a moment.', latest.version);
-    else if (u.available) line = tr(u.state === 'ready' ? 'Kaffeprat {0} is available and downloaded.' : 'Kaffeprat {0} is available.', latest.version);
+    else if (u.state === 'installing') line = tr('Installing {0}. CoffeeTalk will restart in a moment.', latest.version);
+    else if (u.available) line = tr(u.state === 'ready' ? 'CoffeeTalk {0} is available and downloaded.' : 'CoffeeTalk {0} is available.', latest.version);
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
     box.replaceChildren(h('div', { class: 'card' },
@@ -2153,18 +2241,18 @@
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
-      h('p', { class: 'hint' }, tr('This is Kaffeprat {0}. Updates come from the Releases page of Kaffeprat on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: {1}.', u.current, when)),
+      h('p', { class: 'hint' }, tr('This is CoffeeTalk {0}. Updates come from the Releases page of CoffeeTalk on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: {1}.', u.current, when)),
       field('Updates', mode),
       h('div', { class: 'row' },
-        h('button', { class: 'btn', disabled: u.state === 'checking', onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? 'Kaffeprat ' + r.latest.version + ' is available' : 'You have the newest version', 'good'); drawUpdates(); }) }, icon('refresh'), 'Check now'),
+        h('button', { class: 'btn', disabled: u.state === 'checking', onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? 'CoffeeTalk ' + r.latest.version + ' is available' : 'You have the newest version', 'good'); drawUpdates(); }) }, icon('refresh'), 'Check now'),
         u.available && u.canInstall && u.state !== 'installing' && u.state !== 'downloading' ? h('button', { class: 'btn primary', onclick: safe(async () => {
-          if (!(await confirmDialog('Update to ' + latest.version + '?', 'Kaffeprat restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Update now'))) return;
-          await api('POST', '/api/update/install'); toast('Updating… Kaffeprat will be back in a minute.', 'good'); waitForRestart(u.current);
+          if (!(await confirmDialog('Update to ' + latest.version + '?', 'CoffeeTalk restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Update now'))) return;
+          await api('POST', '/api/update/install'); toast('Updating… CoffeeTalk will be back in a minute.', 'good'); waitForRestart(u.current);
         }) }, icon('down'), 'Update now') : null,
         u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download') : null)));
   }
   // ---------- folders: program, data, temporary files ----------
-  // Windows' own folder box, when this page is in the Kaffeprat window on the PC.
+  // Windows' own folder box, when this page is in the CoffeeTalk window on the PC.
   const canPickFolder = () => typeof window.kaffepratPickFolder === 'function';
   function pickFolder(start, title) {
     return new Promise((done) => {
@@ -2172,7 +2260,7 @@
       window.kaffepratPickFolder(start || '', title || '');
     });
   }
-  // A path box with a Choose… button (in the Kaffeprat window) and, optionally, a button that uses it.
+  // A path box with a Choose… button (in the CoffeeTalk window) and, optionally, a button that uses it.
   function folderInput(value, placeholder, pickTitle) {
     const input = h('input', { class: 'input', placeholder, spellcheck: 'false', value: value || '' });
     const choose = canPickFolder() ? h('button', { class: 'btn', type: 'button', onclick: safe(async () => {
@@ -2193,9 +2281,9 @@
     return h('div', {},
       h('b', {}, (mv.step || 'Copying') + (mv.to ? ' to ' + mv.to : '') + '… ' + (mv.total ? pct + '%' : '')),
       h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (mv.total ? pct : 3) + '%' } })),
-      h('p', { class: 'hint' }, 'Kaffeprat restarts from the new folders when this is done. Chatting is paused until then.'));
+      h('p', { class: 'hint' }, 'CoffeeTalk restarts from the new folders when this is done. Chatting is paused until then.'));
   }
-  // Ask for new folders, then wait for Kaffeprat to come back and reload the page.
+  // Ask for new folders, then wait for CoffeeTalk to come back and reload the page.
   async function changeFolders(body) {
     const boot = state.status.boot;
     const r = await api('POST', '/api/storage/paths', body);
@@ -2226,44 +2314,44 @@
     const moving = mv.state === 'copying' || mv.state === 'done';
     const kids = [];
     if (mv.state === 'copying') kids.push(h('div', { class: 'callout blue', style: { marginBottom: '1rem' } }, moveProgress(mv)));
-    else if (mv.state === 'done') kids.push(h('div', { class: 'callout green', style: { marginBottom: '1rem' } }, h('b', {}, 'Done. Kaffeprat is restarting from its new folders…')));
+    else if (mv.state === 'done') kids.push(h('div', { class: 'callout green', style: { marginBottom: '1rem' } }, h('b', {}, 'Done. CoffeeTalk is restarting from its new folders…')));
     else if (mv.state === 'error') kids.push(h('div', { class: 'callout', style: { marginBottom: '1rem' } }, 'The last change didn’t work: ' + mv.error + '. Nothing was changed; everything is still where it was.'));
 
     // The program.
     const prog = s.program;
     const progKids = [h('h3', {}, 'Program'), h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, prog.dir)),
-      h('p', { class: 'hint' }, 'Kaffeprat itself and its engines. ' + prog.note)];
+      h('p', { class: 'hint' }, 'CoffeeTalk itself and its engines. ' + prog.note)];
     if (prog.canMove && !moving) {
-      const f = folderInput('', prog.kind === 'portable' ? 'For example E:\\Kaffeprat' : 'For example D:\\Programs\\Kaffeprat', 'Choose a folder for the Kaffeprat program');
+      const f = folderInput('', prog.kind === 'portable' ? 'For example E:\\CoffeeTalk' : 'For example D:\\Programs\\CoffeeTalk', 'Choose a folder for the CoffeeTalk program');
       const dataGoes = insidePath(s.dir, prog.dir) !== null;
       progKids.push(field('Move it to another folder', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
         const to = f.input.value.trim();
         if (!to) { f.input.focus(); return; }
         const text = prog.kind === 'installer'
-          ? 'Kaffeprat downloads its installer for this version from GitHub, closes, installs itself in ' + to + ' (moving the Start menu and desktop shortcuts too) and starts again.' + (dataGoes ? ' Your data is in the program folder, so it’s copied along first; the old copy stays until you delete it.' : ' Your chats, accounts and models stay where they are.')
-          : 'Kaffeprat copies itself to ' + to + ', restarts from there and removes the old program files.' + (dataGoes ? ' Your data is in the Kaffeprat folder, so it’s copied along; the old copy stays until you delete it.' : ' Your data stays where it is.');
-        if (!(await confirmDialog('Move Kaffeprat?', text, 'Move'))) return;
+          ? 'CoffeeTalk downloads its installer for this version from GitHub, closes, installs itself in ' + to + ' (moving the Start menu and desktop shortcuts too) and starts again.' + (dataGoes ? ' Your data is in the program folder, so it’s copied along first; the old copy stays until you delete it.' : ' Your chats, accounts and models stay where they are.')
+          : 'CoffeeTalk copies itself to ' + to + ', restarts from there and removes the old program files.' + (dataGoes ? ' Your data is in the CoffeeTalk folder, so it’s copied along; the old copy stays until you delete it.' : ' Your data stays where it is.');
+        if (!(await confirmDialog('Move CoffeeTalk?', text, 'Move'))) return;
         await changeFolders({ program: to }); redraw();
-      }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
+      }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running CoffeeTalk.'));
     }
 
     // The data.
     const dataKids = [h('h3', {}, 'Your data'), h('div', { class: 'row' }, h('span', { class: 'dot on' }), h('b', { style: { flex: 1, wordBreak: 'break-all' } }, s.dir)),
       h('p', { class: 'hint' }, 'Chats, accounts, settings and downloaded models. They use ' + fmtBytes(s.size) + (s.free ? '; the drive has ' + fmtBytes(s.free) + ' free.' : '.'))];
     if (s.fixed) {
-      dataKids.push(h('p', { class: 'hint', style: { margin: 0 } }, 'This folder was chosen when Kaffeprat was started (with --data or KAFFEPRAT_HOME), so it can’t be changed here.'));
+      dataKids.push(h('p', { class: 'hint', style: { margin: 0 } }, 'This folder was chosen when CoffeeTalk was started (with --data or COFFEETALK_HOME), so it can’t be changed here.'));
     } else if (!moving) {
-      const f = folderInput('', 'For example D:\\Kaffeprat', 'Choose where Kaffeprat keeps its data');
+      const f = folderInput('', 'For example D:\\CoffeeTalk', 'Choose where CoffeeTalk keeps its data');
       dataKids.push(field('Move it to another folder or drive', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
         const to = f.input.value.trim();
         if (!to) { f.input.focus(); return; }
-        if (!(await confirmDialog('Move Kaffeprat’s data?', 'Everything is copied to ' + to + ', then Kaffeprat restarts from there. Chatting pauses while it copies; big models can take a few minutes. The old copy stays until you delete it.', 'Move'))) return;
+        if (!(await confirmDialog('Move CoffeeTalk’s data?', 'Everything is copied to ' + to + ', then CoffeeTalk restarts from there. Chatting pauses while it copies; big models can take a few minutes. The old copy stays until you delete it.', 'Move'))) return;
         await changeFolders({ data: to }); redraw();
-      }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running Kaffeprat.'));
+      }) }, 'Move')), canPickFolder() ? null : 'Type a folder on the computer running CoffeeTalk.'));
       if (!samePath(s.dir, s.standard)) {
         dataKids.push(h('div', { class: 'row' }, h('span', { class: 'hint', style: { flex: 1 } }, 'The default is ' + s.standard + (insidePath(s.standard, prog.dir) !== null ? ', inside the program folder.' : '.')),
           h('button', { class: 'btn small', onclick: safe(async () => {
-            if (!(await confirmDialog('Move your data to the default folder?', 'Everything is copied to ' + s.standard + ', then Kaffeprat restarts from there. The old copy stays until you delete it.', 'Move'))) return;
+            if (!(await confirmDialog('Move your data to the default folder?', 'Everything is copied to ' + s.standard + ', then CoffeeTalk restarts from there. The old copy stays until you delete it.', 'Move'))) return;
             await changeFolders({ data: s.standard }); redraw();
           }) }, 'Move it there')));
       }
@@ -2272,7 +2360,7 @@
       dataKids.push(h('div', { class: 'callout', style: { marginTop: '.6em' } },
         h('div', {}, 'The old copy is still in ', h('b', { style: { wordBreak: 'break-all' } }, s.oldDir), ' (' + fmtBytes(s.oldSize) + '). Once you’ve checked your chats are all here, you can delete it.'),
         h('div', { class: 'row', style: { marginTop: '.5em' } }, h('button', { class: 'btn small danger', onclick: safe(async () => {
-          if (!(await confirmDialog('Delete the old copy?', 'This deletes Kaffeprat’s files in ' + s.oldDir + '. Anything else you keep there is left alone.', 'Delete', true))) return;
+          if (!(await confirmDialog('Delete the old copy?', 'This deletes CoffeeTalk’s files in ' + s.oldDir + '. Anything else you keep there is left alone.', 'Delete', true))) return;
           await api('DELETE', '/api/storage/old'); toast('Old copy deleted', 'good'); redraw();
         }) }, 'Delete old copy'))));
     }
@@ -2283,19 +2371,19 @@
       h('p', { class: 'hint' }, 'Downloads in progress, files being unpacked, updates waiting to install, and scratch space for the engines and tools. ' +
         (t.followsData ? 'They’re in the data folder, the usual place. ' : '') + 'Now ' + fmtBytes(t.size) + (t.free ? '; the drive has ' + fmtBytes(t.free) + ' free.' : '.'))];
     if (t.fixed) {
-      tempKids.push(h('p', { class: 'hint', style: { margin: 0 } }, 'This folder was chosen when Kaffeprat was started (with --data, --temp, KAFFEPRAT_HOME or KAFFEPRAT_TEMP), so it can’t be changed here.'));
+      tempKids.push(h('p', { class: 'hint', style: { margin: 0 } }, 'This folder was chosen when CoffeeTalk was started (with --data, --temp, COFFEETALK_HOME or COFFEETALK_TEMP), so it can’t be changed here.'));
     } else if (!moving) {
-      const f = folderInput('', 'For example D:\\Kaffeprat temp', 'Choose where Kaffeprat keeps temporary files');
+      const f = folderInput('', 'For example D:\\CoffeeTalk temp', 'Choose where CoffeeTalk keeps temporary files');
       tempKids.push(field('Use another folder', f.row(h('button', { class: 'btn primary', onclick: safe(async () => {
         const to = f.input.value.trim();
         if (!to) { f.input.focus(); return; }
-        if (!(await confirmDialog('Use this folder for temporary files?', 'Kaffeprat restarts to start using ' + to + ' (or a “Kaffeprat” folder inside it, if it already holds other things). Downloads that are part-way done move along when it’s on the same drive; otherwise they start again.', 'Use it'))) return;
+        if (!(await confirmDialog('Use this folder for temporary files?', 'CoffeeTalk restarts to start using ' + to + ' (or a “CoffeeTalk” folder inside it, if it already holds other things). Downloads that are part-way done move along when it’s on the same drive; otherwise they start again.', 'Use it'))) return;
         await changeFolders({ temp: to }); redraw();
       }) }, 'Use')), 'Big model downloads finish fastest on the same drive as your data.'));
     }
     tempKids.push(h('div', { class: 'row' },
       !t.followsData && !t.fixed && !moving ? h('button', { class: 'btn small', onclick: safe(async () => {
-        if (!(await confirmDialog('Put temporary files back in the data folder?', 'Kaffeprat restarts and uses ' + t.standard + ' again.', 'Put them back'))) return;
+        if (!(await confirmDialog('Put temporary files back in the data folder?', 'CoffeeTalk restarts and uses ' + t.standard + ' again.', 'Put them back'))) return;
         await changeFolders({ tempDefault: true }); redraw();
       }) }, 'Back to the data folder') : null,
       t.size > 0 && !moving ? h('button', { class: 'btn small', onclick: safe(async () => {
@@ -2310,9 +2398,9 @@
   async function renderFolderChoice() {
     const s = await api('GET', '/api/storage');
     const err = h('div', { class: 'error-text' });
-    const prog = folderInput(s.program.dir, 'E:\\Kaffeprat', 'Choose a folder for the Kaffeprat program');
-    const data = folderInput(s.dir, 'E:\\Kaffeprat\\data', 'Choose where Kaffeprat keeps its data');
-    const temp = folderInput(s.temp.dir, 'E:\\Kaffeprat\\data\\temp', 'Choose where Kaffeprat keeps temporary files');
+    const prog = folderInput(s.program.dir, 'E:\\CoffeeTalk', 'Choose a folder for the CoffeeTalk program');
+    const data = folderInput(s.dir, 'E:\\CoffeeTalk\\data', 'Choose where CoffeeTalk keeps its data');
+    const temp = folderInput(s.temp.dir, 'E:\\CoffeeTalk\\data\\temp', 'Choose where CoffeeTalk keeps temporary files');
     // Data in the program folder moves with it, and temporary files in the data folder move with
     // that, until someone types their own.
     const dataRel = insidePath(s.dir, s.program.dir);
@@ -2330,7 +2418,7 @@
       if (!st || !box.isConnected) return;
       const mv = st.move || {};
       if (mv.state === 'error') { clearInterval(timer); err.textContent = mv.error; box.replaceChildren(form); return; }
-      box.replaceChildren(h('h2', {}, 'Moving Kaffeprat'), mv.state === 'done' ? h('p', {}, 'Done. Kaffeprat is starting from its new folders…') : moveProgress(mv));
+      box.replaceChildren(h('h2', {}, 'Moving CoffeeTalk'), mv.state === 'done' ? h('p', {}, 'Done. CoffeeTalk is starting from its new folders…') : moveProgress(mv));
     };
     let timer;
     const go = (body) => safe(async () => {
@@ -2342,12 +2430,12 @@
       } catch (x) { err.textContent = x.message; }
     });
     const form = h('div', {},
-      h('h2', {}, 'Where should Kaffeprat live?'),
-      h('p', { class: 'hint' }, 'This is the portable Kaffeprat, so it keeps everything next to itself unless you choose otherwise. You can change these later in Settings → Folders.'),
-      field('Program', prog.row(), 'Kaffeprat itself and its engines, about 200 MB. A USB stick works.'),
+      h('h2', {}, 'Where should CoffeeTalk live?'),
+      h('p', { class: 'hint' }, 'This is the portable CoffeeTalk, so it keeps everything next to itself unless you choose otherwise. You can change these later in Settings → Folders.'),
+      field('Program', prog.row(), 'CoffeeTalk itself and its engines, about 200 MB. A USB stick works.'),
       field('Your data', data.row(), 'Chats, accounts and AI models. Models are 2–30 GB each, so pick a roomy drive.'),
       field('Temporary files', temp.row(), 'Downloads in progress and unpacking. The same drive as your data is fastest.'),
-      canPickFolder() ? null : h('p', { class: 'hint' }, 'Type folders on the computer running Kaffeprat.'),
+      canPickFolder() ? null : h('p', { class: 'hint' }, 'Type folders on the computer running CoffeeTalk.'),
       err,
       h('div', { class: 'row', style: { marginTop: '.6rem' } },
         h('button', { class: 'btn', onclick: go({}) }, 'Keep these'),
@@ -2381,10 +2469,10 @@
     if (!u) return;
     if (u.updatedFrom && localStorage.getItem('kp_seen_update') !== u.current) {
       localStorage.setItem('kp_seen_update', u.current);
-      toast('Kaffeprat updated to ' + u.current + ' 🎉', 'good');
+      toast('CoffeeTalk updated to ' + u.current + ' 🎉', 'good');
     } else if (u.available && u.mode === 'ask' && u.state === 'ready' && sessionStorage.getItem('kp_update_nag') !== u.latest.version) {
       sessionStorage.setItem('kp_update_nag', u.latest.version);
-      toast('Kaffeprat ' + u.latest.version + ' is ready to install: Settings → Updates', 'good');
+      toast('CoffeeTalk ' + u.latest.version + ' is ready to install: Settings → Updates', 'good');
     }
   }
   // ---------- crash and bug reports ----------
@@ -2394,14 +2482,14 @@
   async function drawReports() {
     const box = $('#reports-box');
     if (!box) return;
-    const kids = [h('p', { class: 'hint' }, 'Reports help fix problems. They go to Kaffeprat’s developer by email and include the version, the kind of computer, what went wrong and recent log lines, with keys, passwords, addresses and names taken out. Never your chats.'),
+    const kids = [h('p', { class: 'hint' }, 'Reports help fix problems. They go to CoffeeTalk’s developer by email and include the version, the kind of computer, what went wrong and recent log lines, with keys, passwords, addresses and names taken out. Never your chats.'),
       h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => bugReportDialog() }, icon('send'), 'Report a bug'))];
     if (state.user.isAdmin) {
       const r = await api('GET', '/api/reports');
       const mode = h('select', { class: 'input' }, Object.entries(REPORT_MODES).map(([v, t]) => h('option', { value: v }, t)));
       mode.value = r.mode;
       mode.addEventListener('change', safe(async () => { await api('PUT', '/api/reports/mode', { mode: mode.value }); toast('Saved', 'good'); drawReports(); }));
-      kids.push(field('When Kaffeprat crashes', mode, 'Crash reports are kept on this computer until you choose.'));
+      kids.push(field('When CoffeeTalk crashes', mode, 'Crash reports are kept on this computer until you choose.'));
       if (r.pending.length) kids.push(h('div', { class: 'tool-list' }, r.pending.map((p) => h('div', { class: 'row', style: { flexWrap: 'wrap' } },
         h('span', { style: { flex: 1, minWidth: '12em' } }, h('b', {}, p.summary), h('div', { class: 'hint' }, new Date(p.time).toLocaleString())),
         h('button', { class: 'btn small', onclick: () => showReport(p.id) }, 'View'),
@@ -2439,9 +2527,9 @@
     if (!r || r.mode !== 'ask' || !r.pending.length) return;
     sessionStorage.setItem('kp_crash_asked', '1');
     const n = r.pending.length;
-    const d = dialog(h('h2', {}, 'Kaffeprat ran into a problem'),
+    const d = dialog(h('h2', {}, 'CoffeeTalk ran into a problem'),
       h('p', {}, n === 1 ? 'There’s a crash report about: ' : 'There are ' + n + ' crash reports, the latest about: ', h('b', {}, r.pending[0].summary)),
-      h('p', { class: 'hint' }, 'Sending it helps fix the problem. It goes to Kaffeprat’s developer and includes the version, the kind of computer, the error and recent log lines, with keys, passwords, addresses and names taken out. Never your chats.'),
+      h('p', { class: 'hint' }, 'Sending it helps fix the problem. It goes to CoffeeTalk’s developer and includes the version, the kind of computer, the error and recent log lines, with keys, passwords, addresses and names taken out. Never your chats.'),
       h('div', { class: 'row', style: { flexWrap: 'wrap', justifyContent: 'flex-end' } },
         h('button', { class: 'btn ghost', onclick: safe(async () => { for (const p of r.pending) await api('DELETE', '/api/reports/' + p.id); d.close(); }) }, 'Don’t send'),
         h('button', { class: 'btn', onclick: () => { d.close(); showReport(r.pending[0].id); } }, 'See what’s in it'),
@@ -2458,10 +2546,10 @@
     const details = h('details', {}, h('summary', {}, 'See exactly what will be sent'), preview);
     details.addEventListener('toggle', safe(async () => { if (details.open) preview.textContent = what.value.trim() ? (await api('POST', '/api/reports/bug', { ...body(), preview: true })).text : 'Say what went wrong first.'; }));
     const d = dialog(h('h2', {}, 'Report a bug'),
-      h('p', { class: 'hint' }, 'This goes to Kaffeprat’s developer by email. Thank you for helping!'),
+      h('p', { class: 'hint' }, 'This goes to CoffeeTalk’s developer by email. Thank you for helping!'),
       field('What went wrong?', what), field('Anything else? (optional)', steps),
       field('Your email (optional, if you’d like an answer)', contact),
-      state.user.isAdmin ? h('label', { class: 'switch', style: { margin: '.3rem 0 .6rem' } }, withLog, 'Include Kaffeprat’s recent log (keys, addresses and names are taken out)') : null,
+      state.user.isAdmin ? h('label', { class: 'switch', style: { margin: '.3rem 0 .6rem' } }, withLog, 'Include CoffeeTalk’s recent log (keys, addresses and names are taken out)') : null,
       details,
       h('div', { class: 'row end', style: { marginTop: '1rem' } },
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
@@ -2498,10 +2586,10 @@
 
   function aboutCard() {
     return h('div', { class: 'card' },
-      h('p', {}, h('b', {}, 'Kaffeprat ' + state.status.version), ' — “coffee chat” in Norwegian.'),
+      h('p', {}, h('b', {}, 'CoffeeTalk ' + state.status.version), ' — a chat over coffee, on your own computer.'),
       h('p', {}, 'Free forever. No ads, no subscriptions, no usage limits and no payments of any kind: everything runs on your own hardware. Open source under the ', h('a', { href: 'https://www.gnu.org/licenses/agpl-3.0.html', target: '_blank', rel: 'noopener' }, 'GNU AGPL-3.0'), '.'),
       h('p', {}, 'Powered by ', h('a', { href: 'https://github.com/ggml-org/llama.cpp', target: '_blank', rel: 'noopener' }, 'llama.cpp'), '. Models come from their makers via Hugging Face, each under its own license.'),
-      h('p', { style: { margin: 0 } }, h('a', { href: 'https://github.com/Kabifff/Kaffeprat', target: '_blank', rel: 'noopener' }, 'Source code on GitHub'), ' · Made in Saint Paul, Minnesota'));
+      h('p', { style: { margin: 0 } }, h('a', { href: 'https://github.com/Kabifff/CoffeeTalk', target: '_blank', rel: 'noopener' }, 'Source code on GitHub'), ' · Made in Saint Paul, Minnesota'));
   }
 
   let engineSig = '';
@@ -2522,7 +2610,7 @@
     setNote();
     box.replaceChildren(h('div', { class: 'card' },
       h('div', { class: 'row' }, h('span', { class: 'dot ' + (e.installed ? 'on' : 'warn') }), h('b', {}, e.installed ? tr('llama.cpp {0} is installed', e.version) : 'Not installed yet'), e.installed ? h('span', { class: 'pill' }, (e.variants.find((v) => v.id === e.variant) || {}).label || e.variant) : null),
-      h('p', { class: 'hint' }, 'The engine is llama.cpp, the open-source program that actually runs the models (Jan uses it too). Kaffeprat downloads the official build from GitHub.'),
+      h('p', { class: 'hint' }, 'The engine is llama.cpp, the open-source program that actually runs the models (Jan uses it too). CoffeeTalk downloads the official build from GitHub.'),
       devicesList(e),
       field('Type', variant), note,
       h('div', { id: 'engine-progress' }),
@@ -2559,8 +2647,8 @@
   }
   function limitsRow(e) {
     const max = h('input', { class: 'input', type: 'number', min: '1', max: '8', value: e.maxLoaded });
-    // 0 keeps a model loaded until Kaffeprat closes, so replies start straight away.
-    const choices = [[0, 'Never (keep it ready until Kaffeprat closes)'], [5, 'After 5 minutes unused'], [15, 'After 15 minutes unused'], [30, 'After 30 minutes unused'], [60, 'After 1 hour unused']];
+    // 0 keeps a model loaded until CoffeeTalk closes, so replies start straight away.
+    const choices = [[0, 'Never (keep it ready until CoffeeTalk closes)'], [5, 'After 5 minutes unused'], [15, 'After 15 minutes unused'], [30, 'After 30 minutes unused'], [60, 'After 1 hour unused']];
     if (!choices.some(([m]) => m === e.idleMinutes)) choices.push([e.idleMinutes, 'After ' + e.idleMinutes + ' minutes unused']);
     const idle = h('select', { class: 'input' }, choices.map(([m, label]) => h('option', { value: m, selected: m === e.idleMinutes }, label)));
     return h('div', { style: { marginTop: '1rem' } }, h('div', { class: 'row', style: { alignItems: 'flex-end', flexWrap: 'wrap' } },
@@ -2598,19 +2686,19 @@
     const pairLink = (url) => 'kaffeprat://connect?url=' + encodeURIComponent(url);
     const urlBlock = (url) => h('div', { class: 'row', style: { alignItems: 'flex-start', marginTop: '.8rem' } }, qrImg(pairLink(url)),
       h('div', { style: { flex: 1, minWidth: '200px' } }, h('p', { style: { marginTop: 0 } }, h('b', {}, 'Your address: '), h('a', { href: url, target: '_blank', rel: 'noopener' }, url)),
-        h('p', { class: 'hint' }, 'On your phone, open the Kaffeprat app and scan this code with the phone’s camera, or type the address in the app.'),
+        h('p', { class: 'hint' }, 'On your phone, open the CoffeeTalk app and scan this code with the phone’s camera, or type the address in the app.'),
         h('button', { class: 'btn small', onclick: () => copyText(url) }, icon('copy'), 'Copy address')));
 
     const lanOn = h('input', { type: 'checkbox', checked: r.lan.enabled });
     lanOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { lan: { enabled: lanOn.checked } }); remoteSig = ''; drawRemote(); }));
     const lanCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🏠 Home Wi-Fi'), h('label', { class: 'switch' }, lanOn, r.lan.enabled ? 'On' : 'Off')),
-      h('p', { class: 'hint' }, 'Lets phones and laptops on your own network connect with no extra apps. If Windows asks about the firewall, allow Kaffeprat on private networks.'),
+      h('p', { class: 'hint' }, 'Lets phones and laptops on your own network connect with no extra apps. If Windows asks about the firewall, allow CoffeeTalk on private networks.'),
       r.lan.error ? h('p', { class: 'error-text' }, r.lan.error) : null,
       r.lan.enabled && r.lan.urls.length ? urlBlock(r.lan.urls[0]) : null,
       r.lan.enabled && r.lan.urls.length > 1 ? h('p', { class: 'hint' }, 'Also reachable at: ' + r.lan.urls.slice(1).join(', ')) : null);
     const tsOn = h('input', { type: 'checkbox', checked: ts.enabled, disabled: !r.tailscaleAvailable });
-    const tsHost = h('input', { class: 'input', value: ts.hostname, placeholder: 'kaffeprat' });
+    const tsHost = h('input', { class: 'input', value: ts.hostname, placeholder: 'coffeetalk' });
     const tsKey = h('input', { class: 'input', type: 'password', placeholder: 'Optional: tskey-auth-…' });
     const tsCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🛡️ Tailscale (private)'), h('label', { class: 'switch' }, tsOn, ts.enabled ? 'On' : 'Off')),
@@ -2621,9 +2709,9 @@
       ts.state === 'Running' && ts.url ? urlBlock(ts.url) : null,
       ts.state === 'Running' && ts.https ? h('p', { class: 'hint' }, '🔒 Secure (https), with a certificate from Tailscale. Devices set up with ' + ts.plainUrl + ' keep working.') : null,
       ts.state === 'Running' && ts.httpsHint ? h('p', { class: 'hint' }, 'For a secure https address, turn on HTTPS certificates for your tailnet: ',
-        h('a', { href: 'https://login.tailscale.com/admin/dns', target: '_blank', rel: 'noopener' }, 'Tailscale admin console → DNS'), ' → HTTPS Certificates → Enable. Kaffeprat picks it up within a minute.') : null,
+        h('a', { href: 'https://login.tailscale.com/admin/dns', target: '_blank', rel: 'noopener' }, 'Tailscale admin console → DNS'), ' → HTTPS Certificates → Enable. CoffeeTalk picks it up within a minute.') : null,
       h('details', { style: { marginTop: '.8rem' } }, h('summary', { class: 'hint' }, 'Options'), h('div', { style: { marginTop: '.6rem' } },
-        field('Device name', tsHost, 'Your address becomes https://' + (ts.hostname || 'kaffeprat') + '.<your-tailnet>.ts.net'),
+        field('Device name', tsHost, 'Your address becomes https://' + (ts.hostname || 'coffeetalk') + '.<your-tailnet>.ts.net'),
         field('Auth key (optional)', tsKey, 'Only needed if you can’t open the sign-in link on this computer.'),
         h('button', { class: 'btn small danger', onclick: safe(async () => { if (await confirmDialog('Sign this computer out of Tailscale?', 'You can sign in again later.', 'Sign out', true)) { await api('POST', '/api/remote/tailscale/logout'); remoteSig = ''; drawRemote(); } }) }, 'Sign out of Tailscale'))));
     tsOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { tailscale: { enabled: tsOn.checked, hostname: tsHost.value, authKey: tsKey.value } }); remoteSig = ''; toast(tsOn.checked ? 'Starting Tailscale…' : 'Tailscale off', 'good'); setTimeout(drawRemote, 800); }));
@@ -2644,13 +2732,13 @@
     cfOn.addEventListener('change', save);
     const cfCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🌐 Cloudflare Tunnel (web address)'), h('label', { class: 'switch' }, cfOn, cf.enabled ? 'On' : 'Off')),
-      h('p', { class: 'hint' }, 'Gives Kaffeprat an https address that works from any phone or browser with no VPN. Anyone can reach the sign-in page, so use strong passwords.'),
+      h('p', { class: 'hint' }, 'Gives CoffeeTalk an https address that works from any phone or browser with no VPN. Anyone can reach the sign-in page, so use strong passwords.'),
       cf.enabled ? h('div', { class: 'row' }, h('span', { class: 'dot ' + (cf.state === 'Running' ? 'on' : cf.error ? 'bad' : 'warn') }), h('b', {}, cf.state || 'Starting…')) : null,
       cf.error ? h('p', { class: 'error-text' }, cf.error) : null,
       cf.enabled && cf.publicUrl ? urlBlock(cf.publicUrl) : null,
       field('Kind', mode), tokenFields,
       h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: save }, 'Save'), cf.log ? h('button', { class: 'btn small', onclick: () => dialog(h('h2', {}, 'Tunnel log'), h('div', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, cf.log)) }, 'Show log') : null));
-    box.replaceChildren(h('div', { class: 'callout blue', style: { marginBottom: '1rem' } }, '📱 Turn on any of these, then connect the Android app with the QR code that appears. Leave this computer on and awake, with Kaffeprat running.'), lanCard, tsCard, cfCard);
+    box.replaceChildren(h('div', { class: 'callout blue', style: { marginBottom: '1rem' } }, '📱 Turn on any of these, then connect the Android app with the QR code that appears. Leave this computer on and awake, with CoffeeTalk running.'), lanCard, tsCard, cfCard);
   }
 
   async function drawUsers() {
@@ -2675,7 +2763,7 @@
         h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
         h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, h('div', { class: 'sub' }, '@' + x.username)),
         x.id !== state.user.id ? [
-          h('button', { class: 'btn small', onclick: safe(async () => { if (!await confirmDialog('New password for ' + x.displayName + '?', 'Chats are encrypted with each person’s own password. If ' + x.displayName + ' hasn’t used Kaffeprat since it was last started, their chats that nobody else can open will be lost for good. If they still remember their password, they can change it themselves under Account instead.', 'Set a new password', true)) return; const pw = await promptDialog('New password for ' + x.displayName, ''); if (pw) { await api('PATCH', '/api/admin/users/' + x.id, { password: pw }); toast('Password changed', 'good'); } }) }, icon('key')),
+          h('button', { class: 'btn small', onclick: safe(async () => { if (!await confirmDialog('New password for ' + x.displayName + '?', 'Chats are encrypted with each person’s own password. If ' + x.displayName + ' hasn’t used CoffeeTalk since it was last started, their chats that nobody else can open will be lost for good. If they still remember their password, they can change it themselves under Account instead.', 'Set a new password', true)) return; const pw = await promptDialog('New password for ' + x.displayName, ''); if (pw) { await api('PATCH', '/api/admin/users/' + x.id, { password: pw }); toast('Password changed', 'good'); } }) }, icon('key')),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { isAdmin: !x.isAdmin }); drawUsers(); }) }, x.isAdmin ? 'Make regular' : 'Make admin'),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { disabled: !x.disabled }); drawUsers(); }) }, x.disabled ? 'Turn on' : 'Turn off'),
           h('button', { class: 'btn small danger', 'aria-label': 'Delete account', onclick: safe(async () => { if (await confirmDialog('Delete ' + x.displayName + '’s account?', 'Their chats and assistants are deleted too. This can’t be undone.', 'Delete', true)) { await api('DELETE', '/api/admin/users/' + x.id); drawUsers(); } }) }, icon('trash'))] : h('span', { class: 'pill grey' }, 'you')))),
@@ -2708,7 +2796,7 @@
   const inPhoneApp = () => !!(window.KaffepratApp && typeof window.KaffepratApp.setUpWatch === 'function');
   function linkCard() {
     const kids = [h('p', { class: 'hint', style: { marginTop: 0 } },
-      'Use this account in the Kaffeprat phone app, and on your Galaxy Watch through the phone. Everything runs on the computer with Kaffeprat: its models, tools and internet connection. Your chats are kept there, and they show up on every device as they happen.')];
+      'Use this account in the CoffeeTalk phone app, and on your Galaxy Watch through the phone. Everything runs on the computer with CoffeeTalk: its models, tools and internet connection. Your chats are kept there, and they show up on every device as they happen.')];
     if (inPhoneApp()) {
       kids.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: () => {
         window.kaffepratWatchResult = (r) => { toast(r.ok ? '⌚ ' + (r.note || 'Your watch is set up.') : (r.error || 'Couldn’t set up the watch.'), r.ok ? 'good' : 'err'); };
@@ -2751,12 +2839,12 @@
         r.addresses.length ? qrImg(link) : null,
         h('div', { style: { flex: 1, minWidth: '220px' } },
           h('ol', { style: { paddingLeft: '1.2em', marginTop: 0 } },
-            h('li', {}, 'Install the Kaffeprat app on your phone (the …-android.apk from the Releases page).'),
+            h('li', {}, 'Install the CoffeeTalk app on your phone (the …-android.apk from the Releases page).'),
             r.addresses.length ? h('li', {}, 'Scan this square with the phone’s camera. Or open the app, tap ', h('b', {}, 'Link with a code'), ', and type:')
               : h('li', {}, 'Open the app, tap ', h('b', {}, 'Link with a code'), ', and type this computer’s address and:')),
           h('div', { class: 'link-code', 'aria-label': 'Link code ' + code.split('').join(' ') }, code),
           h('p', { class: 'hint' }, left),
-          h('p', { class: 'hint' }, h('b', {}, 'On a watch: '), 'open Kaffeprat, tap ', h('b', {}, 'On this watch'), ', and type ',
+          h('p', { class: 'hint' }, h('b', {}, 'On a watch: '), 'open CoffeeTalk, tap ', h('b', {}, 'On this watch'), ', and type ',
             h('b', {}, watchAddress(r.addresses)), ' and then the code.'))),
       addrs);
     const d = dialog(h('h2', {}, 'Link a phone or watch to ' + state.user.displayName + '’s account'), body,
@@ -2816,7 +2904,7 @@
         h('details', { style: { marginTop: '1rem' } }, h('summary', {}, 'How to connect other apps'),
           h('p', {}, h('b', {}, 'OpenAI-style apps: '), 'base URL ', h('code', {}, base + '/v1'), ', API key = your key, model = a model ID from the Models page.'),
           h('p', {}, h('b', {}, 'Ollama-style apps: '), 'server ', h('code', {}, base), '.'),
-          h('p', {}, h('b', {}, 'Claude Code (on the Kaffeprat computer): '), 'run ', h('code', {}, 'kaffeprat launch claude'), ', or set these first:'),
+          h('p', {}, h('b', {}, 'Claude Code (on the CoffeeTalk computer): '), 'run ', h('code', {}, 'coffeetalk launch claude'), ', or set these first:'),
           h('div', { class: 'code-box' }, 'ANTHROPIC_BASE_URL=' + base + '\nANTHROPIC_AUTH_TOKEN=<your key>\nANTHROPIC_MODEL=<model id>'))),
       h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
   }

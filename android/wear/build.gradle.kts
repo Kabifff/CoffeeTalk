@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 //
-// Kaffeprat for Wear OS (Galaxy Watch 4 and newer): tap, ask out loud, hear the answer.
+// CoffeeTalk for Wear OS (Galaxy Watch 4 and newer): tap, ask out loud, hear the answer.
 // Same application ID and signing key as the phone app, so the two can talk over the Wear OS Data Layer.
 plugins {
     id("com.android.application")

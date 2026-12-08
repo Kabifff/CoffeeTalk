@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package remote lets the phone app reach the desktop from anywhere, two ways:
 //
-//   - Tailscale: Kaffeprat joins your private Tailscale network by itself. Nothing is opened to
+//   - Tailscale: CoffeeTalk joins your private Tailscale network by itself. Nothing is opened to
 //     the public internet; your phone needs the free Tailscale app.
-//   - Cloudflare Tunnel: cloudflared gives Kaffeprat a public https address (yours, like
+//   - Cloudflare Tunnel: cloudflared gives CoffeeTalk a public https address (yours, like
 //     ai.stpaulmesh.com, or a temporary trycloudflare.com one). Works on any phone with no VPN,
-//     but the sign-in page is on the internet, so it relies on Kaffeprat's passwords.
+//     but the sign-in page is on the internet, so it relies on CoffeeTalk's passwords.
 package remote
 
 import (
@@ -28,9 +28,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/download"
-	"github.com/Kabifff/Kaffeprat/internal/proc"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // Status is shown on the Remote access screen.
@@ -55,7 +55,7 @@ type TSStatus struct {
 	Hostname string `json:"hostname"`
 	State    string `json:"state"` // Starting, NeedsLogin, Running, Stopped, Error
 	LoginURL string `json:"loginUrl"`
-	URL      string `json:"url"` // https://kaffeprat.your-tailnet.ts.net (http:// until HTTPS is on)
+	URL      string `json:"url"` // https://coffeetalk.your-tailnet.ts.net (http:// until HTTPS is on)
 	IP       string `json:"ip"`
 	Error    string `json:"error"`
 
@@ -101,7 +101,7 @@ type lanListener struct {
 	srv *http.Server
 }
 
-// New makes a remote-access manager. handler is the Kaffeprat web app.
+// New makes a remote-access manager. handler is the CoffeeTalk web app.
 func New(st *store.Store, dataDir, toolsDir string, handler http.Handler, localPort int) *Manager {
 	return &Manager{st: st, dataDir: dataDir, toolsDir: toolsDir, handler: handler, localPort: localPort}
 }
@@ -160,7 +160,13 @@ func (m *Manager) Status() Status {
 func (m *Manager) hostname() string {
 	h := m.st.GetSetting("remote.tailscale.hostname", "")
 	if h == "" {
-		h = "kaffeprat"
+		h = "coffeetalk"
+		// A computer that joined Tailscale before the rename is known there as "kaffeprat", and
+		// the phone and watch have that address saved. It keeps the name, so they still find it.
+		if entries, err := os.ReadDir(filepath.Join(m.dataDir, "tailscale")); err == nil && len(entries) > 0 {
+			h = "kaffeprat"
+			_ = m.st.SetSetting("remote.tailscale.hostname", h)
+		}
 	}
 	return h
 }
@@ -245,7 +251,7 @@ func (m *Manager) cloudflaredName() string {
 }
 
 func (m *Manager) cloudflaredPath() string {
-	// A copy shipped next to Kaffeprat wins (the Windows build bundles one).
+	// A copy shipped next to CoffeeTalk wins (the Windows build bundles one).
 	if exe, err := os.Executable(); err == nil {
 		p := filepath.Join(filepath.Dir(exe), m.cloudflaredName())
 		if _, err := os.Stat(p); err == nil {
@@ -275,7 +281,7 @@ func cloudflaredURL() (string, error) {
 	case "linux/arm64":
 		return base + "cloudflared-linux-arm64", nil
 	}
-	return "", errors.New("download cloudflared yourself for this system and put it next to Kaffeprat")
+	return "", errors.New("download cloudflared yourself for this system and put it next to CoffeeTalk")
 }
 
 func (m *Manager) ensureCloudflared(ctx context.Context) (string, error) {

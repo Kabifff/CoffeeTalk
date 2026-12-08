@@ -1,4 +1,4 @@
-module github.com/Kabifff/Kaffeprat
+module github.com/Kabifff/CoffeeTalk
 
 go 1.27.4
 

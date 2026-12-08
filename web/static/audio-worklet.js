@@ -1,4 +1,4 @@
-// Kaffeprat microphone capture: turns the browser's audio into 16 kHz mono chunks of 1280 samples (80 ms).
+// CoffeeTalk microphone capture: turns the browser's audio into 16 kHz mono chunks of 1280 samples (80 ms).
 // SPDX-License-Identifier: AGPL-3.0-or-later
 class KaffepratCapture extends AudioWorkletProcessor {
   constructor() {

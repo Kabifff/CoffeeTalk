@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Kaffeprat</string>
-    <string name="tile_label">Ask Kaffeprat</string>
-    <string name="tile_description">Tap to ask Kaffeprat out loud</string>
+    <string name="app_name">CoffeeTalk</string>
+    <string name="tile_label">Ask CoffeeTalk</string>
+    <string name="tile_description">Tap to ask CoffeeTalk out loud</string>
 </resources>

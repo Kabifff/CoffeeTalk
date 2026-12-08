@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/engine"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 func (s *Server) handleListChats(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -291,7 +293,7 @@ type event struct {
 
 func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.User) {
 	if s.mover.Busy() {
-		writeErr(w, http.StatusServiceUnavailable, "Kaffeprat is moving its data folder. Try again in a few minutes.")
+		writeErr(w, http.StatusServiceUnavailable, "CoffeeTalk is moving its data folder. Try again in a few minutes.")
 		return
 	}
 	c := s.chatFor(w, r, u, store.CanWrite)
@@ -387,7 +389,7 @@ const maxToolRounds = 4
 
 // replyTo writes the model's answer to the chat's newest message, reporting each piece through emit
 // and, live, to every other device that can read the chat. It carries on if the one that asked goes
-// away (see jobs.go); only Stop or Kaffeprat closing ends it early.
+// away (see jobs.go); only Stop or CoffeeTalk closing ends it early.
 func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
 	ctx, done := s.jobs.start(c.ID, ctx)
 	defer done()
@@ -397,13 +399,56 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o
 	return am, err
 }
 
+// ensureShowing loads a model, saying how it's going every second, so a big model loading from a
+// slow disk shows its progress instead of looking stuck.
+func (s *Server) ensureShowing(ctx context.Context, mod *store.Model, emit func(event)) (*engine.Runner, error) {
+	stop := make(chan struct{})
+	defer close(stop)
+	go func() {
+		t := time.NewTicker(time.Second)
+		defer t.Stop()
+		last := ""
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+			}
+			l, ok := s.Eng.LoadState(mod.ID)
+			if !ok {
+				continue
+			}
+			text := LoadingText(l)
+			if text != last {
+				last = text
+				emit(event{Type: "status", Text: text})
+			}
+		}
+	}()
+	return s.Eng.Ensure(ctx, mod)
+}
+
+// LoadingText says how a model's load is going.
+func LoadingText(l engine.Loading) string {
+	if l.Freeing {
+		return "Closing the last model to make room for " + l.Name + "…"
+	}
+	text := "Loading " + l.Name + "…"
+	if l.Percent >= 0 {
+		text += " " + strconv.Itoa(l.Percent) + "%"
+	} else if l.Seconds >= 5 {
+		text += " " + strconv.Itoa(l.Seconds) + " s"
+	}
+	return text
+}
+
 func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
 	history, _ := s.St.Messages(c.ID)
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
 		return nil, errors.New("there's no message to answer")
 	}
 	emit(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
-	runner, err := s.Eng.Ensure(ctx, mod)
+	runner, err := s.ensureShowing(ctx, mod, emit)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, errors.New("Stopped before " + mod.Name + " finished loading.")
@@ -585,7 +630,7 @@ func titleFrom(history []store.Message) string {
 var allowedParams = map[string]bool{"temperature": true, "top_p": true, "top_k": true, "min_p": true, "max_tokens": true,
 	"repeat_penalty": true, "presence_penalty": true, "frequency_penalty": true, "seed": true, "stop": true}
 
-// voicePrompt is added when someone is talking out loud with Kaffeprat.
+// voicePrompt is added when someone is talking out loud with CoffeeTalk.
 const voicePrompt = "The person is talking with you out loud, and your reply will be read aloud. Answer naturally in a few short sentences, like a friendly conversation. Don't use markdown, lists, tables, code blocks, links or emoji unless they ask for them."
 
 func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.Message, voiceMode, withTools bool) map[string]any {

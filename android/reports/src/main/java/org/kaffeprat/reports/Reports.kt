@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.reports
 
 import android.content.Context
@@ -21,11 +21,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Crash and bug reports for Kaffeprat's Android apps.
+ * Crash and bug reports for CoffeeTalk's Android apps.
  *
  * Nothing is sent without the person's say-so. A crash is saved on the phone (or watch), and the
  * next time the app opens it asks: send, don't send, or always send. Bug reports are only sent
- * when someone presses Send. Reports go to Kaffeprat's report relay, which emails them to the
+ * when someone presses Send. Reports go to CoffeeTalk's report relay, which emails them to the
  * developer; if it can't be reached, the phone offers an email draft instead.
  *
  * A report holds the app version, the device model and Android version, what went wrong and
@@ -96,7 +96,7 @@ object Reports {
         make("bug", summary.ifBlank { "Bug report" }, details, log).put("contact", contact.trim().take(254))
 
     fun make(kind: String, summary: String, details: String, log: String): JSONObject = JSONObject()
-        .put("app", "Kaffeprat")
+        .put("app", "CoffeeTalk")
         .put("kind", kind)
         .put("id", newId())
         .put("version", version)
@@ -173,13 +173,13 @@ object Reports {
     fun emailIntent(r: JSONObject): Intent {
         var body = text(r)
         if (body.length > 6000) body = body.take(6000) + "\n[… cut to fit in an email]"
-        val subject = "[Kaffeprat ${r.optString("kind")}] ${r.optString("version")} ${r.optString("platform")}: ${r.optString("summary")}"
+        val subject = "[CoffeeTalk ${r.optString("kind")}] ${r.optString("version")} ${r.optString("platform")}: ${r.optString("summary")}"
         return Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$EMAIL?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body)))
     }
 
     /** The report as the person sees it before sending, and as the email reads. */
     fun text(r: JSONObject): String = buildString {
-        append("Kaffeprat ${r.optString("kind")} report ${r.optString("id")}\n\n")
+        append("CoffeeTalk ${r.optString("kind")} report ${r.optString("id")}\n\n")
         append("Version:  ${r.optString("version")}\n")
         append("Platform: ${r.optString("platform")}\n")
         append("System:   ${r.optString("os")}\n")

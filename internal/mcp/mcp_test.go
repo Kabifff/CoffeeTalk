@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package mcp
 
@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/mcp/mcptest"
+	"github.com/Kabifff/CoffeeTalk/internal/mcp/mcptest"
 )
 
 func TestMain(m *testing.M) {
@@ -124,7 +124,7 @@ func TestAllTransports(t *testing.T) {
 func TestMissingProgram(t *testing.T) {
 	m := New(t.TempDir(), false, &memSettings{m: map[string]string{}})
 	defer m.StopAll()
-	_, err := m.SaveConfigs([]Config{{Name: "Nope", Command: "kaffeprat-no-such-program", Enabled: true}})
+	_, err := m.SaveConfigs([]Config{{Name: "Nope", Command: "coffeetalk-no-such-program", Enabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestStoppedServerComesBack(t *testing.T) {
 	cl.close() // as if it crashed
 
 	// Wait for a new connection: right after the crash the old one can still be listed (and show
-	// as ready) for a moment, until Kaffeprat notices it's gone.
+	// as ready) for a moment, until CoffeeTalk notices it's gone.
 	replaced := func() bool {
 		m.mu.Lock()
 		defer m.mu.Unlock()
@@ -201,7 +201,7 @@ func TestStoppedServerComesBack(t *testing.T) {
 func TestFailingServerDoesNotHoldUpReplies(t *testing.T) {
 	m := New(t.TempDir(), false, &memSettings{m: map[string]string{}})
 	defer m.StopAll()
-	if _, err := m.SaveConfigs([]Config{{Name: "Nope", Command: "kaffeprat-no-such-program", Enabled: true}}); err != nil {
+	if _, err := m.SaveConfigs([]Config{{Name: "Nope", Command: "coffeetalk-no-such-program", Enabled: true}}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)

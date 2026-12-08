@@ -1,6 +1,6 @@
-// Kaffeprat voice: microphone, "Hey Kaffeprat" wake word, end-of-speech detection, and speaking replies.
+// CoffeeTalk voice: microphone, "Hey CoffeeTalk" wake word, end-of-speech detection, and speaking replies.
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 'use strict';
 window.KPVoice = (() => {
   const RATE = 16000;
@@ -34,12 +34,12 @@ window.KPVoice = (() => {
     micStarting = (async () => {
       if (native) {
         const ok = window.KaffepratApp.micStart();
-        if (ok === false || ok === 'false') throw new Error('Kaffeprat needs permission to use the microphone.');
+        if (ok === false || ok === 'false') throw new Error('CoffeeTalk needs permission to use the microphone.');
         micOn = true;
         return;
       }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error(window.isSecureContext ? 'This browser has no microphone access.' : 'Browsers only allow the microphone on https or on this computer. Use the Kaffeprat app, or a https address.');
+        throw new Error(window.isSecureContext ? 'This browser has no microphone access.' : 'Browsers only allow the microphone on https or on this computer. Use the CoffeeTalk app, or a https address.');
       }
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       ctx = new AudioContext();
@@ -150,9 +150,9 @@ window.KPVoice = (() => {
     return d.text || '';
   }
 
-  // ---------------------------------------------------------------- wake word ("Hey Kaffeprat")
+  // ---------------------------------------------------------------- wake word ("Hey CoffeeTalk")
   // The openWakeWord method: a melspectrogram and Google's speech-embedding network turn each
-  // 80 ms into 96 numbers; a small classifier trained for Kaffeprat looks at the last 16 of them.
+  // 80 ms into 96 numbers; a small classifier trained for CoffeeTalk looks at the last 16 of them.
   const wake = { loaded: null, mel: null, emb: null, model: null, raw: new Float32Array(0), melBuf: [], embBuf: [], busy: false, off: null, cool: 0, onWake: null, threshold: 0.5, run: 0 };
 
   function b64floats(s) {
@@ -173,7 +173,7 @@ window.KPVoice = (() => {
       const [mel, emb, js] = await Promise.all([
         ort.InferenceSession.create('wake/melspectrogram.onnx', opt),
         ort.InferenceSession.create('wake/embedding_model.onnx', opt),
-        fetch('wake/hey_kaffeprat.json').then((r) => { if (!r.ok) throw new Error('The “Hey Kaffeprat” model is missing.'); return r.json(); }),
+        fetch('wake/hey_kaffeprat.json').then((r) => { if (!r.ok) throw new Error('The “Hey CoffeeTalk” model is missing.'); return r.json(); }),
       ]);
       wake.mel = mel; wake.emb = emb;
       wake.model = { ...js, layers: js.layers.map((l) => ({ ...l, w: b64floats(l.w), b: b64floats(l.b) })) };
@@ -228,7 +228,7 @@ window.KPVoice = (() => {
       wake.embBuf.forEach((v, i) => x.set(v, i * 96));
       const score = mlp(x);
       const now = performance.now();
-      // Wake only when several scores in a row are high: a real "Hey Kaffeprat" stays high for a
+      // Wake only when several scores in a row are high: a real "Hey CoffeeTalk" stays high for a
       // moment, while chance look-alikes in other speech usually flicker for one step.
       wake.run = score >= wake.threshold ? wake.run + 1 : 0;
       if (wake.run >= (wake.model.patience || 1) && now > wake.cool) {
@@ -326,7 +326,7 @@ window.KPVoice = (() => {
     };
   }
 
-  // A short two-note chime when Kaffeprat starts listening.
+  // A short two-note chime when CoffeeTalk starts listening.
   function chime(up = true) {
     try {
       const c = new AudioContext();

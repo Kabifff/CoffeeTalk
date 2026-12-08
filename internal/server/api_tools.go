@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/mcp"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/mcp"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // --- MCP tool servers (admins set them up; people use them in chats) ---
@@ -141,7 +141,7 @@ func (s *Server) toolsFor(ctx context.Context, o replyOpts, emit func(event)) []
 	if len(s.MCP.Configs()) == 0 {
 		return nil
 	}
-	// Tool servers keep running between questions. Only right after Kaffeprat opens does a
+	// Tool servers keep running between questions. Only right after CoffeeTalk opens does a
 	// question wait (briefly) for them; a slow or broken one never holds a reply up.
 	wait := 6 * time.Second
 	if s.MCP.Warming(o.User.IsAdmin) {

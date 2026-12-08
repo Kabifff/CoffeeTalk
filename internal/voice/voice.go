@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package voice turns speech into text privately, with whisper.cpp running on this machine.
 // Like the chat engine, it runs whisper-server listening only on 127.0.0.1, starts it when
@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/download"
-	"github.com/Kabifff/Kaffeprat/internal/proc"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // Model is a Whisper speech-recognition model.
@@ -453,7 +453,7 @@ func (m *Manager) Transcribe(ctx context.Context, audio []byte, lang string) (st
 	_ = w.WriteField("temperature", "0.0")
 	_ = w.WriteField("language", lang)
 	// A hint helps Whisper spell names it wouldn't otherwise know.
-	_ = w.WriteField("prompt", "Kaffeprat, Saint Paul, Meshtastic, MeshCore.")
+	_ = w.WriteField("prompt", "CoffeeTalk, Saint Paul, Meshtastic, MeshCore.")
 	_ = w.Close()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/inference", &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import androidx.concurrent.futures.CallbackToFutureAdapter
@@ -17,7 +17,7 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 
-/** A tile: swipe over from the watch face and tap the button to open Kaffeprat. */
+/** A tile: swipe over from the watch face and tap the button to open CoffeeTalk. */
 class AskTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val open = ActionBuilders.LaunchAction.Builder()
@@ -39,7 +39,7 @@ class AskTileService : TileService() {
                             .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(42f)).build())
                             .build(),
                     )
-                    .setSemantics(ModifiersBuilders.Semantics.Builder().setContentDescription("Open Kaffeprat").build())
+                    .setSemantics(ModifiersBuilders.Semantics.Builder().setContentDescription("Open CoffeeTalk").build())
                     .build(),
             )
             .addContent(
@@ -47,7 +47,7 @@ class AskTileService : TileService() {
             )
             .build()
         val title = LayoutElementBuilders.Text.Builder()
-            .setText("Ask Kaffeprat")
+            .setText("Ask CoffeeTalk")
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder().setSize(sp(15f)).setColor(argb(0xFFFFFFFF.toInt())).build(),
             ).build()

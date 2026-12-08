@@ -1,7 +1,7 @@
-# Builds Kaffeprat for Windows (installer + portable), Android phones and Wear OS watches, and runs the tests.
+# Builds CoffeeTalk for Windows (installer + portable), Android phones and Wear OS watches, and runs the tests.
 # Every push makes downloadable test builds (see the run's "Artifacts").
 # To publish a release: Actions → Build → Run workflow, and type a version such as 0.2.0
-# (or from a terminal: gh workflow run build.yml --repo Kabifff/Kaffeprat -f release=0.2.0).
+# (or from a terminal: gh workflow run build.yml --repo Kabifff/CoffeeTalk -f release=0.2.0).
 # Pushing a version tag such as v0.2.0 does the same.
 name: Build
 
@@ -94,14 +94,14 @@ jobs:
         run: |
           go install github.com/tc-hib/go-winres@latest
           numeric="${KP_VERSION%%-*}"
-          go-winres make --in windows/winres.json --out cmd/kaffeprat/rsrc --arch amd64 --product-version "$numeric" --file-version "$numeric"
-      - name: Build Kaffeprat.exe
+          go-winres make --in windows/winres.json --out cmd/coffeetalk/rsrc --arch amd64 --product-version "$numeric" --file-version "$numeric"
+      - name: Build CoffeeTalk.exe
         shell: bash
         run: |
           mkdir -p dist/win
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath \
-            -ldflags "-H windowsgui -s -w -X github.com/Kabifff/Kaffeprat/internal/config.Version=$KP_VERSION" \
-            -o dist/win/Kaffeprat.exe ./cmd/kaffeprat
+            -ldflags "-H windowsgui -s -w -X github.com/Kabifff/CoffeeTalk/internal/config.Version=$KP_VERSION" \
+            -o dist/win/CoffeeTalk.exe ./cmd/coffeetalk
       - name: Include the llama.cpp engine (Vulkan build, works on AMD, NVIDIA and Intel)
         shell: bash
         run: |
@@ -137,28 +137,28 @@ jobs:
         run: |
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y | Out-Null }
-          & $iscc "/DAppVersion=$env:KP_VERSION" windows\kaffeprat.iss
+          & $iscc "/DAppVersion=$env:KP_VERSION" windows\coffeetalk.iss
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Portable zip
         shell: pwsh
         run: |
-          $p = "dist\Kaffeprat-Portable-$env:KP_VERSION"
+          $p = "dist\CoffeeTalk-Portable-$env:KP_VERSION"
           New-Item -ItemType Directory -Force $p | Out-Null
-          Copy-Item dist\win\Kaffeprat.exe $p
+          Copy-Item dist\win\CoffeeTalk.exe $p
           Copy-Item -Recurse dist\win\engine $p\engine
           Copy-Item -Recurse dist\win\whisper $p\whisper
           Copy-Item windows\portable.txt $p
           Copy-Item windows\portable-readme.txt "$p\README.txt"
           Copy-Item LICENSE "$p\LICENSE.txt"
           Copy-Item THIRD_PARTY_NOTICES.md $p
-          Compress-Archive -Path "$p\*" -DestinationPath "dist\Kaffeprat-Portable-$env:KP_VERSION-win-x64.zip"
+          Compress-Archive -Path "$p\*" -DestinationPath "dist\CoffeeTalk-Portable-$env:KP_VERSION-win-x64.zip"
       - name: Smoke test
         shell: pwsh
         run: |
-          $proc = Start-Process dist\win\Kaffeprat.exe -ArgumentList "--data","$env:RUNNER_TEMP\kp","serve" -PassThru
+          $proc = Start-Process dist\win\CoffeeTalk.exe -ArgumentList "--data","$env:RUNNER_TEMP\kp","serve" -PassThru
           Start-Sleep -Seconds 4
           $r = Invoke-RestMethod http://127.0.0.1:11500/api/status
-          if ($r.name -ne "Kaffeprat") { throw "server didn't answer" }
+          if ($r.name -ne "CoffeeTalk") { throw "server didn't answer" }
           Stop-Process $proc
           # whisper-server prints its options when every library it needs is there.
           cmd /c "dist\win\whisper\whisper-server.exe --help > %RUNNER_TEMP%\whisper-help.txt 2>&1 & exit /b 0"
@@ -167,10 +167,10 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: kaffeprat-windows
+          name: coffeetalk-windows
           path: |
-            dist/Kaffeprat-Setup-*.exe
-            dist/Kaffeprat-Portable-*-win-x64.zip
+            dist/CoffeeTalk-Setup-*.exe
+            dist/CoffeeTalk-Portable-*-win-x64.zip
 
   android:
     needs: [test, version]
@@ -193,8 +193,8 @@ jobs:
         run: |
           mkdir -p android/app/src/main/jniLibs/arm64-v8a
           CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -tags notailscale -trimpath \
-            -ldflags "-s -w -X github.com/Kabifff/Kaffeprat/internal/config.Version=$KP_VERSION" \
-            -o android/app/src/main/jniLibs/arm64-v8a/libkaffeprat.so ./cmd/kaffeprat
+            -ldflags "-s -w -X github.com/Kabifff/CoffeeTalk/internal/config.Version=$KP_VERSION" \
+            -o android/app/src/main/jniLibs/arm64-v8a/libkaffeprat.so ./cmd/coffeetalk
       - name: Include the llama.cpp engine for Android
         run: |
           read -r tag url < <(bash .github/scripts/llama-asset.sh -bin-android-arm64.tar.gz)
@@ -231,8 +231,8 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KP_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/kaffeprat.jks"
-            echo "KP_KEYSTORE=$RUNNER_TEMP/kaffeprat.jks" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/coffeetalk.jks"
+            echo "KP_KEYSTORE=$RUNNER_TEMP/coffeetalk.jks" >> "$GITHUB_ENV"
           fi
       - name: Build the APK
         working-directory: android
@@ -247,18 +247,18 @@ jobs:
           # The phone and watch apps are built together so they share a signing key, which Wear OS needs to link them.
           if [ -n "${KP_KEYSTORE:-}" ]; then
             ./gradlew --no-daemon assembleRelease
-            cp app/build/outputs/apk/release/app-release.apk "../dist/Kaffeprat-$KP_VERSION-android.apk"
-            cp wear/build/outputs/apk/release/wear-release.apk "../dist/Kaffeprat-$KP_VERSION-wear-os.apk"
+            cp app/build/outputs/apk/release/app-release.apk "../dist/CoffeeTalk-$KP_VERSION-android.apk"
+            cp wear/build/outputs/apk/release/wear-release.apk "../dist/CoffeeTalk-$KP_VERSION-wear-os.apk"
           else
             # No signing key yet: debug builds still install, but each new one may need the old one removed first,
             # and the phone and watch apps must come from the same build.
             ./gradlew --no-daemon assembleDebug
-            cp app/build/outputs/apk/debug/app-debug.apk "../dist/Kaffeprat-$KP_VERSION-android-test.apk"
-            cp wear/build/outputs/apk/debug/wear-debug.apk "../dist/Kaffeprat-$KP_VERSION-wear-os-test.apk"
+            cp app/build/outputs/apk/debug/app-debug.apk "../dist/CoffeeTalk-$KP_VERSION-android-test.apk"
+            cp wear/build/outputs/apk/debug/wear-debug.apk "../dist/CoffeeTalk-$KP_VERSION-wear-os-test.apk"
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: kaffeprat-android
+          name: coffeetalk-android
           path: dist/*.apk
 
   release:
@@ -273,17 +273,41 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Copies without the version in their names, for the README's always-newest download links
-        # .../releases/latest/download/Kaffeprat-Setup.exe and so on. The updaters only look at the
+        # .../releases/latest/download/CoffeeTalk-Setup.exe and so on. The updaters only look at the
         # names with a version number, so these copies are never mistaken for updates.
         env:
           V: ${{ needs.version.outputs.version }}
         run: |
           cd dist
           copy() { if [ -f "$1" ]; then cp -- "$1" "$2"; else echo "::warning::$1 is missing, so $2 isn't in this release"; fi; }
-          copy "Kaffeprat-Setup-$V.exe" Kaffeprat-Setup.exe
-          copy "Kaffeprat-Portable-$V-win-x64.zip" Kaffeprat-Portable-win-x64.zip
-          copy "Kaffeprat-$V-android.apk" Kaffeprat-android.apk
-          copy "Kaffeprat-$V-wear-os.apk" Kaffeprat-wear-os.apk
+          copy "CoffeeTalk-Setup-$V.exe" CoffeeTalk-Setup.exe
+          copy "CoffeeTalk-Portable-$V-win-x64.zip" CoffeeTalk-Portable-win-x64.zip
+          copy "CoffeeTalk-$V-android.apk" CoffeeTalk-android.apk
+          copy "CoffeeTalk-$V-wear-os.apk" CoffeeTalk-wear-os.apk
+          ls -la
+      - name: Copies under the old name, so copies installed as Kaffeprat find this update
+        # Kaffeprat (the name before CoffeeTalk) looks for Kaffeprat-Setup-*.exe, Kaffeprat-Portable-*.zip
+        # and Kaffeprat-*-android.apk, and its portable updater looks for Kaffeprat.exe inside the zip.
+        # These are the same files under those names, so every copy moves to CoffeeTalk by itself.
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          cd dist
+          copy() { if [ -f "$1" ]; then cp -- "$1" "$2"; else echo "::warning::$1 is missing, so $2 isn't in this release"; fi; }
+          copy "CoffeeTalk-Setup-$V.exe" "Kaffeprat-Setup-$V.exe"
+          copy "CoffeeTalk-$V-android.apk" "Kaffeprat-$V-android.apk"
+          copy "CoffeeTalk-$V-wear-os.apk" "Kaffeprat-$V-wear-os.apk"
+          copy CoffeeTalk-Setup.exe Kaffeprat-Setup.exe
+          copy CoffeeTalk-android.apk Kaffeprat-android.apk
+          copy CoffeeTalk-wear-os.apk Kaffeprat-wear-os.apk
+          if [ -f "CoffeeTalk-Portable-$V-win-x64.zip" ]; then
+            rm -rf legacy && mkdir legacy && (cd legacy && unzip -q "../CoffeeTalk-Portable-$V-win-x64.zip")
+            exe=$(find legacy -name CoffeeTalk.exe | head -1)
+            mv "$exe" "$(dirname "$exe")/Kaffeprat.exe"
+            (cd legacy && zip -qr "../Kaffeprat-Portable-$V-win-x64.zip" .)
+            rm -rf legacy
+            cp "Kaffeprat-Portable-$V-win-x64.zip" Kaffeprat-Portable-win-x64.zip
+          fi
           ls -la
       - name: Checksums (the apps check downloaded updates against these)
         run: |
@@ -294,13 +318,14 @@ jobs:
         with:
           tag_name: v${{ needs.version.outputs.version }}
           target_commitish: ${{ github.sha }}
-          name: Kaffeprat ${{ needs.version.outputs.version }}
+          name: CoffeeTalk ${{ needs.version.outputs.version }}
           generate_release_notes: true
           body: |
-            **Windows:** download `Kaffeprat-Setup-…exe` (installer) or `Kaffeprat-Portable-…zip` (no install; runs from any folder or USB stick).
+            **Windows:** download `CoffeeTalk-Setup-…exe` (installer) or `CoffeeTalk-Portable-…zip` (no install; runs from any folder or USB stick).
             **Android:** download the `…-android.apk` on your phone and open it.
             **Galaxy Watch / Wear OS:** install the `…-wear-os.apk` on your watch (see the README for the steps).
             Each file is here twice, with and without the version number in its name. They're identical; the ones without it are what the README's download links point to.
-            Already have Kaffeprat? It updates itself (Settings → Updates on the computer, the Updates card on the phone).
+            The `Kaffeprat-…` files are the same ones under the program's old name, so copies installed before the rename update to CoffeeTalk by themselves. Download the `CoffeeTalk-…` ones.
+            Already have CoffeeTalk? It updates itself (Settings → Updates on the computer, the Updates card on the phone).
             Free and open source (AGPL-3.0). No ads, no accounts with outside companies, no payments.
           files: dist/*

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package auth hashes passwords, makes tokens and slows down password guessing.
 package auth
@@ -66,7 +66,7 @@ func CheckPassword(pw, encoded string) bool {
 }
 
 // dummyHash is checked when a username doesn't exist, so timing doesn't reveal which names exist.
-var dummyHash, _ = HashPassword("not-a-real-password-kaffeprat")
+var dummyHash, _ = HashPassword("not-a-real-password-coffeetalk")
 
 // CheckDummy burns the same time as a real password check.
 func CheckDummy(pw string) { CheckPassword(pw, dummyHash) }

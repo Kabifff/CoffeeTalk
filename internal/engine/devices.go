@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package engine
 
 import (
+	"context"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
 )
 
 // Device is one graphics card (or other accelerator) the engine can run models on.
@@ -46,11 +48,15 @@ var integratedNames = regexp.MustCompile(`(?i)(Radeon\(TM\) Graphics$|Radeon Gra
 
 func integratedGPU(name string) bool { return integratedNames.MatchString(strings.TrimSpace(name)) }
 
-var devicesSeen sync.Map // engine path → []Device
+var (
+	devicesSeen   sync.Map // engine path → []Device
+	devicesFailed sync.Map // engine path → when it last failed to answer
+)
 
 // forgetEngineInfo drops what was learned from the engine program, after it's been replaced.
 func forgetEngineInfo() {
 	devicesSeen.Clear()
+	devicesFailed.Clear()
 	loadModeSeen.Clear()
 }
 
@@ -72,14 +78,25 @@ func (m *Manager) Devices() []Device {
 	if m.installing() {
 		return nil // the program may be half replaced; ask once it's done
 	}
-	cmd := exec.Command(bin, "--list-devices")
+	if t, ok := devicesFailed.Load(bin); ok && time.Since(t.(time.Time)) < 2*time.Minute {
+		return nil
+	}
+	// A time limit, because this runs on the way to loading a model (and for the Settings
+	// screen): a graphics driver that hangs here mustn't hang the load or the screen with it.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--list-devices")
 	cmd.Dir = filepath.Dir(bin)
 	proc.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
 	list := parseDevices(string(out))
-	// If the engine couldn't answer (a driver hiccup), ask again next time.
+	// If the engine couldn't answer (a driver hiccup), ask again in a couple of minutes, not on
+	// every load and every refresh of the screen.
 	if err == nil {
 		devicesSeen.Store(bin, list)
+		devicesFailed.Delete(bin)
+	} else {
+		devicesFailed.Store(bin, time.Now())
 	}
 	return list
 }

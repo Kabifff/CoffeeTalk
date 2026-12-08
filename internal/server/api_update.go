@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // Busy reports whether restarting now would interrupt someone: a reply is being written, someone
@@ -63,15 +63,15 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, u *st
 	writeJSON(w, http.StatusOK, st)
 }
 
-// handleUpdateInstall downloads the update (if needed) and installs it now. Kaffeprat restarts,
+// handleUpdateInstall downloads the update (if needed) and installs it now. CoffeeTalk restarts,
 // so the answer comes back before that happens.
 func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request, u *store.User) {
 	if s.Update == nil || !s.Update.Status().CanInstall {
-		writeErr(w, http.StatusBadRequest, "this copy of Kaffeprat can't update itself; download the new version from GitHub")
+		writeErr(w, http.StatusBadRequest, "this copy of CoffeeTalk can't update itself; download the new version from GitHub")
 		return
 	}
 	if !s.Update.Status().Available {
-		writeErr(w, http.StatusBadRequest, "Kaffeprat is already up to date")
+		writeErr(w, http.StatusBadRequest, "CoffeeTalk is already up to date")
 		return
 	}
 	if s.mover.Busy() {

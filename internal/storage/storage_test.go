@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package storage
 
@@ -17,13 +17,13 @@ func TestTarget(t *testing.T) {
 	}
 	busy := t.TempDir()
 	os.WriteFile(filepath.Join(busy, "photo.jpg"), []byte("x"), 0o644)
-	if to, err := Target(from, busy); err != nil || to != filepath.Join(busy, "Kaffeprat") {
+	if to, err := Target(from, busy); err != nil || to != filepath.Join(busy, "CoffeeTalk") {
 		t.Fatalf("folder with other things: %q %v", to, err)
 	}
 	has := t.TempDir()
-	os.WriteFile(filepath.Join(has, "kaffeprat.db"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(has, "coffeetalk.db"), []byte("x"), 0o644)
 	if _, err := Target(from, has); err == nil {
-		t.Fatal("moved onto existing Kaffeprat data")
+		t.Fatal("moved onto existing CoffeeTalk data")
 	}
 	if _, err := Target(from, "relative/path"); err == nil {
 		t.Fatal("relative path allowed")
@@ -37,7 +37,7 @@ func TestTarget(t *testing.T) {
 }
 
 func TestSkip(t *testing.T) {
-	for _, p := range []string{"kaffeprat.db", "kaffeprat.db-wal", "updates", "updates/x.zip", "reports/last-crash.txt"} {
+	for _, p := range []string{"coffeetalk.db", "coffeetalk.db-wal", "updates", "updates/x.zip", "reports/last-crash.txt"} {
 		if !skip(p) {
 			t.Errorf("%s should be skipped", p)
 		}

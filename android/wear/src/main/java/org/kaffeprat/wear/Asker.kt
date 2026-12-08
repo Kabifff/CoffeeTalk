@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import android.content.Context
@@ -18,14 +18,14 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-/** Kaffeprat's answer to one question, spoken or typed. */
+/** CoffeeTalk's answer to one question, spoken or typed. */
 data class Reply(val chatId: String, val question: String, val answer: String, val viaPhone: Boolean, val title: String = "")
 
 /** Couldn't even start talking to the computer this way, so it's safe to try the other way. */
 private class NotReached(message: String) : IOException(message)
 
 /**
- * Talks to your Kaffeprat computer, straight from the watch when it can reach it (home Wi-Fi, or a
+ * Talks to your CoffeeTalk computer, straight from the watch when it can reach it (home Wi-Fi, or a
  * Cloudflare address over LTE), or through the phone when it can't (for example Tailscale, which has
  * no watch app): questions (a recording or typed text) and the conversation list and history.
  */
@@ -57,7 +57,7 @@ object Asker {
     }
 
     private fun parse(body: String, viaPhone: Boolean): Reply {
-        val o = runCatching { JSONObject(body) }.getOrElse { throw IOException("Kaffeprat sent back something unexpected.") }
+        val o = runCatching { JSONObject(body) }.getOrElse { throw IOException("CoffeeTalk sent back something unexpected.") }
         o.optString("error").takeIf { it.isNotEmpty() }?.let { throw IOException(it) }
         return Reply(o.optString("chatId"), o.optString("question"), o.optString("answer"), viaPhone, o.optString("title"))
     }
@@ -102,7 +102,7 @@ object Asker {
                     code in 200..299 -> body
                     code == 401 -> throw IOException("The computer didn't accept the watch's key. Set up the watch again from the phone.")
                     else -> JSONObject().put("error", runCatching { JSONObject(body).optString("error") }.getOrNull()
-                        ?.ifEmpty { null } ?: "Kaffeprat answered $code").toString()
+                        ?.ifEmpty { null } ?: "CoffeeTalk answered $code").toString()
                 }
             }
         } finally {
@@ -169,7 +169,7 @@ object Asker {
                     200 -> return runInterruptible { c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) } }
                     202 -> continue // still being written
                     404 -> return null // the question never arrived
-                    else -> return JSONObject().put("error", "Kaffeprat answered $code").toString()
+                    else -> return JSONObject().put("error", "CoffeeTalk answered $code").toString()
                 }
             } catch (e: IOException) {
                 delay(3000)
@@ -200,7 +200,7 @@ object Asker {
                     code in 200..299 -> body
                     code == 401 -> throw IOException("The computer didn't accept the watch's key. Set up the watch again from the phone.")
                     else -> JSONObject().put("error", runCatching { JSONObject(body).optString("error") }.getOrNull()
-                        ?.ifEmpty { null } ?: "Kaffeprat answered $code").toString()
+                        ?.ifEmpty { null } ?: "CoffeeTalk answered $code").toString()
                 }
             }
 
@@ -212,10 +212,10 @@ object Asker {
     private suspend fun readViaPhone(ctx: Context, s: Server, path: String): String {
         val header = JSONObject().put("url", s.url).put("token", s.token).put("get", path).put("text", "")
         val body = throughPhone(ctx, header, ByteArray(0))
-        // A phone with an older Kaffeprat passes everything on as a question, which comes back empty.
+        // A phone with an older CoffeeTalk passes everything on as a question, which comes back empty.
         val oldPhone = body.trimStart().startsWith("{") &&
             runCatching { JSONObject(body).optString("error").startsWith("I didn't catch that") }.getOrDefault(false)
-        if (oldPhone) throw IOException("Update Kaffeprat on your phone to see your conversations through it.")
+        if (oldPhone) throw IOException("Update CoffeeTalk on your phone to see your conversations through it.")
         return body
     }
 
@@ -248,7 +248,7 @@ object Asker {
                         if (cont.isActive) cont.resumeWith(r)
                     }, "kaffeprat-phone-reply").apply { isDaemon = true }.start()
                 }
-            }.ifEmpty { throw IOException("The phone didn't answer. Is Kaffeprat installed on it?") }
+            }.ifEmpty { throw IOException("The phone didn't answer. Is CoffeeTalk installed on it?") }
         } finally {
             runCatching { cc.close(channel) }
         }
