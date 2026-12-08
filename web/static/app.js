@@ -142,7 +142,7 @@
     el.innerHTML = window.DOMPurify ? DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] }) : '';
     el.querySelectorAll('pre').forEach((pre) => {
       const b = h('button', { class: 'copy', type: 'button' }, 'Copy');
-      b.addEventListener('click', () => { navigator.clipboard.writeText(pre.querySelector('code')?.innerText || pre.innerText).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); }); });
+      b.addEventListener('click', () => { clip(pre.querySelector('code')?.innerText || pre.innerText).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); }); });
       pre.append(b);
     });
   }
@@ -674,7 +674,28 @@
           state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null),
         replyStats(m)));
   }
-  const copyText = (t) => navigator.clipboard.writeText(t).then(() => toast('Copied', 'good'));
+  // Copies text. The clipboard API only exists on secure pages (https or this computer), so the
+  // phone app reaching Kaffeprat over plain http (home Wi-Fi, Tailscale) falls back to the old way.
+  function clip(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).catch(() => oldCopy(text));
+    return oldCopy(text);
+  }
+  function oldCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none';
+    const keep = document.activeElement;
+    document.body.append(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    if (keep && keep.focus) keep.focus({ preventScroll: true });
+    return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+  }
+  const copyText = (t) => clip(t).then(() => toast('Copied', 'good'), () => toast('Couldn’t copy that', 'err'));
 
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
@@ -1085,10 +1106,10 @@
     const link = e.target.closest && e.target.closest('a[href]');
     const items = [
       ['Cut', 'Ctrl+X', canEdit && !secret && chosen !== '', async () => {
-        await navigator.clipboard.writeText(chosen);
+        await clip(chosen);
         restore(); document.execCommand('delete');
       }],
-      ['Copy', 'Ctrl+C', !secret && chosen !== '', () => navigator.clipboard.writeText(chosen)],
+      ['Copy', 'Ctrl+C', !secret && chosen !== '', () => clip(chosen)],
       ['Paste', 'Ctrl+V', canEdit, async () => {
         const text = await navigator.clipboard.readText();
         restore(); document.execCommand('insertText', false, text);
@@ -1096,7 +1117,7 @@
       null,
       ['Select all', 'Ctrl+A', true, () => selectAllIn(field, e.target)],
     ];
-    if (link) items.unshift(['Copy link address', '', true, () => navigator.clipboard.writeText(link.href)], null);
+    if (link) items.unshift(['Copy link address', '', true, () => clip(link.href)], null);
     showMenu(e.clientX, e.clientY, items);
   });
   ['mousedown', 'wheel', 'resize', 'blur'].forEach((ev) => window.addEventListener(ev, (e) => {
