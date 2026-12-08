@@ -844,3 +844,51 @@ func (s *Server) handleDeleteAssistant(w http.ResponseWriter, r *http.Request, u
 	s.hub.send([]int64{u.ID}, syncEvent{Type: "assistants"})
 	ok(w)
 }
+
+// handleBranch copies a chat up to and including one message into a new chat of the person's
+// own, like LM Studio's "branch": try a different direction without losing the original.
+func (s *Server) handleBranch(w http.ResponseWriter, r *http.Request, u *store.User) {
+	c := s.chatFor(w, r, u, store.CanRead)
+	if c == nil {
+		return
+	}
+	if c.Locked {
+		writeErr(w, http.StatusConflict, "this chat is locked until its owner signs in")
+		return
+	}
+	var in struct {
+		UpToID int64 `json:"upToId"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	msgs, err := s.St.Messages(c.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	prompt, params, aid := c.SystemPrompt, c.Params, c.AssistantID
+	if c.OwnerID != u.ID {
+		aid = "" // their assistant isn't this person's
+	}
+	nc, err := s.St.CreateChat(u.ID, strings.TrimSpace(c.Title+" ⑂"), c.Model, aid, prompt, params)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, m := range msgs {
+		if in.UpToID > 0 && m.ID > in.UpToID {
+			break
+		}
+		cp := store.Message{ChatID: nc.ID, UserID: m.UserID, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning,
+			Model: m.Model, Tokens: m.Tokens, TPS: m.TPS, Images: m.Images, Parts: m.Parts}
+		if err := s.St.AddMessage(&cp); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	s.syncChat(nc.ID, originOf(r), false, nil)
+	nc, _ = s.St.GetChat(u.ID, nc.ID)
+	writeJSON(w, http.StatusOK, nc)
+}
