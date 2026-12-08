@@ -4,6 +4,7 @@
 package server
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -65,6 +66,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go s.forgetFirstRunCopy()
+	_ = s.St.UnlockWithPassword(u.ID, c.Password)
 	s.startSession(w, r, u, c.Device)
 }
 
@@ -102,7 +104,16 @@ func (s *Server) createUser(c credentials, admin bool) (*store.User, error) {
 		return nil, err
 	}
 	color := userColors[s.St.CountUsers()%len(userColors)]
-	return s.St.CreateUser(c.Username, strings.TrimSpace(c.DisplayName), hash, admin, color)
+	u, err := s.St.CreateUser(c.Username, strings.TrimSpace(c.DisplayName), hash, admin, color)
+	if err != nil {
+		return nil, err
+	}
+	// The account's encryption keys, locked with its password.
+	if err := s.St.SetUpKeys(u.ID, c.Password); err != nil {
+		_ = s.St.DeleteUser(u.ID)
+		return nil, err
+	}
+	return u, nil
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -133,6 +144,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.limiter.Reset(name)
+	// Opens the account's keys (and on the first sign-in since encryption arrived, makes them and
+	// encrypts the chats saved before).
+	if err := s.St.UnlockWithPassword(u.ID, c.Password); err != nil {
+		log.Printf("opening %s's keys: %v", u.Username, err)
+	}
 	s.startSession(w, r, u, c.Device)
 }
 
@@ -148,6 +164,7 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.U
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.St.UnlockWithSession(u.ID, auth.HashToken(tok), tok) // the device's own copy of the account key
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: isSecure(r),
 		SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds())})
 	writeJSON(w, http.StatusOK, map[string]any{"user": u, "token": tok})
@@ -230,7 +247,11 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request, u 
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	_ = s.St.SetPassword(u.ID, hash)
+	_ = s.St.UnlockWithPassword(u.ID, in.Old)
+	if err := s.St.ChangePassword(u.ID, hash, in.New); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	s.St.DeleteUserSessions(u.ID, currentSession(r))
 	ok(w)
 }
@@ -273,6 +294,7 @@ func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request, u *stor
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.St.UnlockWithAPIKey(u.ID, auth.HashToken(tok), tok)
 	writeJSON(w, http.StatusOK, map[string]any{"key": k, "secret": tok})
 }
 
@@ -400,7 +422,14 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, admin 
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		_ = s.St.SetPassword(u.ID, hash)
+		removed, err := s.St.ResetPassword(u.ID, hash, in.Password)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if removed > 0 {
+			log.Printf("new password for %s: %d chats only they could open were removed", u.Username, removed)
+		}
 		s.St.DeleteUserSessions(u.ID, "")
 	}
 	if u.Disabled {
