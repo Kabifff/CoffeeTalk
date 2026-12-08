@@ -17,7 +17,13 @@ type Assistant struct {
 	Model        string `json:"model"`
 	Params       string `json:"params"`
 	CreatedAt    int64  `json:"createdAt"`
+	// Locked: the instructions are encrypted and the owner's keys aren't open yet, so they
+	// can't be shown, used or changed until the owner signs in with their password.
+	Locked bool `json:"locked,omitempty"`
 }
+
+// ErrAssistantLocked means an assistant's instructions can't be opened yet.
+var ErrAssistantLocked = errors.New("this assistant's instructions are locked: sign in with your password once so Kaffeprat can open them")
 
 // ListAssistants returns a user's assistants.
 func (s *Store) ListAssistants(userID int64) ([]Assistant, error) {
@@ -56,7 +62,7 @@ func (s *Store) openAssistant(userID int64, a *Assistant) {
 	if t, ok := decryptText(s.accountAssistantKey(userID), a.Instructions, a.ID+"/instructions"); ok {
 		a.Instructions = t
 	} else {
-		a.Instructions = ""
+		a.Instructions, a.Locked = "", true
 	}
 }
 
@@ -73,8 +79,19 @@ func (s *Store) SaveAssistant(userID int64, a *Assistant) error {
 			a.ID, userID, a.Name, a.Emoji, encryptText(key, a.Instructions, a.ID+"/instructions"), a.Model, a.Params, a.CreatedAt)
 		return err
 	}
-	res, err := s.DB.Exec(`UPDATE assistants SET name=?,emoji=?,instructions=?,model=?,params=? WHERE id=? AND owner_id=?`,
-		a.Name, a.Emoji, encryptText(key, a.Instructions, a.ID+"/instructions"), a.Model, a.Params, a.ID, userID)
+	a.Locked = false
+	var res sql.Result
+	var err error
+	if key == nil && s.assistantEncrypted(userID, a.ID) {
+		// The stored instructions can't be opened, so they can't have been seen or edited: keep
+		// them as they are and save the rest.
+		res, err = s.DB.Exec(`UPDATE assistants SET name=?,emoji=?,model=?,params=? WHERE id=? AND owner_id=?`,
+			a.Name, a.Emoji, a.Model, a.Params, a.ID, userID)
+		a.Instructions, a.Locked = "", true
+	} else {
+		res, err = s.DB.Exec(`UPDATE assistants SET name=?,emoji=?,instructions=?,model=?,params=? WHERE id=? AND owner_id=?`,
+			a.Name, a.Emoji, encryptText(key, a.Instructions, a.ID+"/instructions"), a.Model, a.Params, a.ID, userID)
+	}
 	if err != nil {
 		return err
 	}
@@ -82,6 +99,12 @@ func (s *Store) SaveAssistant(userID int64, a *Assistant) error {
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (s *Store) assistantEncrypted(userID int64, id string) bool {
+	var stored string
+	_ = s.DB.QueryRow(`SELECT instructions FROM assistants WHERE id=? AND owner_id=?`, id, userID).Scan(&stored)
+	return isEncrypted(stored)
 }
 
 // DeleteAssistant removes one of the user's assistants.

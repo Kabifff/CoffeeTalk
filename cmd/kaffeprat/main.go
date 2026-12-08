@@ -464,7 +464,26 @@ func (a *app) resetPassword(username string) {
 	if err != nil {
 		fatal(err)
 	}
-	_ = a.st.SetPassword(u.ID, hash)
+	// The keys that lock this person's chats are locked with their old password, so they
+	// get new ones. Chats only they could open can't be opened again.
+	if n := a.st.ChatsLostOnReset(u.ID); n > 0 {
+		fmt.Printf("%s has %d chats that only their old password can open. A new password removes them for good.\n", u.Username, n)
+		fmt.Println("If Kaffeprat is running and they have used it since it started, set the password in Settings → Accounts instead: nothing is lost there.")
+		fmt.Printf("Type %s to go ahead: ", u.Username)
+		var answer string
+		_, _ = fmt.Scanln(&answer)
+		if strings.TrimSpace(answer) != u.Username {
+			fmt.Println("Nothing changed.")
+			return
+		}
+	}
+	removed, err := a.st.ResetPassword(u.ID, hash, pw)
+	if err != nil {
+		fatal(err)
+	}
+	if removed > 0 {
+		fmt.Printf("Removed %d chats.\n", removed)
+	}
 	a.st.DeleteUserSessions(u.ID, "")
 	fmt.Printf("New password for %s: %s\nSign in and change it under Account.\n", u.Username, pw)
 }

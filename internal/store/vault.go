@@ -266,9 +266,14 @@ func (s *Store) SetUpKeys(userID int64, pw string) error {
 	if have != "" {
 		return nil
 	}
-	_, err := s.newKeys(userID, pw)
-	return err
+	if _, err := s.newKeys(userID, pw); err != nil && !errors.Is(err, errKeysExist) {
+		return err
+	}
+	return nil
 }
+
+// errKeysExist means another sign-in set up the account's keys first.
+var errKeysExist = errors.New("this account already has keys")
 
 func (s *Store) newKeys(userID int64, pw string) (*userKeys, error) {
 	account := randomKey()
@@ -276,10 +281,14 @@ func (s *Store) newKeys(userID int64, pw string) (*userKeys, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.DB.Exec(`UPDATE users SET key_pw=?,pub_key=?,priv_key=? WHERE id=?`,
+	// Only if the account has no keys yet: two first sign-ins at once must not make two sets.
+	res, err := s.DB.Exec(`UPDATE users SET key_pw=?,pub_key=?,priv_key=? WHERE id=? AND key_pw=''`,
 		wrapWithPassword(account, pw), b64(priv.PublicKey().Bytes()), b64(seal(account, priv.Bytes(), "private key")), userID)
 	if err != nil {
 		return nil, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return nil, errKeysExist
 	}
 	return &userKeys{account: account, private: priv}, nil
 }
@@ -293,10 +302,16 @@ func (s *Store) UnlockWithPassword(userID int64, pw string) error {
 	}
 	if wrapped == "" {
 		uk, err := s.newKeys(userID, pw)
-		if err != nil {
+		if err == nil {
+			return s.unlocked(userID, uk)
+		}
+		if !errors.Is(err, errKeysExist) {
 			return err
 		}
-		return s.unlocked(userID, uk)
+		// Another sign-in made them a moment ago: open those instead.
+		if err := s.DB.QueryRow(`SELECT key_pw FROM users WHERE id=?`, userID).Scan(&wrapped); err != nil {
+			return err
+		}
 	}
 	if s.keys.user(userID) != nil {
 		return nil
@@ -613,6 +628,18 @@ func (s *Store) ChangePassword(userID int64, pwHash, newPw string) error {
 	return err
 }
 
+// ChatsLostOnReset counts the chats a password reset would remove when the person's keys aren't
+// open: encrypted chats nobody else can open.
+func (s *Store) ChatsLostOnReset(userID int64) int {
+	if s.keys.user(userID) != nil {
+		return 0
+	}
+	var n int
+	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM chats WHERE owner_id=:uid AND EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id)
+AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<>:uid)`, sql.Named("uid", userID)).Scan(&n)
+	return n
+}
+
 // ResetPassword is an admin setting a new password for someone. If that person's keys are open
 // (they've used Kaffeprat since it started), nothing is lost. Otherwise they get new keys:
 // chats someone else can still open come back to them the next time that person signs in, and
@@ -646,7 +673,7 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 	}
 	_, _ = s.DB.Exec(`UPDATE sessions SET vault='' WHERE user_id=?`, userID)
 	_, _ = s.DB.Exec(`UPDATE api_keys SET vault='' WHERE user_id=?`, userID)
-	if _, err := s.DB.Exec(`UPDATE users SET pw_hash=? WHERE id=?`, pwHash, userID); err != nil {
+	if _, err := s.DB.Exec(`UPDATE users SET pw_hash=?,key_pw='' WHERE id=?`, pwHash, userID); err != nil {
 		return 0, err
 	}
 	if _, err := s.newKeys(userID, newPw); err != nil {
