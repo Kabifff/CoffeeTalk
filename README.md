@@ -93,7 +93,7 @@ Then:
 On the computer, open **Settings → Reach this computer from anywhere** and turn on one or more:
 
 - **🏠 Home Wi-Fi:** easiest at home. If Windows asks about the firewall, allow private networks.
-- **🛡️ Tailscale:** private and works anywhere. Install the free [Tailscale](https://tailscale.com/download) app on your phone and sign in with the same account; on the computer, click **Sign in to Tailscale** once.
+- **🛡️ Tailscale:** private and works anywhere. Install the free [Tailscale](https://tailscale.com/download) app on your phone and sign in with the same account; on the computer, click **Sign in to Tailscale** once. For a secure **https** address (needed for the microphone in a phone's browser), turn on HTTPS certificates for your tailnet once: [Tailscale admin console → DNS](https://login.tailscale.com/admin/dns) → **HTTPS Certificates → Enable**. Kaffeprat then answers at `https://<name>.<your-tailnet>.ts.net` with a real certificate, and phones already set up switch to it by themselves.
 - **🌐 Cloudflare Tunnel:** a normal web address that works on any phone with no VPN. *Quick link* needs no account (the address changes when Kaffeprat restarts). *My own domain* uses a free Cloudflare Tunnel token for a fixed address like `https://ai.stpaulmesh.com`. The sign-in page is public, so use strong passwords.
 
 Leave the computer on and awake. Then link your phone:
