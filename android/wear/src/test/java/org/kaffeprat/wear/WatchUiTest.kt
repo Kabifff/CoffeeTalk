@@ -33,7 +33,9 @@ class WatchUiTest {
         home = { did += "home" },
         openChat = { did += "open ${it.id}" },
         toggleVoice = { did += "voice" },
-        toggleListenOnOpen = { did += "listen" },
+        addComputer = { did += "add" },
+        signInWithPhone = { did += "phone" },
+        signInOnWatch = { did += "watch" },
         nextServer = { did += "computer" },
     )
 
@@ -47,9 +49,17 @@ class WatchUiTest {
         tap("Type a question")
         tap("Mesh nodes")
         tap("Speak answers")
-        tap("Listen when opened")
         tap("Computer")
-        assertEquals(listOf("type", "open b2", "voice", "listen", "computer"), did)
+        tap("Sign in to a computer")
+        assertEquals(listOf("type", "open b2", "voice", "computer", "add"), did)
+    }
+
+    @Test fun signInBothWays() {
+        compose.setContent { WatchApp(Ui.SignIn(), 0f, null, true, actions, Home()) }
+        compose.onNodeWithText("With my phone").performClick()
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("On this watch"))
+        compose.onNodeWithText("On this watch").performClick()
+        assertEquals(listOf("phone", "watch"), did)
     }
 
     @Test fun swipeGoesBackHome() {

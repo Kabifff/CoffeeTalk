@@ -33,6 +33,7 @@ import kotlin.concurrent.thread
 object WatchLink {
     const val CONFIG_PATH = "/kaffeprat/config"
     const val ASK_PATH = "/kaffeprat/ask"
+    const val SETUP_PATH = "/kaffeprat/setup"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("kaffeprat", Context.MODE_PRIVATE)
 
@@ -239,11 +240,52 @@ object WatchLink {
             }
         }
     }
+
+    /**
+     * The watch asked to be set up ("Sign in with phone" on the watch): makes a watch key on every
+     * computer this phone is signed in to and sends them over, then tells the watch how it went.
+     */
+    fun setupFromWatch(ctx: Context, channel: ChannelClient.Channel) {
+        val cc = Wearable.getChannelClient(ctx)
+        thread(name = "kaffeprat-watch-setup", isDaemon = true) {
+            val reply = try {
+                val list = Computers.list(ctx)
+                var sent = 0
+                var problem = ""
+                for (i in 0 until list.length()) {
+                    val o = list.getJSONObject(i)
+                    val url = o.optString("url")
+                    if (url.isEmpty()) continue
+                    val r = sendToWatch(ctx, o.optString("name").ifEmpty { URL(url).host }, url)
+                    if (r.optBoolean("ok")) sent++ else if (problem.isEmpty()) problem = r.optString("error")
+                }
+                when {
+                    sent > 0 -> JSONObject().put("ok", true).put("count", sent)
+                    list.length() == 0 -> JSONObject().put("ok", false)
+                        .put("error", "Kaffeprat on your phone isn't connected to a computer yet. Add one in the phone app first.")
+                    else -> JSONObject().put("ok", false).put("error", problem.ifEmpty { "The phone couldn't set up the watch." })
+                }
+            } catch (e: Exception) {
+                JSONObject().put("ok", false).put("error", "The phone couldn't set up the watch: ${e.message}")
+            }
+            try {
+                val out = Tasks.await(cc.getOutputStream(channel), 15, TimeUnit.SECONDS)
+                out.write(reply.toString().toByteArray(Charsets.UTF_8))
+                out.close()
+            } catch (_: Exception) {
+            } finally {
+                runCatching { cc.close(channel) }
+            }
+        }
+    }
 }
 
-/** Wakes up when the watch opens a channel to ask something through the phone. */
+/** Wakes up when the watch opens a channel to ask something through the phone, or to be set up. */
 class WatchRelayService : WearableListenerService() {
     override fun onChannelOpened(channel: ChannelClient.Channel) {
-        if (channel.path == WatchLink.ASK_PATH) WatchLink.relay(this, channel)
+        when (channel.path) {
+            WatchLink.ASK_PATH -> WatchLink.relay(this, channel)
+            WatchLink.SETUP_PATH -> WatchLink.setupFromWatch(this, channel)
+        }
     }
 }

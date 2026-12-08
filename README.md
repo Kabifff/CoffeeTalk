@@ -145,18 +145,25 @@ The watch app asks your Kaffeprat computer questions, by voice or typed, and sho
    (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
 4. Turn **Wireless debugging** back off on the watch when you're done.
 
-**Set it up:** linking the phone sets up a paired watch by itself. To do it again (or for a watch paired later), tap **⌚** next to your computer on the phone's start screen, or **⌚ Set up my watch** under **Account** in the phone app. The phone makes a key just for the watch, on the same account (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time), and sends it over with all of the computer's addresses. The watch shows whose account it's using, like “Chris · Office PC”, and its questions and answers appear in that account's chats on the phone and computer straight away.
+**Set it up:** linking the phone sets up a paired watch by itself. On a watch that isn't set up, Kaffeprat opens on **Sign in** with two choices:
+
+- **With my phone:** the watch asks the phone, and the phone sends it a sign-in for every computer it's connected to.
+- **On this watch:** type the computer's address (like `192.168.1.20`; the watch adds `http://` and port 11500) and a link code from **Account → Link a phone or watch** on the computer.
+
+To add another computer later, use **Sign in to a computer** under the watch's settings. From the phone, you can also do it again (or for a watch paired later), tap **⌚** next to your computer on the phone's start screen, or **⌚ Set up my watch** under **Account** in the phone app. The phone makes a key just for the watch, on the same account (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time), and sends it over with all of the computer's addresses. The watch shows whose account it's using, like “Chris · Office PC”, and its questions and answers appear in that account's chats on the phone and computer straight away.
 
 **Use it:** open Kaffeprat on the watch. Scroll with your finger, the bezel or the crown:
 
 - **Tap the circle and talk**, or **Type a question** (the watch's keyboard, handwriting or dictation). Each starts a new conversation. While it listens, tap the circle to stop early. After a spoken answer it listens a few seconds for a follow-up.
 - **Conversations:** the same list as on the phone and computer, newest first. Tap one to read it and carry on with the talk or type buttons at the bottom. One being answered right now (on any device) says *Answering…* and fills in as it's written.
-- **Settings:** **Speak answers** on or off, **Listen when opened**, and which **computer** (tap to switch, when the phone has set up more than one).
+- **Settings:** **Speak answers** on or off, which **computer** (tap to switch, when more than one is set up), and **Sign in to a computer**.
+
+The watch only listens when you tap the circle: opening the app never starts listening by itself.
 
 Swipe right or press Back to go back to the start. For quicker access:
 
-- **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**. Tapping it starts listening straight away.
-- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**, and turn on **Listen when opened** in Kaffeprat's settings on the watch. Double-press the Home key and talk.
+- **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**. Tapping it opens Kaffeprat.
+- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**. Double-press the Home key, then tap the circle and talk.
 
 ## Tools (MCP)
 
