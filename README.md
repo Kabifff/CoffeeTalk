@@ -43,6 +43,8 @@ It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source
 
 The numbers under a reply show the time to its first words (loading the model, reading the question and any tools) and how fast the engine wrote. If words still appear slowly, check **Settings → Engine** and try a smaller model.
 
+**Help** is built in: press **F1**, or click the **?** at the top of the sidebar, for a searchable guide to everything above, the keyboard shortcuts and fixes for common problems.
+
 **Right-click** in the Windows app for **Cut, Copy, Paste and Select all**; Select all on an answer picks just that answer. Shift + right-click shows the built-in menu instead (with spelling suggestions).
 
 On Android, the app shows a temporary notification while receiving a reply from your computer. Tap it to return to the chat. The microphone pauses when you leave the app. If the connection drops, the computer still finishes and saves the answer, and it's there when you come back.
