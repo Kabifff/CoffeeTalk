@@ -63,6 +63,11 @@ func (s *Server) handleOllamaDelete(w http.ResponseWriter, r *http.Request) {
 	if in.Model == "" {
 		in.Model = in.Name
 	}
+	// Never fall back to the default model: deleting needs a name.
+	if strings.TrimSpace(in.Model) == "" {
+		writeErr(w, http.StatusBadRequest, "model is required")
+		return
+	}
 	m := s.resolveModel(in.Model, false)
 	if m == nil {
 		writeErr(w, http.StatusNotFound, "model '"+in.Model+"' not found")

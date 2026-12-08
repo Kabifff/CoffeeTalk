@@ -74,6 +74,21 @@ func TestOllamaEmbedPullAndDelete(t *testing.T) {
 	if code := ol.do("POST", "/api/pull", map[string]any{"model": "tiny", "stream": &f}, &pulled); code != 200 || pulled["status"] != "success" {
 		t.Fatalf("pulling an installed model: %d %v", code, pulled)
 	}
+	// keep_alive 0 with nothing to answer unloads, without loading the model first.
+	var gen map[string]any
+	if code := ol.do("POST", "/api/generate", map[string]any{"model": "tiny", "keep_alive": 0}, &gen); code != 200 || gen["done_reason"] != "unload" {
+		t.Fatalf("unload: %d %v", code, gen)
+	}
+	if n := len(h.srv.Eng.Status().Running); n != 0 {
+		t.Fatalf("an unload request loaded the model (%d running)", n)
+	}
+	// A delete with no name must not fall back to the default model.
+	if code := ol.do("DELETE", "/api/delete", map[string]any{}, nil); code != 400 {
+		t.Fatalf("delete with no name: %d", code)
+	}
+	if _, err := h.st.GetModel("tiny"); err != nil {
+		t.Fatal("a delete with no name removed the default model")
+	}
 	if code := ol.do("DELETE", "/api/delete", map[string]any{"model": "tiny"}, nil); code != 200 {
 		t.Fatalf("delete: %d", code)
 	}

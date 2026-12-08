@@ -268,6 +268,7 @@ func (m *Manager) Install(variantID string) error {
 	m.mu.Unlock()
 	go func() {
 		err := m.doInstall(*v)
+		forgetEngineInfo()
 		m.mu.Lock()
 		m.install.Active = false
 		if err != nil {
@@ -495,10 +496,7 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 	if set.FlashAttn == "on" || set.FlashAttn == "off" {
 		args = append(args, "-fa", set.FlashAttn)
 	}
-	if set.CacheType == "q8_0" || set.CacheType == "q4_0" {
-		// A quantized V cache needs flash attention, which "auto" turns on where it can.
-		args = append(args, "-ctk", set.CacheType, "-ctv", set.CacheType)
-	}
+	args = append(args, cacheArgs(set)...)
 	if set.Embedding {
 		args = append(args, "--embeddings")
 	}
@@ -710,6 +708,19 @@ func hasLoadMode(args []string) bool {
 		}
 	}
 	return false
+}
+
+// cacheArgs makes the conversation memory (KV cache) smaller when asked. A quantized V cache
+// needs flash attention ("auto" turns it on where it can); with flash attention off, only the
+// K cache can be made smaller.
+func cacheArgs(set ModelSettings) []string {
+	if set.CacheType != "q8_0" && set.CacheType != "q4_0" {
+		return nil
+	}
+	if set.FlashAttn == "off" {
+		return []string{"-ctk", set.CacheType}
+	}
+	return []string{"-ctk", set.CacheType, "-ctv", set.CacheType}
 }
 
 var loadModeSeen sync.Map // engine path → whether it knows -lm
