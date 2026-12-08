@@ -1738,8 +1738,8 @@
       h('div', { class: 'grow' }, h('b', {}, m.name), ' ', m.id === state.defaultModel ? h('span', { class: 'pill gold' }, 'default') : null, ' ', m.vision ? h('span', { class: 'pill river' }, 'sees pictures') : null,
         h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
       m.loading ? [h('span', { class: 'pill river' }, loadingText(m.loading)),
-        state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, 'Stop') : null]
-      : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, 'Unload') : null)
+        state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : null]
+      : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Unload')) : null)
         : h('button', { class: 'btn small', onclick: safe(async (e) => {
           e.target.disabled = true;
           // The load goes on in the background; the list shows how it's going.
@@ -2107,7 +2107,9 @@
           ['Already use Ollama? CoffeeTalk can use those models without downloading them again.'],
           ['You can also import a .gguf file you already have.'],
           ['Each model has its own speed and memory settings (context size, graphics card layers, flash attention, a draft model, keeping it in memory).'],
-          ['To free the graphics card when nobody is chatting, set ', b('Unload a model'), ' under ', link('#/settings', 'Settings → Engine'), '.'],
+          [b('Unload'), ' (above the message box, or on ', link('#/models', 'Models'), ') closes a model right away and frees its memory. You can unload every model; while none is loaded, a note above the message box reminds you, and CoffeeTalk can’t answer, talk or use tools until one is loaded again. Sending a message loads the chosen model.'],
+          ['While a model loads you see how far along it is, with a Stop button. If loading gets stuck, CoffeeTalk stops after five minutes without progress and shows what the engine said.'],
+          ['To unload automatically when nobody is chatting, set ', b('Unload a model'), ' under ', link('#/settings', 'Settings → Engine'), '.'],
           ['Answers slow? Try a smaller model, or check that the model fits your graphics card.'])] },
       { id: 'voice', title: 'Talking to CoffeeTalk', body: [
         ul([b('🎤 Dictate: '), 'tap the microphone in the message box, talk, and your words appear.'],
