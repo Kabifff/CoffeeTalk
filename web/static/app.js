@@ -546,9 +546,16 @@
   }
   function xmlText(xml, para) {
     const s = xml.replace(new RegExp('</' + para + '>', 'g'), '\n').replace(/<(w|text):tab\/>/g, '\t').replace(/<(w:br|text:line-break|a:br)\/>/g, '\n').replace(/<[^>]+>/g, '');
-    const d = document.createElement('textarea');
-    d.innerHTML = s; // only decodes entities like &amp;
-    return d.value.replace(/\n{3,}/g, '\n\n').trim();
+    return decodeEntities(s).replace(/\n{3,}/g, '\n\n').trim();
+  }
+  // XML entities to characters, as plain text (never parsed as HTML).
+  const ENTITIES = { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&', nbsp: ' ' };
+  function decodeEntities(s) {
+    return s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
+      if (e[0] !== '#') return ENTITIES[e.toLowerCase()] ?? m;
+      const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    });
   }
   // A small zip reader (stored and deflated entries), enough for office documents.
   async function unzip(buf, want) {
