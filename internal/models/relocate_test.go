@@ -9,15 +9,17 @@ import (
 )
 
 func TestUnderModels(t *testing.T) {
-	for in, want := range map[string]string{
-		`C:\Users\x\AppData\Local\Kaffeprat\models\unsloth\g-GGUF\g.gguf`: "unsloth/g-GGUF/g.gguf",
-		"/home/x/.local/share/kaffeprat/models/org/r/m.gguf":            "org/r/m.gguf",
-		`D:\Models\models\org\m.gguf`:                                    "org/m.gguf", // the last "models" counts
-		`C:\Downloads\m.gguf`:                                            "",
-		`C:\stuff\models`:                                                "",
-	} {
-		if got := underModels(in); got != want {
-			t.Errorf("underModels(%q) = %q, want %q", in, got, want)
+	tests := []struct{ in, want string }{
+		{`C:\Users\x\AppData\Local\Kaffeprat\models\unsloth\g-GGUF\g.gguf`, "unsloth/g-GGUF/g.gguf"},
+		{"/home/x/.local/share/kaffeprat/models/org/r/m.gguf", "org/r/m.gguf"},
+		// The last "models" folder counts.
+		{`D:\Models\models\org\m.gguf`, "org/m.gguf"},
+		{`C:\Downloads\m.gguf`, ""},
+		{`C:\stuff\models`, ""},
+	}
+	for _, tc := range tests {
+		if got := underModels(tc.in); got != tc.want {
+			t.Errorf("underModels(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
 }
