@@ -428,3 +428,23 @@ dialog details > summary { cursor: pointer; color: var(--muted); margin: .4rem 0
 .ctx-menu button:disabled { opacity: .45; cursor: default; }
 .ctx-menu .keys { color: var(--muted); font-size: .85em; }
 .ctx-sep { height: 1px; margin: .3em .5em; background: var(--line); }
+
+/* Documents in messages, like LM Studio's "chat with documents" */
+.attach-row .doc-chip { position: relative; display: flex; align-items: center; gap: .4em; max-width: 260px; padding: .5em 1.4em .5em .7em; border-radius: 12px; background: var(--card); box-shadow: var(--shadow); font-size: .86rem; }
+.attach-row .doc-chip .icon-svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+.attach-row .doc-chip .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.attach-row .doc-chip small { color: var(--muted); white-space: nowrap; }
+.composer-wrap.drop .composer { outline: 3px dashed var(--accent); outline-offset: 3px; }
+.doc-card { margin: 0 0 .5em; border-radius: 12px; background: color-mix(in srgb, #fff 18%, transparent); border: 1px solid color-mix(in srgb, #fff 35%, transparent); }
+.msg.other .doc-card, .msg.assistant .doc-card { background: var(--card2); border-color: var(--line); }
+.doc-card summary { cursor: pointer; display: flex; align-items: center; gap: .4em; padding: .4em .7em; font-weight: 700; font-size: .88rem; }
+.doc-card summary .icon-svg { width: 16px; height: 16px; }
+.doc-card summary small { opacity: .75; font-weight: 400; }
+.doc-card pre { margin: 0; padding: 0 .8em .7em; max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: .82rem; }
+details.more { margin: .2rem 0 1rem; border-radius: 14px; border: 1px solid var(--line); padding: 0 .9em; }
+details.more > summary { cursor: pointer; padding: .6em 0; font-weight: 700; color: var(--accent-deep); }
+details.more[open] { padding-bottom: .4em; }
+.lang-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.msg.user .doc-card pre { color: inherit; background: transparent; }
+.welcome-lang { display: flex; justify-content: center; margin-top: 1rem; }
+.welcome-lang select { width: auto; min-width: 10em; }

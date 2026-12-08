@@ -215,6 +215,10 @@ type ollamaChatReq struct {
 	Images   []string       `json:"images"`
 	Stream   *bool          `json:"stream"`
 	Options  map[string]any `json:"options"`
+	// Structured replies: "json", or a JSON schema the reply must follow.
+	Format    json.RawMessage `json:"format"`
+	Think     *bool           `json:"think"`
+	KeepAlive json.RawMessage `json:"keep_alive"`
 }
 
 func (s *Server) handleOllamaChat(w http.ResponseWriter, r *http.Request) { s.ollamaRun(w, r, false) }
@@ -271,6 +275,15 @@ func (s *Server) ollamaRun(w http.ResponseWriter, r *http.Request, generate bool
 		if nk, ok := optMap[k]; ok {
 			body[nk] = v
 		}
+	}
+	if f := ollamaFormat(in.Format); f != nil {
+		body["response_format"] = f
+	}
+	if in.Think != nil && !*in.Think {
+		body["chat_template_kwargs"] = quickThinking
+	}
+	if keepAliveZero(in.KeepAlive) {
+		defer s.Eng.Stop(mod.ID)
 	}
 	runner, err := s.Eng.Ensure(r.Context(), mod)
 	if err != nil {

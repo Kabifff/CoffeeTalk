@@ -61,6 +61,21 @@ func fakeLlama() {
 	_ = fs.Parse(os.Args[1:])
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"ok"}`)) })
+	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input any `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		n := 1
+		if list, ok := req.Input.([]any); ok {
+			n = len(list)
+		}
+		data := []any{}
+		for i := 0; i < n; i++ {
+			data = append(data, map[string]any{"index": i, "embedding": []float64{0.5, float64(i)}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": data})
+	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Messages []map[string]any `json:"messages"`
@@ -147,6 +162,21 @@ func fakeWhisper() {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"ok"}`)) })
+	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input any `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		n := 1
+		if list, ok := req.Input.([]any); ok {
+			n = len(list)
+		}
+		data := []any{}
+		for i := 0; i < n; i++ {
+			data = append(data, map[string]any{"index": i, "embedding": []float64{0.5, float64(i)}})
+		}
+		json.NewEncoder(w).Encode(map[string]any{"data": data})
+	})
 	mux.HandleFunc("/inference", func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil || r.MultipartForm.File["file"] == nil {
 			http.Error(w, "no file", 400)
