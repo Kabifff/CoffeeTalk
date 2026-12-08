@@ -26,13 +26,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.kaffeprat.reports.Reports
-import org.kaffeprat.wear.Saved.listenOnOpen
 import org.kaffeprat.wear.Saved.speakAnswers
 
 /**
- * The watch app. It opens on its home screen: talk or type a question, your conversations (the same
- * ones as on the phone and computer), and settings. The tile, and "Listen when opened", go straight
- * to listening.
+ * The watch app. It always opens on its home screen: tap the circle to talk, or type a question;
+ * your conversations (the same ones as on the phone and computer), and settings. It only listens
+ * when you tap. Not signed in yet: sign in with the phone, or on the watch with a link code.
  */
 class MainActivity : ComponentActivity() {
     private var ui by mutableStateOf<Ui>(Ui.Ready())
@@ -57,6 +56,8 @@ class MainActivity : ComponentActivity() {
     private var retry: () -> Unit = { ask() }
     private var micFor: String? = null
     private var typingFor: String? = null
+    private var signInAddress = ""
+    private var signInJob: Job? = null
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) ask(micFor) else ui = Ui.Problem("Kaffeprat needs the microphone to hear your question. You can type instead.")
@@ -70,12 +71,29 @@ class MainActivity : ComponentActivity() {
         if (text.isNotEmpty() && target != null) send(text, target)
     }
 
+    // Signing in on the watch: first the computer's address, then the link code.
+    private val addressInput = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val typed = r.data?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence(ADDRESS) }?.toString().orEmpty()
+        if (typed.isBlank()) return@registerForActivityResult
+        val addr = SignIn.address(typed)
+        if (addr == null) {
+            ui = signInScreen(problem = "\"$typed\" isn't an address. Try something like 192.168.1.20.")
+            return@registerForActivityResult
+        }
+        signInAddress = addr
+        askFor(codeInput, CODE, "Link code", "Link code from the computer")
+    }
+    private val codeInput = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val typed = r.data?.let { RemoteInput.getResultsFromIntent(it)?.getCharSequence(CODE) }?.toString().orEmpty()
+        val code = SignIn.code(typed)
+        if (code.isNotEmpty() && signInAddress.isNotEmpty()) signInWithCode(signInAddress, code)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         speaker = Speaker(this)
         speakOn = speakAnswers
         home = Home(
-            listenOnOpen = listenOnOpen,
             version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "",
             update = Saved.watchUpdate(this),
         )
@@ -92,39 +110,34 @@ class MainActivity : ComponentActivity() {
                 speakAnswers = speakOn
                 if (!speakOn) { userStopped = true; speaker.stop() }
             },
-            toggleListenOnOpen = {
-                listenOnOpen = !listenOnOpen
-                home = home.copy(listenOnOpen = listenOnOpen)
-            },
+            signInWithPhone = ::signInWithPhone,
+            signInOnWatch = ::signInOnWatch,
+            addComputer = { stopAsking(); ui = signInScreen() },
             openChat = ::openChat,
             openCurrent = { if (chatId.isNotEmpty()) openChat(ChatInfo(chatId, chatTitle.ifEmpty { "Conversation" })) else goHome() },
             reload = ::reload,
             sendCrash = ::sendCrashReports,
             skipCrash = {
                 Reports.discardAll(this)
-                ui = if (server == null) Ui.NeedsPhone else Ui.Ready()
+                ui = if (server == null) signInScreen() else Ui.Ready()
             },
         )
         val crashes = Reports.pending(this).size
         val askFirst = savedInstanceState == null && crashes > 0 && Reports.mode(this) == Reports.ASK
         if (askFirst) ui = Ui.CrashAsk(crashes)
         setContent { WatchApp(ui, level, server, speakOn, actions, home) }
-        val listen = wantsListening(intent)
+        // Opening the app never starts listening by itself: that's what the circle is for.
         lifecycleScope.launch {
             if (runCatching { ConfigListener.sync(this@MainActivity) }.getOrDefault(false)) refreshServers()
-            if (savedInstanceState == null && !askFirst && listen) ask() else loadChats()
+            loadChats()
         }
     }
-
-    /** From the tile (or with "Listen when opened" on), opening the app starts listening. */
-    private fun wantsListening(i: Intent?) = i?.getBooleanExtra(EXTRA_LISTEN, false) == true || listenOnOpen
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         refreshServers()
-        if (ui is Ui.CrashAsk) return
-        if (wantsListening(intent) && job?.isActive != true) ask() else if (ui is Ui.Ready) loadChats()
+        if (ui is Ui.Ready) loadChats()
     }
 
     override fun onStart() {
@@ -164,7 +177,7 @@ class MainActivity : ComponentActivity() {
                 Reports.pending(this@MainActivity).map { Reports.sendPending(this@MainActivity, it.optString("id")) }.all { it }
             }
             ui = when {
-                server == null -> Ui.NeedsPhone
+                server == null -> signInScreen()
                 ok -> Ui.Ready("Thanks! Report sent.")
                 else -> Ui.Ready("Couldn't send it now. I'll ask again later.")
             }
@@ -176,10 +189,92 @@ class MainActivity : ComponentActivity() {
         server = Saved.current(this)
         home = home.copy(computers = Saved.servers(this).size, update = Saved.watchUpdate(this))
         if (ui is Ui.CrashAsk) return
-        if (server == null) ui = Ui.NeedsPhone
-        else if (ui is Ui.NeedsPhone) {
+        if (server == null) {
+            if (ui !is Ui.SignIn) ui = signInScreen()
+        } else if (ui is Ui.SignIn && (ui as Ui.SignIn).let { !it.canCancel && it.busy.isEmpty() }) {
             ui = Ui.Ready()
             loadChats(force = true)
+        }
+    }
+
+    // --- signing in ---
+
+    /** The sign-in screen; with a computer already set up it can be closed again. */
+    private fun signInScreen(busy: String = "", problem: String = "") =
+        Ui.SignIn(busy, problem, canCancel = Saved.current(this) != null)
+
+    /** Asks the phone to send its sign-in for every computer it's connected to. */
+    private fun signInWithPhone() {
+        if (signInJob?.isActive == true) return
+        signInJob = lifecycleScope.launch {
+            ui = signInScreen(busy = "Asking your phone…")
+            try {
+                val before = Saved.servers(this@MainActivity).map { it.url to it.token }
+                SignIn.fromPhone(this@MainActivity)
+                // The phone sends the computers over the usual way; wait for them to arrive.
+                ui = signInScreen(busy = "Getting the sign-in from your phone…")
+                var got = false
+                for (i in 0 until 20) {
+                    runCatching { ConfigListener.sync(this@MainActivity) }
+                    val now = Saved.servers(this@MainActivity).map { it.url to it.token }
+                    if (now.isNotEmpty() && now != before) { got = true; break }
+                    delay(1000)
+                }
+                if (!got) throw java.io.IOException("Your phone sent it, but it hasn't arrived yet. Try again in a moment.")
+                signedIn()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui = signInScreen(problem = e.message ?: "Couldn't sign in with your phone.")
+            }
+        }
+    }
+
+    /** Signs in on the watch: asks for the computer's address, then for a link code. */
+    private fun signInOnWatch() {
+        if (signInJob?.isActive == true) return
+        val known = Saved.servers(this).map { it.url.removePrefix("http://").trimEnd('/') }
+        askFor(addressInput, ADDRESS, "Computer address", "Computer address, like 192.168.1.20", known)
+    }
+
+    private fun signInWithCode(address: String, code: String) {
+        if (signInJob?.isActive == true) return
+        signInJob = lifecycleScope.launch {
+            ui = signInScreen(busy = "Signing in to ${runCatching { java.net.URL(address).host }.getOrDefault(address)}…")
+            try {
+                val s = SignIn.withCode(address, code)
+                Saved.addOwn(this@MainActivity, s)
+                signedIn()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui = signInScreen(problem = e.message ?: "Couldn't sign in.")
+            }
+        }
+    }
+
+    private fun signedIn() {
+        server = Saved.current(this)
+        home = home.copy(computers = Saved.servers(this).size, chats = emptyList(), problem = "")
+        chatId = ""
+        ui = Ui.Ready("Signed in${server?.let { " to " + it.name } ?: ""}. Tap to talk.")
+        loadChats(force = true)
+    }
+
+    /** Opens the watch's keyboard (or handwriting, or dictation) for one line of text. */
+    private fun askFor(
+        launcher: androidx.activity.result.ActivityResultLauncher<Intent>,
+        key: String, title: String, label: String, choices: List<String> = emptyList(),
+    ) {
+        val i = RemoteInputIntentHelper.createActionRemoteInputIntent()
+        val input = RemoteInput.Builder(key).setLabel(label)
+        if (choices.isNotEmpty()) input.setChoices(choices.toTypedArray())
+        RemoteInputIntentHelper.putRemoteInputsExtra(i, listOf(input.build()))
+        RemoteInputIntentHelper.putTitleExtra(i, title)
+        try {
+            launcher.launch(i)
+        } catch (e: Exception) {
+            ui = signInScreen(problem = "This watch has no keyboard. Sign in with your phone instead.")
         }
     }
 
@@ -199,7 +294,7 @@ class MainActivity : ComponentActivity() {
 
     private fun reload() {
         when (val u = ui) {
-            is Ui.NeedsPhone -> lifecycleScope.launch {
+            is Ui.SignIn -> lifecycleScope.launch {
                 runCatching { ConfigListener.sync(this@MainActivity) }
                 refreshServers()
             }
@@ -300,7 +395,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun ask(target: String? = null) {
         if (job?.isActive == true) return
-        val s = server ?: run { ui = Ui.NeedsPhone; return }
+        val s = server ?: run { ui = signInScreen(); return }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             micFor = target
             askMic.launch(Manifest.permission.RECORD_AUDIO)
@@ -356,7 +451,7 @@ class MainActivity : ComponentActivity() {
     /** Opens the keyboard; what you type goes to [target] (a conversation, or "" for a new one). */
     private fun type(target: String) {
         if (ui is Ui.Thinking) return
-        if (server == null) { ui = Ui.NeedsPhone; return }
+        if (server == null) { ui = signInScreen(); return }
         stopAsking()
         typingFor = target
         val i = RemoteInputIntentHelper.createActionRemoteInputIntent()
@@ -379,7 +474,7 @@ class MainActivity : ComponentActivity() {
     /** Sends a typed question and shows (and, with "Speak answers" on, says) the answer. */
     private fun send(text: String, target: String) {
         if (job?.isActive == true) return
-        val s = server ?: run { ui = Ui.NeedsPhone; return }
+        val s = server ?: run { ui = signInScreen(); return }
         chatJob?.cancel()
         pollJob?.cancel()
         userStopped = false
@@ -423,7 +518,7 @@ class MainActivity : ComponentActivity() {
 
     private fun tapOrb() {
         when (val u = ui) {
-            is Ui.CrashAsk, is Ui.Thinking -> {}
+            is Ui.CrashAsk, is Ui.Thinking, is Ui.SignIn -> {}
             is Ui.Listening -> recorder.finish()
             is Ui.Answer -> if (u.speaking) { userStopped = true; speaker.stop() } else ask(chatId)
             is Ui.Chat -> ask(u.info.id)
@@ -433,7 +528,8 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_LISTEN = "org.kaffeprat.wear.LISTEN"
         private const val TYPED = "question"
+        private const val ADDRESS = "address"
+        private const val CODE = "code"
     }
 }

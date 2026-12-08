@@ -82,27 +82,41 @@ window.KPVoice = (() => {
   // ---------------------------------------------------------------- recording until the person stops talking
   // Waits for speech, then stops after a pause. Uses a self-adjusting noise floor, so a fan or
   // traffic in the background doesn't keep it recording forever.
+  // Listens for one thing said: waits for speech to start, then stops after a pause.
+  // Speech starts when the level rises well above the room's noise. It has ended when the level
+  // has stayed, for `pause` seconds, either close to the room's noise or far below how loud the
+  // speaking was. The second rule matters when the room gets louder after you stop (a fan, the
+  // TV, someone else talking further away): without it, listening would go on until maxSeconds.
   function record({ maxSeconds = 30, waitSeconds = 8, pause = 1.1, onLevel, signal } = {}) {
     return new Promise((resolve, reject) => {
       const frames = [];
       const pre = [];
-      let noise = -55, started = false, silent = 0, waited = 0, total = 0;
-      const stopAll = (result, err) => { off(); if (err) reject(err); else resolve(result); };
+      let noise = -55, started = false, silent = 0, waited = 0, total = 0, loud = 0, peak = -100, prev = -100;
+      let done = false;
+      const stopAll = (result, err) => { if (done) return; done = true; off(); if (err) reject(err); else resolve(result); };
       const off = listen((f) => {
+        if (done) return;
         const d = db(level(f));
         onLevel && onLevel(Math.max(0, Math.min(1, (d + 60) / 45)));
         if (!started) {
           noise = d < noise ? d : noise * 0.97 + d * 0.03; // adapt quickly down, slowly up
           pre.push(f);
-          if (pre.length > 4) pre.shift();
+          if (pre.length > 5) pre.shift();
           waited += 0.08;
-          if (d > Math.max(noise + 12, -48)) { started = true; frames.push(...pre); }
+          // Two loud frames in a row, so a click or a bump doesn't count as speaking.
+          loud = d > Math.max(noise + 10, -50) ? loud + 1 : 0;
+          if (loud >= 2) { started = true; frames.push(...pre); peak = Math.min(prev, d); }
           else if (waited > waitSeconds) stopAll(null);
+          prev = d;
           return;
         }
         frames.push(f);
         total += 0.08;
-        silent = d < Math.max(noise + 8, -52) ? silent + 0.08 : 0;
+        // How loud the speaking is: two frames together, so one click doesn't set it.
+        peak = Math.max(peak, Math.min(prev, d));
+        prev = d;
+        const quiet = d < Math.max(noise + 6, peak - 22, -62);
+        silent = quiet ? silent + 0.08 : 0;
         if (silent >= pause || total >= maxSeconds) stopAll(toWav(frames));
       });
       if (signal) signal.addEventListener('abort', () => stopAll(started ? toWav(frames) : null));
@@ -112,6 +126,11 @@ window.KPVoice = (() => {
 
   function toWav(frames) {
     const n = frames.reduce((a, f) => a + f.length, 0);
+    // Quiet microphones: bring the loudest part up to about -1 dB (at most 10 times louder), so
+    // speech recognition gets clear audio to work with.
+    let top = 0;
+    for (const f of frames) for (let i = 0; i < f.length; i++) { const a = Math.abs(f[i]); if (a > top) top = a; }
+    const gain = top > 0 ? Math.min(10, 0.9 / top) : 1;
     const buf = new ArrayBuffer(44 + n * 2);
     const v = new DataView(buf);
     const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -120,7 +139,7 @@ window.KPVoice = (() => {
     v.setUint32(24, RATE, true); v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
     str(36, 'data'); v.setUint32(40, n * 2, true);
     let o = 44;
-    for (const f of frames) for (let i = 0; i < f.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, f[i])) * 32767, true);
+    for (const f of frames) for (let i = 0; i < f.length; i++, o += 2) v.setInt16(o, Math.max(-1, Math.min(1, f[i] * gain)) * 32767, true);
     return new Blob([buf], { type: 'audio/wav' });
   }
 

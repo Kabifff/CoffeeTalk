@@ -2355,10 +2355,16 @@
         toast('Setting up your watch…', 'good');
       } }, '⌚ Set up my watch'), h('span', { class: 'hint' }, 'Signs your Galaxy Watch in to this account, through this phone.')));
     } else {
-      kids.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: safe(linkDialog) }, icon('phone'), 'Link a phone'),
-        h('span', { class: 'hint' }, 'Shows a code to scan with the phone. The watch gets set up from the phone afterwards.')));
+      kids.push(h('div', { class: 'row' }, h('button', { class: 'btn primary', onclick: safe(linkDialog) }, icon('phone'), 'Link a phone or watch'),
+        h('span', { class: 'hint' }, 'Shows a code to scan with the phone, or to type on the watch. A watch can also sign in through a linked phone.')));
     }
     return h('div', { class: 'card' }, ...kids);
+  }
+  // The address to type on the watch: home Wi-Fi without the http:// and default port, which the watch adds.
+  function watchAddress(addresses) {
+    const a = addresses.find((x) => x.kind === 'wifi') || addresses.find((x) => x.kind === 'cloudflare') || addresses[0];
+    const url = a ? a.url : location.origin;
+    return url.replace(/\/+$/, '').replace(/^http:\/\//, '').replace(/:11500$/, '');
   }
   async function linkDialog() {
     const r = await api('POST', '/api/me/link');
@@ -2387,9 +2393,11 @@
             r.addresses.length ? h('li', {}, 'Scan this square with the phone’s camera. Or open the app, tap ', h('b', {}, 'Link with a code'), ', and type:')
               : h('li', {}, 'Open the app, tap ', h('b', {}, 'Link with a code'), ', and type this computer’s address and:')),
           h('div', { class: 'link-code', 'aria-label': 'Link code ' + code.split('').join(' ') }, code),
-          h('p', { class: 'hint' }, left))),
+          h('p', { class: 'hint' }, left),
+          h('p', { class: 'hint' }, h('b', {}, 'On a watch: '), 'open Kaffeprat, tap ', h('b', {}, 'On this watch'), ', and type ',
+            h('b', {}, watchAddress(r.addresses)), ' and then the code.'))),
       addrs);
-    const d = dialog(h('h2', {}, 'Link a phone to ' + state.user.displayName + '’s account'), body,
+    const d = dialog(h('h2', {}, 'Link a phone or watch to ' + state.user.displayName + '’s account'), body,
       h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
     window.kpLinked = (device) => {
       body.replaceChildren(h('div', { class: 'callout green' }, h('b', {}, '✓ ' + (device || 'Your phone') + ' is linked.'),

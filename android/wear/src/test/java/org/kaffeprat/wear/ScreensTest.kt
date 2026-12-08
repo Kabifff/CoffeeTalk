@@ -63,7 +63,7 @@ abstract class WatchShots(private val prefix: String) {
         File(dir, "$prefix$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private val full = Home(someChats, listenOnOpen = false, computers = 2, version = "0.2.4")
+    private val full = Home(someChats, computers = 2, version = "0.2.4")
 
     @Test fun home() = shot("1-home", Ui.Ready(), full)
     @Test fun homeScrolled() = shot("1b-home-scrolled", Ui.Ready(), full, scroll = 1)
@@ -90,7 +90,8 @@ abstract class WatchShots(private val prefix: String) {
     @Test fun chatAnswering() = shot("5b-chat-answering", Ui.Chat(roastChat.chat, roastChat.copy(writing = "Longer: about one to two weeks.")))
     @Test fun chatWriting() = shot("5c-chat-writing", Ui.Chat(roastChat.chat, roastChat.copy(writing = "")))
     @Test fun chatLoading() = shot("5d-chat-loading", Ui.Chat(ChatInfo("a1", "Resting beans after roasting")))
-    @Test fun setup() = shot("6-setup", Ui.NeedsPhone)
+    @Test fun setup() = shot("6-setup", Ui.SignIn())
+    @Test fun signInProblem() = shot("6-setup-problem", Ui.SignIn(problem = "That code didn't work: it may have expired.", canCancel = true))
     @Test fun problem() = shot("7-problem", Ui.Problem("Couldn't reach Desktop PC. Is the computer on, and is your phone nearby or the watch on Wi-Fi?"))
     @Test fun crash() = shot("8-crash", Ui.CrashAsk(1))
 }
