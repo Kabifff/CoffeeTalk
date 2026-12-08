@@ -461,7 +461,16 @@
     };
     ta.addEventListener('input', grow);
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
-    ta.addEventListener('paste', (e) => { for (const it of e.clipboardData?.items || []) if (it.kind === 'file') { e.preventDefault(); addFile(it.getAsFile(), drawAttach); } });
+    // Pasted files and pictures are attached. Text copied from Word, Excel or PowerPoint comes with a
+    // picture of itself too; then the text is what's wanted, so it pastes as usual.
+    ta.addEventListener('paste', (e) => {
+      const items = [...(e.clipboardData?.items || [])];
+      if (items.some((it) => it.kind === 'string' && it.type === 'text/plain')) return;
+      const files = items.filter((it) => it.kind === 'file').map((it) => it.getAsFile()).filter(Boolean);
+      if (!files.length) return;
+      e.preventDefault();
+      files.forEach((f) => addFile(f, drawAttach));
+    });
     fileIn.addEventListener('change', () => { [...fileIn.files].forEach((f) => addFile(f, drawAttach)); fileIn.value = ''; });
     // Drop pictures and documents anywhere on the message box.
     const dropZone = (el) => {
@@ -1777,6 +1786,7 @@
       const emoji = h('input', { class: 'input', value: a.emoji, maxlength: '4', style: { width: '5em' } });
       const ins = h('textarea', { class: 'input', rows: 7, placeholder: 'You are a friendly ham radio mentor. Explain things simply and suggest safe, legal practices.' });
       ins.value = a.instructions || '';
+      if (a.locked) { ins.disabled = true; ins.placeholder = 'Locked until you sign in with your password. Other changes are saved; the instructions are kept as they are.'; }
       const model = modelPicker(a.model, () => {});
       model.classList.add('input');
       model.prepend(h('option', { value: '' }, 'Whatever is picked'));
@@ -1802,7 +1812,7 @@
       h('p', { class: 'hint' }, 'Assistants are saved instructions, like a coffee-roasting coach or a Norwegian tutor. They’re private to your account.'),
       state.assistants.length ? h('div', { class: 'grid' }, state.assistants.map((a) => h('div', { class: 'card model-card' },
         h('div', { style: { fontSize: '2rem' } }, a.emoji || '🤖'), h('h3', { style: { margin: 0 } }, a.name),
-        h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
+        a.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
         h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
   }

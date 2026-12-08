@@ -444,15 +444,8 @@ func (s *Store) Search(userID int64, q string) ([]SearchHit, error) {
 		}
 		hit := strings.Contains(strings.ToLower(c.Title), lq)
 		snip := ""
-		msgs, err := s.Messages(c.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, m := range msgs {
-			if strings.Contains(strings.ToLower(m.Content), lq) {
-				hit, snip = true, m.Content
-				break
-			}
+		if found, ok := s.searchMessages(c.ID, lq); ok {
+			hit, snip = true, found
 		}
 		if hit {
 			out = append(out, SearchHit{ChatID: c.ID, Title: c.Title, Snippet: snippet(snip, q)})
@@ -462,6 +455,28 @@ func (s *Store) Search(userID int64, q string) ([]SearchHit, error) {
 		}
 	}
 	return out, nil
+}
+
+// searchMessages finds the first message in a chat whose text contains lq (lower case). Only
+// the text is read and opened, not pictures, thinking or tool calls, so searching stays quick.
+func (s *Store) searchMessages(chatID, lq string) (string, bool) {
+	rows, err := s.DB.Query(`SELECT content FROM messages WHERE chat_id=? ORDER BY id`, chatID)
+	if err != nil {
+		return "", false
+	}
+	defer rows.Close()
+	key := s.keys.chat(chatID)
+	for rows.Next() {
+		var c string
+		if rows.Scan(&c) != nil {
+			continue
+		}
+		t, ok := decryptText(key, c, chatID+"/content")
+		if ok && strings.Contains(strings.ToLower(t), lq) {
+			return t, true
+		}
+	}
+	return "", false
 }
 
 func snippet(text, q string) string {

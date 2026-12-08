@@ -3,6 +3,7 @@ package store
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -230,5 +231,85 @@ func TestPasswordChangeAndReset(t *testing.T) {
 	_ = st.UnlockWithPassword(ann.ID, "ann-reset-password")
 	if got, _ := st.GetChat(ann.ID, shared.ID); got.Title != "Shared" {
 		t.Fatalf("Ann alone after restart: %q", got.Title)
+	}
+}
+
+// Two first sign-ins at once (phone and computer) must end up with one set of keys.
+func TestFirstSignInsAtOnceMakeOneSetOfKeys(t *testing.T) {
+	st, path := vaultStore(t)
+	u, err := st.CreateUser("cat", "", "hash", false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 8)
+	for i := range errs {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = st.UnlockWithPassword(u.ID, "cat-password") }()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := st.CreateChat(u.ID, "Kept", "m", "", "", "{}")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	st, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.UnlockWithPassword(u.ID, "cat-password"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.GetChat(u.ID, c.ID); got.Title != "Kept" {
+		t.Fatalf("after a restart: %q", got.Title)
+	}
+}
+
+// Editing an assistant while its owner's keys are closed keeps its instructions.
+func TestLockedAssistantKeepsItsInstructions(t *testing.T) {
+	st, path := vaultStore(t)
+	ann := mustUser(t, st, "ann")
+	_ = st.UnlockWithPassword(ann.ID, "ann-password")
+	a := &Assistant{Name: "Coach", Instructions: "Be a roasting coach", Params: "{}"}
+	if err := st.SaveAssistant(ann.ID, a); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	st, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	got, err := st.GetAssistant(ann.ID, a.ID)
+	if err != nil || !got.Locked || got.Instructions != "" {
+		t.Fatalf("closed keys: %+v %v", got, err)
+	}
+	got.Name = "Roast coach"
+	if err := st.SaveAssistant(ann.ID, got); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.UnlockWithPassword(ann.ID, "ann-password")
+	got, _ = st.GetAssistant(ann.ID, a.ID)
+	if got.Name != "Roast coach" || got.Instructions != "Be a roasting coach" || got.Locked {
+		t.Fatalf("after editing while locked: %+v", got)
+	}
+}
+
+// Searching reads message text only, and still finds encrypted messages.
+func TestSearchFindsEncryptedMessages(t *testing.T) {
+	st, _ := vaultStore(t)
+	ann := mustUser(t, st, "ann")
+	_ = st.UnlockWithPassword(ann.ID, "ann-password")
+	c, _ := st.CreateChat(ann.ID, "Weekend", "m", "", "", "{}")
+	_ = st.AddMessage(&Message{ChatID: c.ID, UserID: ann.ID, Role: "user", Content: "Where is the Cathedral of Saint Paul?", Images: []string{"data:image/png;base64,AAAA"}})
+	hits, err := st.Search(ann.ID, "cathedral")
+	if err != nil || len(hits) != 1 || !strings.Contains(hits[0].Snippet, "Cathedral") {
+		t.Fatalf("search: %+v %v", hits, err)
 	}
 }

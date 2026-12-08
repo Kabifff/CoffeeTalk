@@ -48,6 +48,18 @@ func integratedGPU(name string) bool { return integratedNames.MatchString(string
 
 var devicesSeen sync.Map // engine path → []Device
 
+// forgetEngineInfo drops what was learned from the engine program, after it's been replaced.
+func forgetEngineInfo() {
+	devicesSeen.Clear()
+	loadModeSeen.Clear()
+}
+
+func (m *Manager) installing() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.install.Active
+}
+
 // Devices lists what the engine can run models on (asked once per engine).
 func (m *Manager) Devices() []Device {
 	bin := m.Binary()
@@ -57,12 +69,18 @@ func (m *Manager) Devices() []Device {
 	if v, ok := devicesSeen.Load(bin); ok {
 		return v.([]Device)
 	}
+	if m.installing() {
+		return nil // the program may be half replaced; ask once it's done
+	}
 	cmd := exec.Command(bin, "--list-devices")
 	cmd.Dir = filepath.Dir(bin)
 	proc.HideWindow(cmd)
-	out, _ := cmd.CombinedOutput()
+	out, err := cmd.CombinedOutput()
 	list := parseDevices(string(out))
-	devicesSeen.Store(bin, list)
+	// If the engine couldn't answer (a driver hiccup), ask again next time.
+	if err == nil {
+		devicesSeen.Store(bin, list)
+	}
 	return list
 }
 

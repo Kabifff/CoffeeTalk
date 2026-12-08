@@ -237,6 +237,18 @@ func (s *Server) ollamaRun(w http.ResponseWriter, r *http.Request, generate bool
 		writeErr(w, http.StatusNotFound, "model '"+in.Model+"' not found")
 		return
 	}
+	// Nothing to answer and keep_alive 0: just unload, like Ollama (without loading it first).
+	if keepAliveZero(in.KeepAlive) && ((generate && in.Prompt == "") || (!generate && len(in.Messages) == 0)) {
+		s.Eng.Stop(mod.ID)
+		out := map[string]any{"model": mod.ID, "created_at": time.Now().Format(time.RFC3339), "done": true, "done_reason": "unload"}
+		if generate {
+			out["response"] = ""
+		} else {
+			out["message"] = map[string]string{"role": "assistant", "content": ""}
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	if generate {
 		in.Messages = nil
 		if in.System != "" {
