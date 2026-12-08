@@ -202,6 +202,7 @@ func open(opts config.Options) (*app, error) {
 	}
 	a.eng.ArchiveDir = opts.ArchivesDir()
 	a.mods = models.NewManager(opts.ModelsDir(), st)
+	a.mods.RepairPaths() // after the data folder moved, models find their files in the new one
 	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())
 	a.voice = voice.New(opts.DataDir, opts.WhisperServer, opts.Mobile, st)
 	a.voice.ArchiveDir = opts.ArchivesDir()

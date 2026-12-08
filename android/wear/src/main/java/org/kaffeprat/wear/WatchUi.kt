@@ -83,7 +83,11 @@ private val Brand = listOf(Green, River, Lilac)
 
 /** What the watch is showing right now. */
 sealed interface Ui {
-    data object NeedsPhone : Ui
+    /**
+     * Not signed in to a computer yet (or adding another): sign in with the phone, or on the watch
+     * with the computer's address and a link code. [busy] says what's happening, [problem] what went wrong.
+     */
+    data class SignIn(val busy: String = "", val problem: String = "", val canCancel: Boolean = false) : Ui
     /** The home screen: ask, your conversations, settings. [note] says what just happened. */
     data class Ready(val note: String = "") : Ui
     data class Listening(val followUp: Boolean) : Ui
@@ -101,7 +105,6 @@ data class Home(
     val chats: List<ChatInfo> = emptyList(),
     val loading: Boolean = false,
     val problem: String = "",
-    val listenOnOpen: Boolean = false,
     val computers: Int = 1,
     val version: String = "",
     val update: String = "",
@@ -116,7 +119,9 @@ class WatchActions(
     val home: () -> Unit = {},
     val stopSpeaking: () -> Unit = {},
     val toggleVoice: () -> Unit = {},
-    val toggleListenOnOpen: () -> Unit = {},
+    val signInWithPhone: () -> Unit = {},
+    val signInOnWatch: () -> Unit = {},
+    val addComputer: () -> Unit = {},
     val openChat: (ChatInfo) -> Unit = {},
     val openCurrent: () -> Unit = {},
     val reload: () -> Unit = {},
@@ -128,7 +133,7 @@ class WatchActions(
 fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: WatchActions, home: Home = Home()) {
     MaterialTheme(colors = Colors(primary = Green, secondary = River, onPrimary = Color.Black, background = Color.Black)) {
         // A conversation, an answer or a problem goes back to the home screen with a swipe or the back button.
-        val canGoBack = ui is Ui.Chat || ui is Ui.Answer || ui is Ui.Problem
+        val canGoBack = ui is Ui.Chat || ui is Ui.Answer || ui is Ui.Problem || (ui is Ui.SignIn && ui.canCancel)
         BackHandler(enabled = canGoBack, onBack = actions.home)
         if (canGoBack) {
             val swipe = rememberSwipeToDismissBoxState()
@@ -144,11 +149,7 @@ fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: W
 @Composable
 private fun Screen(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: WatchActions, home: Home) {
     when (ui) {
-        is Ui.NeedsPhone -> Message(
-            "Set up on your phone",
-            "Open Kaffeprat on your phone, then tap ⌚ next to your computer.",
-            listOf("Check again" to actions.reload),
-        )
+        is Ui.SignIn -> SignInScreen(ui, actions)
         is Ui.Ready -> HomeScreen(ui.note, server, speakOn, home, actions)
         is Ui.Answer -> AnswerScreen(ui, speakOn, actions)
         is Ui.Chat -> ChatScreen(ui, actions)
@@ -219,7 +220,6 @@ private fun HomeScreen(note: String, server: Server?, speakOn: Boolean, home: Ho
         }
         item { ListHeader { Text("Settings", color = Muted) } }
         item { Toggle("Speak answers", speakOn, actions.toggleVoice) }
-        item { Toggle("Listen when opened", home.listenOnOpen, actions.toggleListenOnOpen, "Or open on this screen") }
         if (server != null) item {
             Chip(
                 label = { Text("Computer", maxLines = 1) },
@@ -232,6 +232,7 @@ private fun HomeScreen(note: String, server: Server?, speakOn: Boolean, home: Ho
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+        item { SmallChip("Sign in to a computer", R.drawable.ic_computer, actions.addComputer) }
         if (home.update.isNotEmpty()) item {
             Text(
                 "Watch app ${home.update} is out. Install it the same way as the first time.",
@@ -280,6 +281,51 @@ private fun SmallChip(label: String, icon: Int, onClick: () -> Unit, modifier: M
         colors = ChipDefaults.secondaryChipColors(),
         modifier = modifier,
     )
+}
+
+/** Signing in: with the phone, or on the watch with an address and a link code. */
+@Composable
+private fun SignInScreen(u: Ui.SignIn, actions: WatchActions) {
+    val state = rememberScalingLazyListState(initialCenterItemIndex = 1)
+    Scrolling(state, PaddingValues(start = 12.dp, end = 12.dp, top = 30.dp, bottom = 36.dp)) {
+        item {
+            Box(
+                Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(Brand)),
+                contentAlignment = Alignment.Center,
+            ) { Icon(painterResource(R.drawable.ic_computer), contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+        }
+        item { Text("Sign in", fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center) }
+        if (u.busy.isNotEmpty()) {
+            item { CircularProgressIndicator(indicatorColor = Green, modifier = Modifier.size(24.dp)) }
+            item { Hint(u.busy) }
+            return@Scrolling
+        }
+        item {
+            if (u.problem.isNotEmpty()) Text(u.problem, color = Gold, fontSize = 12.sp, textAlign = TextAlign.Center)
+            else Hint("Connect the watch to your Kaffeprat computer.")
+        }
+        item {
+            Chip(
+                label = { Text("With my phone", maxLines = 1) },
+                secondaryLabel = { Text("Uses the phone's sign-in", maxLines = 1) },
+                onClick = actions.signInWithPhone,
+                colors = ChipDefaults.primaryChipColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Chip(
+                label = { Text("On this watch", maxLines = 1) },
+                secondaryLabel = { Text("Address and link code", maxLines = 1) },
+                onClick = actions.signInOnWatch,
+                icon = { Icon(painterResource(R.drawable.ic_keyboard), contentDescription = null, modifier = Modifier.size(ChipDefaults.IconSize)) },
+                colors = ChipDefaults.secondaryChipColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item { Hint("For a link code: Kaffeprat on your computer → Account → Link a phone or watch.") }
+        if (u.canCancel) item { SmallChip("Cancel", R.drawable.ic_home, actions.home) }
+    }
 }
 
 @Composable

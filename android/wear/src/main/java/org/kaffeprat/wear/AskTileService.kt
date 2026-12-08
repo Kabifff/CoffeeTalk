@@ -17,7 +17,7 @@ import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
 import com.google.common.util.concurrent.ListenableFuture
 
-/** A tile: swipe over from the watch face and tap the button to ask Kaffeprat something. */
+/** A tile: swipe over from the watch face and tap the button to open Kaffeprat. */
 class AskTileService : TileService() {
     override fun onTileRequest(requestParams: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> {
         val open = ActionBuilders.LaunchAction.Builder()
@@ -25,8 +25,7 @@ class AskTileService : TileService() {
                 ActionBuilders.AndroidActivity.Builder()
                     .setPackageName(packageName)
                     .setClassName(MainActivity::class.java.name)
-                    // From the tile, the app starts listening straight away.
-                    .addKeyToExtraMapping(MainActivity.EXTRA_LISTEN, ActionBuilders.AndroidBooleanExtra.Builder().setValue(true).build())
+                    // Opens the app on its home screen; it listens only when you tap the circle there.
                     .build(),
             ).build()
         val button = LayoutElementBuilders.Box.Builder()
@@ -40,7 +39,7 @@ class AskTileService : TileService() {
                             .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(42f)).build())
                             .build(),
                     )
-                    .setSemantics(ModifiersBuilders.Semantics.Builder().setContentDescription("Ask Kaffeprat").build())
+                    .setSemantics(ModifiersBuilders.Semantics.Builder().setContentDescription("Open Kaffeprat").build())
                     .build(),
             )
             .addContent(
@@ -53,7 +52,7 @@ class AskTileService : TileService() {
                 LayoutElementBuilders.FontStyle.Builder().setSize(sp(15f)).setColor(argb(0xFFFFFFFF.toInt())).build(),
             ).build()
         val hint = LayoutElementBuilders.Text.Builder()
-            .setText("Tap and talk")
+            .setText("Tap to open")
             .setFontStyle(
                 LayoutElementBuilders.FontStyle.Builder().setSize(sp(12f)).setColor(argb(0xFFFFB300.toInt())).build(),
             ).build()

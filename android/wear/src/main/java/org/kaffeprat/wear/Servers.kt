@@ -4,6 +4,7 @@ package org.kaffeprat.wear
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * A Kaffeprat computer the phone has set the watch up for: its addresses (home Wi-Fi, Tailscale,
@@ -24,6 +25,7 @@ data class Server(
 object Saved {
     const val CONFIG_PATH = "/kaffeprat/config"
     const val ASK_PATH = "/kaffeprat/ask"
+    const val SETUP_PATH = "/kaffeprat/setup"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("kaffeprat-watch", Context.MODE_PRIVATE)
 
@@ -42,13 +44,39 @@ object Saved {
         }
     }
 
-    /** Saves the list the phone sent. Returns true if it changed. */
+    /**
+     * Saves the list the phone sent. Computers signed in to on the watch itself (marked "own") are
+     * kept unless the phone's list has them too. Returns true if it changed.
+     */
     fun setServers(ctx: Context, json: String, updated: Long): Boolean {
         val p = prefs(ctx)
         if (updated in 1 until p.getLong("serversUpdated", 0)) return false
-        if (p.getString("servers", "") == json) return false
-        p.edit().putString("servers", json).putLong("serversUpdated", updated).apply()
+        if (p.getString("phoneServers", "") == json) return false
+        val merged = runCatching { JSONArray(json) }.getOrDefault(JSONArray())
+        val fromPhone = (0 until merged.length()).mapNotNull { merged.optJSONObject(it)?.optString("url")?.trimEnd('/') }.toSet()
+        val mine = runCatching { JSONArray(p.getString("servers", "[]")) }.getOrDefault(JSONArray())
+        for (i in 0 until mine.length()) {
+            val o = mine.optJSONObject(i) ?: continue
+            if (o.optBoolean("own") && o.optString("url").trimEnd('/') !in fromPhone) merged.put(o)
+        }
+        p.edit().putString("servers", merged.toString()).putString("phoneServers", json).putLong("serversUpdated", updated).apply()
         return true
+    }
+
+    /** Adds (or replaces) a computer signed in to on the watch itself, and makes it the current one. */
+    fun addOwn(ctx: Context, s: Server) {
+        val p = prefs(ctx)
+        val list = runCatching { JSONArray(p.getString("servers", "[]")) }.getOrDefault(JSONArray())
+        val kept = JSONArray()
+        for (i in 0 until list.length()) {
+            val o = list.optJSONObject(i) ?: continue
+            if (o.optString("url").trimEnd('/') != s.url.trimEnd('/')) kept.put(o)
+        }
+        kept.put(
+            JSONObject().put("name", s.name).put("url", s.url).put("token", s.token).put("user", s.user)
+                .put("urls", JSONArray(s.urls)).put("own", true),
+        )
+        p.edit().putString("servers", kept.toString()).putString("current", s.url).apply()
     }
 
     fun current(ctx: Context): Server? {
@@ -98,9 +126,4 @@ object Saved {
     var Context.speakAnswers: Boolean
         get() = prefs(this).getBoolean("speak", true)
         set(v) = prefs(this).edit().putBoolean("speak", v).apply()
-
-    /** Start listening as soon as the app opens (the tile always does). Off: the app opens on its home screen. */
-    var Context.listenOnOpen: Boolean
-        get() = prefs(this).getBoolean("listenOnOpen", false)
-        set(v) = prefs(this).edit().putBoolean("listenOnOpen", v).apply()
 }
