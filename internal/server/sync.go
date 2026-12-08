@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -14,14 +14,14 @@ import (
 	"time"
 	"unicode/utf16"
 
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
-// Live sync. Every device signed in to an account (the Kaffeprat window on the computer, the phone
+// Live sync. Every device signed in to an account (the CoffeeTalk window on the computer, the phone
 // app, a browser) keeps one Server-Sent Events connection open to /api/events. When a chat changes
 // anywhere (a new chat, a message, a reply being written word by word, a rename, a share) everyone
 // who can read that chat hears about it at once, so all their devices show the same thing. The
-// history itself only ever lives on the computer running Kaffeprat.
+// history itself only ever lives on the computer running CoffeeTalk.
 
 // syncEvent is one message on /api/events.
 type syncEvent struct {

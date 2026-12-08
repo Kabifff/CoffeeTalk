@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package mcptest is a tiny pretend MCP server for Kaffeprat's tests.
+// Package mcptest is a tiny pretend MCP server for CoffeeTalk's tests.
 package mcptest
 
 import (

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package mcp
 
@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
 )
 
 // stdio runs a tool server as a program on this computer and talks to it over its input and output.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package main
 
@@ -12,17 +12,17 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Kabifff/Kaffeprat/internal/auth"
+	"github.com/Kabifff/CoffeeTalk/internal/auth"
 )
 
-// launch runs another AI tool pointed at Kaffeprat, like "ollama launch".
+// launch runs another AI tool pointed at CoffeeTalk, like "ollama launch".
 // It makes (or reuses) an API key for the first admin account and sets the tool's settings for this run only.
 func (a *app) launch(tool string, extra []string) {
 	if tool == "" {
-		fatal(errors.New("say which tool, e.g. kaffeprat launch claude"))
+		fatal(errors.New("say which tool, e.g. coffeetalk launch claude"))
 	}
 	if !alreadyRunning(a.opts.Listen) {
-		fatal(errors.New("start Kaffeprat first (open the app, or run kaffeprat serve in another window)"))
+		fatal(errors.New("start CoffeeTalk first (open the app, or run coffeetalk serve in another window)"))
 	}
 	users, _ := a.st.ListUsers()
 	var userID int64
@@ -33,10 +33,10 @@ func (a *app) launch(tool string, extra []string) {
 		}
 	}
 	if userID == 0 {
-		fatal(errors.New("finish setting up Kaffeprat first"))
+		fatal(errors.New("finish setting up CoffeeTalk first"))
 	}
 	key := auth.NewToken("kp_")
-	if _, err := a.st.CreateAPIKey(userID, "kaffeprat launch "+tool, key[:9]+"…", auth.HashToken(key)); err != nil {
+	if _, err := a.st.CreateAPIKey(userID, "coffeetalk launch "+tool, key[:9]+"…", auth.HashToken(key)); err != nil {
 		fatal(err)
 	}
 	model := a.st.GetSetting("models.default", "")
@@ -46,7 +46,7 @@ func (a *app) launch(tool string, extra []string) {
 		}
 	}
 	if model == "" {
-		fatal(errors.New("download a model first: kaffeprat pull qwen3-coder-30b-a3b"))
+		fatal(errors.New("download a model first: coffeetalk pull qwen3-coder-30b-a3b"))
 	}
 	host := a.opts.Listen
 	if h, p, err := net.SplitHostPort(host); err == nil && (h == "" || h == "0.0.0.0") {
@@ -62,7 +62,7 @@ func (a *app) launch(tool string, extra []string) {
 			"ANTHROPIC_MODEL="+model, "ANTHROPIC_SMALL_FAST_MODEL="+model, "ANTHROPIC_DEFAULT_HAIKU_MODEL="+model,
 			"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1")
 	case "opencode", "codex", "openai", "continue":
-		fmt.Printf(`Point %s (or any OpenAI-compatible app) at Kaffeprat with:
+		fmt.Printf(`Point %s (or any OpenAI-compatible app) at CoffeeTalk with:
 
   Base URL:  %s/v1
   API key:   %s
@@ -78,7 +78,7 @@ This key stays valid until you delete it under Account → API keys.
 	if err != nil {
 		fatal(fmt.Errorf("%s isn't installed or isn't on your PATH", bin))
 	}
-	fmt.Printf("Starting %s with Kaffeprat model %s…\n", bin, model)
+	fmt.Printf("Starting %s with CoffeeTalk model %s…\n", bin, model)
 	cmd := exec.Command(path, extra...)
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

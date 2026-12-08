@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,19 +12,19 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/storage"
-	"github.com/Kabifff/Kaffeprat/internal/store"
-	"github.com/Kabifff/Kaffeprat/internal/update"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/storage"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/update"
 )
 
-// Kaffeprat has three folders people can choose, in the installer, on the portable version's
+// CoffeeTalk has three folders people can choose, in the installer, on the portable version's
 // first run, or later in Settings → Folders:
 //
 //   - the program folder: moved by running the installer again into the new folder, or for the
 //     portable version by copying the program there and starting it from the new place;
-//   - the data folder: copied with progress, then Kaffeprat restarts from the new place;
-//   - the temporary files folder: just remembered, then Kaffeprat restarts.
+//   - the data folder: copied with progress, then CoffeeTalk restarts from the new place;
+//   - the temporary files folder: just remembered, then CoffeeTalk restarts.
 
 // firstRunSetting is set once the portable version's first-run folder question is answered.
 const firstRunSetting = "setup.foldersChosen"
@@ -34,8 +34,8 @@ const firstRunSetting = "setup.foldersChosen"
 func (s *Server) adminOrFirstRun(h userHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if currentUser(r) == nil && s.St.CountUsers() == 0 && IsLocal(r) {
-			if !fromKaffeprat(r) {
-				writeErr(w, http.StatusForbidden, "this request didn't come from Kaffeprat's own page")
+			if !fromCoffeeTalk(r) {
+				writeErr(w, http.StatusForbidden, "this request didn't come from CoffeeTalk's own page")
 				return
 			}
 			h(w, r, nil)
@@ -76,11 +76,11 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request, u *store.
 	program := map[string]any{"dir": exe, "kind": kind, "canMove": kind == update.KindInstaller || kind == update.KindPortable}
 	switch kind {
 	case update.KindInstaller:
-		program["note"] = "Kaffeprat runs its installer again into the new folder, which moves the shortcuts too."
+		program["note"] = "CoffeeTalk runs its installer again into the new folder, which moves the shortcuts too."
 	case update.KindPortable:
-		program["note"] = "Kaffeprat copies itself to the new folder and starts from there."
+		program["note"] = "CoffeeTalk copies itself to the new folder and starts from there."
 	default:
-		program["note"] = "This copy of Kaffeprat wasn't installed with the Windows installer or the portable zip, so it can't move itself."
+		program["note"] = "This copy of CoffeeTalk wasn't installed with the Windows installer or the portable zip, so it can't move itself."
 	}
 	temp := map[string]any{
 		"dir":         s.Opts.TempDir,
@@ -111,7 +111,7 @@ func (s *Server) handleStorage(w http.ResponseWriter, r *http.Request, u *store.
 		out["free"] = free
 	}
 	if old := s.St.GetSetting("storage.oldDir", ""); old != "" && !config.SameFolder(old, dir) {
-		if _, err := os.Stat(filepath.Join(old, "kaffeprat.db")); err == nil {
+		if config.HasDB(old) {
 			out["oldDir"], out["oldSize"] = old, storage.Size(old)
 		}
 	}
@@ -166,7 +166,7 @@ func (s *Server) planPaths(in pathsRequest) (*pathPlan, error) {
 	}
 	if in.Program != "" {
 		if (p.kind != update.KindInstaller && p.kind != update.KindPortable) || (p.kind == update.KindInstaller && s.Update == nil) {
-			return nil, errors.New("this copy of Kaffeprat wasn't installed with the Windows installer or the portable zip, so it can't move itself")
+			return nil, errors.New("this copy of CoffeeTalk wasn't installed with the Windows installer or the portable zip, so it can't move itself")
 		}
 		to, err := storage.ProgramTarget(p.oldExe, in.Program, p.oldData)
 		if err != nil {
@@ -217,13 +217,13 @@ func (s *Server) planPaths(in pathsRequest) (*pathPlan, error) {
 }
 
 // handleSetPaths changes the program, data and temporary files folders, then restarts.
-// fixedFolders refuses changes to folders that were set when Kaffeprat was started.
+// fixedFolders refuses changes to folders that were set when CoffeeTalk was started.
 func (s *Server) fixedFolders(in pathsRequest) error {
 	if in.Data != "" && s.Opts.DataFixed {
-		return errors.New("this copy of Kaffeprat keeps its data in a folder set when it was started (with --data or KAFFEPRAT_HOME), so it can't be moved here")
+		return errors.New("this copy of CoffeeTalk keeps its data in a folder set when it was started (with --data or COFFEETALK_HOME), so it can't be moved here")
 	}
 	if (in.Temp != "" || in.TempDefault) && s.Opts.TempFixed {
-		return errors.New("the temporary files folder was set when Kaffeprat was started (with --data, --temp, KAFFEPRAT_HOME or KAFFEPRAT_TEMP), so it can't be changed here")
+		return errors.New("the temporary files folder was set when CoffeeTalk was started (with --data, --temp, COFFEETALK_HOME or COFFEETALK_TEMP), so it can't be changed here")
 	}
 	return nil
 }
@@ -256,7 +256,7 @@ func (s *Server) handleMoveData(w http.ResponseWriter, r *http.Request, u *store
 // movingBlocked says why folders can't change right now, or "".
 func (s *Server) movingBlocked() string {
 	if s.mover.Busy() {
-		return "Kaffeprat is already moving its folders"
+		return "CoffeeTalk is already moving its folders"
 	}
 	if s.replying.Load() > 0 {
 		return "wait until the reply being written is finished"
@@ -389,13 +389,13 @@ func (s *Server) applyPaths(p *pathPlan) {
 			log.Println("moving the program:", err)
 		}
 	case p.newExe != "" && s.RestartFrom != nil:
-		s.RestartFrom(filepath.Join(p.newExe, "Kaffeprat.exe"))
+		s.RestartFrom(filepath.Join(p.newExe, programName()))
 	case s.Restart != nil:
 		s.Restart()
 	}
 }
 
-// handleClearTemp empties Kaffeprat's temporary files.
+// handleClearTemp empties CoffeeTalk's temporary files.
 func (s *Server) handleClearTemp(w http.ResponseWriter, r *http.Request, u *store.User) {
 	if why := s.movingBlocked(); why != "" {
 		writeErr(w, http.StatusConflict, why)
@@ -411,7 +411,7 @@ func (s *Server) handleDeleteOldData(w http.ResponseWriter, r *http.Request, u *
 		writeErr(w, http.StatusNotFound, "there's no old copy to delete")
 		return
 	}
-	if _, err := os.Stat(filepath.Join(old, "kaffeprat.db")); err != nil {
+	if !config.HasDB(old) {
 		_ = s.St.SetSetting("storage.oldDir", "")
 		writeErr(w, http.StatusNotFound, "the old copy is already gone")
 		return
@@ -452,33 +452,8 @@ func (s *Server) forgetFirstRunCopy() {
 	}
 }
 
-// removeOldData deletes an old data folder, but only things Kaffeprat puts in one.
-func removeOldData(dir string) error {
-	known := map[string]bool{"kaffeprat.db": true, "kaffeprat.db-wal": true, "kaffeprat.db-shm": true, "kaffeprat.db-journal": true,
-		"models": true, "engine": true, "tools": true, "voice-models": true, "whisper-engine": true, "runtimes": true,
-		"reports": true, "updates": true, "tailscale": true, "webview": true, "mcp-memory.jsonl": true,
-		"updated-from.txt": true, "temp": true, storage.MovedFromFile: true}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
-	}
-	var firstErr error
-	for _, e := range entries {
-		if !known[e.Name()] {
-			continue // something the person put there themselves: leave it
-		}
-		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-	if left, _ := os.ReadDir(dir); len(left) == 0 {
-		_ = os.Remove(dir)
-	}
-	if firstErr != nil {
-		return errors.New("some old files couldn't be deleted (maybe something still has them open): " + firstErr.Error())
-	}
-	return nil
-}
+// removeOldData deletes an old data folder, but only things CoffeeTalk puts in one.
+func removeOldData(dir string) error { return storage.RemoveAppData(dir) }
 
 // emptyFolder removes what a failed copy left in a folder that was empty before.
 func emptyFolder(dir string) {
@@ -486,4 +461,13 @@ func emptyFolder(dir string) {
 	for _, e := range entries {
 		_ = os.RemoveAll(filepath.Join(dir, e.Name()))
 	}
+}
+
+// programName is the running program's file name: CoffeeTalk.exe, or Kaffeprat.exe for a portable
+// copy that was updated from before the rename (its next update brings CoffeeTalk.exe).
+func programName() string {
+	if exe, err := os.Executable(); err == nil {
+		return filepath.Base(exe)
+	}
+	return "CoffeeTalk.exe"
 }

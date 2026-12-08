@@ -10,9 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Talking to Kaffeprat ("Hey Kaffeprat", voice chats, dictation). Only used while the app is open. -->
+    <!-- Talking to CoffeeTalk ("Hey CoffeeTalk", voice chats, dictation). Only used while the app is open. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Installing Kaffeprat's own updates (downloaded from its GitHub Releases). -->
+    <!-- Installing CoffeeTalk's own updates (downloaded from its GitHub Releases). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <queries>
         <intent>
@@ -26,7 +26,7 @@
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:label="Kaffeprat"
+        android:label="CoffeeTalk"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.Kaffeprat">
@@ -41,7 +41,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Scanning the QR code from Kaffeprat on your computer opens kaffeprat://connect?url=… here. -->
+            <!-- Scanning the QR code from CoffeeTalk on your computer opens kaffeprat://connect?url=… here. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -50,7 +50,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Passes the watch's questions to your Kaffeprat computer when the watch can't reach it directly. -->
+        <!-- Passes the watch's questions to your CoffeeTalk computer when the watch can't reach it directly. -->
         <service
             android:name=".WatchRelayService"
             android:exported="true">

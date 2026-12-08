@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package update
 
@@ -14,12 +14,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
 )
 
-// runInstaller starts Kaffeprat-Setup quietly. It reinstalls over the old version (keeping the
-// person's choices, like the desktop icon) and then starts Kaffeprat again. extra can hold /DIR=
+// runInstaller starts CoffeeTalk-Setup quietly. It reinstalls over the old version (keeping the
+// person's choices, like the desktop icon) and then starts CoffeeTalk again. extra can hold /DIR=
 // to install into another folder.
 func runInstaller(file, relaunch, logPath string, extra ...string) error {
 	args := append([]string{"/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
@@ -41,7 +41,7 @@ var portableParts = config.PortableParts
 func swapPortable(dir, staged, relaunch string) error {
 	root := findRoot(staged)
 	if root == "" {
-		return errors.New("the update didn't contain Kaffeprat.exe")
+		return errors.New("the update didn't contain CoffeeTalk.exe")
 	}
 	var moved []string
 	undo := func() {
@@ -71,7 +71,7 @@ func swapPortable(dir, staged, relaunch string) error {
 			return fmt.Errorf("couldn't put the new %s in place: %w", name, err)
 		}
 	}
-	cmd := exec.Command(filepath.Join(dir, "Kaffeprat.exe"), "--after-update="+relaunch)
+	cmd := exec.Command(filepath.Join(dir, "CoffeeTalk.exe"), "--after-update="+relaunch)
 	cmd.Dir = dir
 	proc.Detach(cmd)
 	if err := cmd.Start(); err != nil {
@@ -86,13 +86,17 @@ func cleanupPortable(dir string) {
 	for _, name := range portableParts {
 		_ = os.RemoveAll(filepath.Join(dir, name+".old"))
 	}
+	// Running as CoffeeTalk.exe: the program file from before the rename isn't needed any more.
+	if exe, err := os.Executable(); err == nil && !strings.EqualFold(filepath.Base(exe), config.LegacyExe) {
+		_ = os.Remove(filepath.Join(dir, config.LegacyExe))
+	}
 }
 
-// findRoot finds the folder holding Kaffeprat.exe (zips may or may not have a top folder).
+// findRoot finds the folder holding CoffeeTalk.exe (zips may or may not have a top folder).
 func findRoot(dir string) string {
 	var root string
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err == nil && !d.IsDir() && strings.EqualFold(d.Name(), "Kaffeprat.exe") {
+		if err == nil && !d.IsDir() && strings.EqualFold(d.Name(), "CoffeeTalk.exe") {
 			root = filepath.Dir(p)
 			return fs.SkipAll
 		}

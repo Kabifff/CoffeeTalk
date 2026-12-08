@@ -3,7 +3,7 @@ package server
 import (
 	"testing"
 
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 func TestBranchCopiesTheChatUpToAMessage(t *testing.T) {

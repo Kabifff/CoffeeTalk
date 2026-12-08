@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package config
 
@@ -15,15 +15,19 @@ import (
 // The portable version keeps its folder choices in portable.txt beside the program, as lines like
 //
 //	data=data
-//	temp=D:\Kaffeprat temp
+//	temp=D:\CoffeeTalk temp
 //
 // A path that doesn't start with a drive letter is inside the program's folder, so the whole
 // thing keeps working when a USB stick gets a different drive letter.
 
 // PortableFile is the marker file in a portable copy's folder.
 func PortableFile(exeDir string) string {
-	if p := filepath.Join(exeDir, "Kaffeprat.portable"); fileExists(p) && !fileExists(filepath.Join(exeDir, "portable.txt")) {
-		return p
+	if !fileExists(filepath.Join(exeDir, "portable.txt")) {
+		for _, name := range []string{"CoffeeTalk.portable", LegacyPortableFile} {
+			if p := filepath.Join(exeDir, name); fileExists(p) {
+				return p
+			}
+		}
 	}
 	return filepath.Join(exeDir, "portable.txt")
 }
@@ -80,7 +84,7 @@ func WritePortable(exeDir, data, temp string) error {
 			keep = keep[:len(keep)-1]
 		}
 	} else {
-		keep = []string{"This file makes Kaffeprat portable: it keeps everything next to itself instead of in your user profile."}
+		keep = []string{"This file makes CoffeeTalk portable: it keeps everything next to itself instead of in your user profile."}
 	}
 	if data == "" {
 		data = filepath.Join(exeDir, "data")

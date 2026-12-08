@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.Manifest
@@ -43,7 +43,7 @@ import org.kaffeprat.reports.Reports
 import kotlin.concurrent.thread
 
 /**
- * The Kaffeprat app is a window onto a Kaffeprat server: the one on your computer (reached over
+ * The CoffeeTalk app is a window onto a CoffeeTalk server: the one on your computer (reached over
  * home Wi-Fi, Tailscale or a Cloudflare address, signed in to the same account as the computer,
  * with chats kept on the computer and kept in step live) or the one running on this phone.
  * The start screen (assets/start.html) picks which.
@@ -265,7 +265,7 @@ class MainActivity : ComponentActivity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 if (url == null) {
-                    loadStart("?error=" + Uri.encode("Couldn't reach ${c.optString("name")} at any of its addresses. Is the computer on and awake, with Kaffeprat running? Away from home, Tailscale or Cloudflare needs to be turned on in its Settings."))
+                    loadStart("?error=" + Uri.encode("Couldn't reach ${c.optString("name")} at any of its addresses. Is the computer on and awake, with CoffeeTalk running? Away from home, Tailscale or Cloudflare needs to be turned on in its Settings."))
                 } else {
                     prefs.edit().putString("last", url).apply()
                     web.loadUrl(url)
@@ -291,9 +291,9 @@ class MainActivity : ComponentActivity() {
             addView(always)
         }
         AlertDialog.Builder(this)
-            .setTitle(if (waiting.size == 1) "Kaffeprat ran into a problem" else "Kaffeprat ran into ${waiting.size} problems")
+            .setTitle(if (waiting.size == 1) "CoffeeTalk ran into a problem" else "CoffeeTalk ran into ${waiting.size} problems")
             .setMessage(
-                "Send a report to Kaffeprat's developer so it can be fixed?\n\n" +
+                "Send a report to CoffeeTalk's developer so it can be fixed?\n\n" +
                     "It has the app version, your phone model, what went wrong and recent app log lines, with " +
                     "addresses, keys and computer names taken out. Never your chats.",
             )
@@ -343,7 +343,7 @@ class MainActivity : ComponentActivity() {
     private fun offerEmail(r: JSONObject, after: () -> Unit = {}) {
         AlertDialog.Builder(this)
             .setTitle("Couldn't send the report")
-            .setMessage("Kaffeprat's report service couldn't be reached. Send it as an email to ${Reports.EMAIL} instead? You'll see the email before it goes.")
+            .setMessage("CoffeeTalk's report service couldn't be reached. Send it as an email to ${Reports.EMAIL} instead? You'll see the email before it goes.")
             .setPositiveButton("Write email") { _, _ ->
                 runCatching { startActivity(Reports.emailIntent(r)) }
                     .onFailure { Toast.makeText(this, "No email app found.", Toast.LENGTH_LONG).show() }
@@ -407,16 +407,16 @@ class MainActivity : ComponentActivity() {
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceErrorCompat) {
             if (request.isForMainFrame && !request.url.toString().startsWith(startUrl)) {
-                loadStart("?error=" + Uri.encode("Couldn't reach " + (request.url.host ?: "the server") + ". Is the computer on, with Kaffeprat running?"))
+                loadStart("?error=" + Uri.encode("Couldn't reach " + (request.url.host ?: "the server") + ". Is the computer on, with CoffeeTalk running?"))
             }
         }
     }
 
-    /** Called from the start page, and (for the microphone and speech) from your own Kaffeprat pages. */
+    /** Called from the start page, and (for the microphone and speech) from your own CoffeeTalk pages. */
     private inner class Bridge {
         private fun allowed() = currentUrl.startsWith(startUrl)
 
-        /** Your own Kaffeprat: the start page, the server on this phone, or a computer you saved. */
+        /** Your own CoffeeTalk: the start page, the server on this phone, or a computer you saved. */
         private fun trusted(): Boolean {
             if (allowed()) return true
             val host = runCatching { Uri.parse(currentUrl).host }.getOrNull() ?: return false

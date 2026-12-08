@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package mcp
 
@@ -30,7 +30,7 @@ type Input struct {
 }
 
 // Presets are well-known, free, open-source MCP servers. They're downloaded from npm or PyPI
-// the first time they start, not shipped with Kaffeprat.
+// the first time they start, not shipped with CoffeeTalk.
 var Presets = []Preset{
 	{ID: "search", Name: "Web search (DuckDuckGo)", Emoji: "🔎",
 		About:     "Searches the web and reads pages, so answers can include today's news, prices and hours. Free, no account.",
@@ -47,10 +47,10 @@ var Presets = []Preset{
 	{ID: "filesystem", Name: "Files in a folder", Emoji: "📁",
 		About:     "Reads, searches and (when you allow it) edits files, only inside the folder you choose.",
 		Transport: "stdio", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-filesystem", "{folder}"},
-		Inputs:   []Input{{Key: "folder", Label: "Folder it may use", Placeholder: `C:\Users\you\Documents\Kaffeprat`}},
+		Inputs:   []Input{{Key: "folder", Label: "Folder it may use", Placeholder: `C:\Users\you\Documents\CoffeeTalk`}},
 		Homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem", License: "MIT"},
 	{ID: "memory", Name: "Memory", Emoji: "🧠",
-		About:     "Lets the model keep notes about people, places and projects between chats, saved in Kaffeprat's folder.",
+		About:     "Lets the model keep notes about people, places and projects between chats, saved in CoffeeTalk's folder.",
 		Transport: "stdio", Command: "npx", Args: []string{"-y", "@modelcontextprotocol/server-memory"},
 		Env:      map[string]string{"MEMORY_FILE_PATH": "{data}/mcp-memory.jsonl"},
 		Homepage: "https://github.com/modelcontextprotocol/servers/tree/main/src/memory", License: "MIT"},

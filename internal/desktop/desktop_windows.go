@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 //go:build windows
 
-// Package desktop gives Kaffeprat its Windows window (Microsoft Edge WebView2) and tray icon.
-// Closing the window keeps Kaffeprat running in the tray so your phone can still reach it;
+// Package desktop gives CoffeeTalk its Windows window (Microsoft Edge WebView2) and tray icon.
+// Closing the window keeps CoffeeTalk running in the tray so your phone can still reach it;
 // choose Quit from the tray icon to stop it.
 package desktop
 
@@ -25,10 +25,10 @@ import (
 	"github.com/jchv/go-webview2/pkg/edge"
 )
 
-// Available is true where Kaffeprat can open its own window.
+// Available is true where CoffeeTalk can open its own window.
 const Available = true
 
-//go:embed kaffeprat.ico
+//go:embed coffeetalk.ico
 var iconICO []byte
 
 var (
@@ -51,7 +51,7 @@ const (
 	gwlpWndProc = ^uintptr(3) // -4
 )
 
-// configureBrowser enables the native editing menu and microphone for Kaffeprat.
+// configureBrowser enables the native editing menu and microphone for CoffeeTalk.
 // (The webview library keeps its browser object private, so it's reached with reflection.)
 func configureBrowser(w webview2.WebView) {
 	defer func() { _ = recover() }()
@@ -74,7 +74,7 @@ func configureBrowser(w webview2.WebView) {
 	}
 }
 
-// hideOnClose makes the window's close button hide it instead, so "Hey Kaffeprat" keeps
+// hideOnClose makes the window's close button hide it instead, so "Hey CoffeeTalk" keeps
 // listening in the background. Quit from the tray icon to really stop.
 func hideOnClose(hwnd uintptr) {
 	var old uintptr
@@ -92,7 +92,7 @@ func hideOnClose(hwnd uintptr) {
 func init() {
 	// The tray's message loop must stay on the main thread.
 	runtime.LockOSThread()
-	// Kaffeprat is built as a window program; when started from a terminal, print there anyway.
+	// CoffeeTalk is built as a window program; when started from a terminal, print there anyway.
 	if r, _, _ := procAttachConsole.Call(uintptr(0xFFFFFFFF)); r != 0 { // ATTACH_PARENT_PROCESS
 		if f, err := os.OpenFile("CONOUT$", os.O_WRONLY, 0); err == nil {
 			os.Stdout, os.Stderr = f, f
@@ -125,7 +125,7 @@ var running struct {
 	ws *windowState
 }
 
-// Visible reports whether the Kaffeprat window is open on screen (rather than hidden in the tray).
+// Visible reports whether the CoffeeTalk window is open on screen (rather than hidden in the tray).
 func Visible() bool {
 	running.Lock()
 	ws := running.ws
@@ -189,7 +189,7 @@ func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive
 		return
 	}
 	s.mu.Unlock()
-	// Let "Hey Kaffeprat" listen and answers play without a click first, and keep listening
+	// Let "Hey CoffeeTalk" listen and answers play without a click first, and keep listening
 	// while the window is hidden in the tray.
 	args := "--autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding"
 	if old := os.Getenv("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"); old != "" && !strings.Contains(old, "autoplay-policy") {
@@ -202,7 +202,7 @@ func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive
 			AutoFocus: true,
 			DataPath:  filepath.Join(dataDir, "webview"),
 			WindowOptions: webview2.WindowOptions{
-				Title: "Kaffeprat", Width: 1280, Height: 860, IconId: 1, Center: true,
+				Title: "CoffeeTalk", Width: 1280, Height: 860, IconId: 1, Center: true,
 			},
 		})
 		if w == nil {
@@ -246,12 +246,12 @@ func Run(url, dataDir string, showWindow bool, shutdown func()) {
 	running.Unlock()
 	systray.Run(func() {
 		systray.SetIcon(iconICO)
-		systray.SetTitle("Kaffeprat")
-		systray.SetTooltip("Kaffeprat is running")
-		mOpen := systray.AddMenuItem("Open Kaffeprat", "Show the Kaffeprat window")
-		mBrowser := systray.AddMenuItem("Open in web browser", "Open Kaffeprat in your browser")
+		systray.SetTitle("CoffeeTalk")
+		systray.SetTooltip("CoffeeTalk is running")
+		mOpen := systray.AddMenuItem("Open CoffeeTalk", "Show the CoffeeTalk window")
+		mBrowser := systray.AddMenuItem("Open in web browser", "Open CoffeeTalk in your browser")
 		systray.AddSeparator()
-		mQuit := systray.AddMenuItem("Quit Kaffeprat", "Stop Kaffeprat and free the graphics card")
+		mQuit := systray.AddMenuItem("Quit CoffeeTalk", "Stop CoffeeTalk and free the graphics card")
 		systray.SetOnTapped(func() { ws.create(url, dataDir, nil, false, true) })
 		go func() {
 			for {
@@ -280,7 +280,7 @@ func Run(url, dataDir string, showWindow bool, shutdown func()) {
 	})
 }
 
-// OpenWindowOnly opens a window onto an already-running Kaffeprat and waits until it's closed.
+// OpenWindowOnly opens a window onto an already-running CoffeeTalk and waits until it's closed.
 func OpenWindowOnly(url, dataDir string) {
 	done := make(chan struct{})
 	ws := &windowState{}

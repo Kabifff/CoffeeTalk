@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 //go:build windows
 
@@ -68,7 +68,7 @@ func wstr(s string) uintptr {
 }
 
 // pickFolder shows Windows' own "choose a folder" box and returns the folder, or "" if the
-// person cancels. It runs on its own thread so the Kaffeprat window keeps drawing.
+// person cancels. It runs on its own thread so the CoffeeTalk window keeps drawing.
 func pickFolder(owner uintptr, start, title string) string {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -85,7 +85,7 @@ func pickFolder(owner uintptr, start, title string) string {
 	comCall(dlg, vGetOptions, uintptr(unsafe.Pointer(&opts)))
 	comCall(dlg, vSetOptions, uintptr(opts|fosPickFolders|fosForceFileSystem|fosPathMustExist))
 	if title == "" {
-		title = "Choose a folder for Kaffeprat"
+		title = "Choose a folder for CoffeeTalk"
 	}
 	comCall(dlg, vSetTitle, wstr(title))
 	comCall(dlg, vSetOkLabel, wstr("Choose this folder"))

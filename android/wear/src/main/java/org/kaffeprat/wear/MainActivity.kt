@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import android.Manifest
@@ -60,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private var signInJob: Job? = null
 
     private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) ask(micFor) else ui = Ui.Problem("Kaffeprat needs the microphone to hear your question. You can type instead.")
+        if (granted) ask(micFor) else ui = Ui.Problem("CoffeeTalk needs the microphone to hear your question. You can type instead.")
     }
 
     // The watch's own keyboard, handwriting or dictation.
@@ -315,7 +315,7 @@ class MainActivity : ComponentActivity() {
                 if (s != server) return@launch
                 home = home.copy(chats = list, loading = false, problem = "")
                 listLoadedAt = System.currentTimeMillis()
-                // While Kaffeprat is answering somewhere, keep the list up to date.
+                // While CoffeeTalk is answering somewhere, keep the list up to date.
                 if (list.any { it.live }) lifecycleScope.launch {
                     delay(4000)
                     if (started && ui is Ui.Ready) loadChats()
@@ -455,8 +455,8 @@ class MainActivity : ComponentActivity() {
         stopAsking()
         typingFor = target
         val i = RemoteInputIntentHelper.createActionRemoteInputIntent()
-        RemoteInputIntentHelper.putRemoteInputsExtra(i, listOf(RemoteInput.Builder(TYPED).setLabel("Ask Kaffeprat").build()))
-        RemoteInputIntentHelper.putTitleExtra(i, "Ask Kaffeprat")
+        RemoteInputIntentHelper.putRemoteInputsExtra(i, listOf(RemoteInput.Builder(TYPED).setLabel("Ask CoffeeTalk").build()))
+        RemoteInputIntentHelper.putTitleExtra(i, "Ask CoffeeTalk")
         try {
             keyboard.launch(i)
         } catch (e: Exception) {

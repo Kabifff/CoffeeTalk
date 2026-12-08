@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -106,7 +106,7 @@ func TestTypedWatchQuestionsWorkWithoutVoice(t *testing.T) {
 	}
 }
 
-// Models stay loaded until Kaffeprat closes unless Settings → Engine says otherwise.
+// Models stay loaded until CoffeeTalk closes unless Settings → Engine says otherwise.
 func TestKeepModelLoaded(t *testing.T) {
 	h := newHarness(t)
 	admin := h.client()

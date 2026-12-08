@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 //
-// Kaffeprat's report relay: a tiny Cloudflare Worker that turns crash and bug reports from the
+// CoffeeTalk's report relay: a tiny Cloudflare Worker that turns crash and bug reports from the
 // apps into emails to the developer. The apps only send a report after the person has said yes
 // (once, or "always"). The Worker keeps nothing: it checks the report, emails it, and forgets it.
 
@@ -25,7 +25,7 @@ const isEmail = (s) => /^[^\s@<>"']{1,64}@[^\s@<>"']{1,190}\.[a-z]{2,24}$/i.test
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    if (request.method === 'GET') return json(200, { ok: true, service: 'Kaffeprat report relay' });
+    if (request.method === 'GET') return json(200, { ok: true, service: 'CoffeeTalk report relay' });
     if (request.method !== 'POST') return json(405, { error: 'POST a report' });
 
     const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -39,7 +39,7 @@ export default {
 
     let r;
     try { r = JSON.parse(raw); } catch { return json(400, { error: 'Not JSON' }); }
-    if (!r || r.app !== 'Kaffeprat' || !KINDS.has(r.kind)) return json(400, { error: 'Not a Kaffeprat report' });
+    if (!r || r.app !== 'CoffeeTalk' || !KINDS.has(r.kind)) return json(400, { error: 'Not a CoffeeTalk report' });
 
     const kind = r.kind === 'crash' ? 'Crash' : 'Bug';
     const platform = line(r.platform, 40) || 'unknown';
@@ -47,7 +47,7 @@ export default {
     const summary = line(r.summary, 120) || '(no summary)';
     const contact = isEmail(line(r.contact, 254)) ? line(r.contact, 254) : '';
     const text = [
-      `Kaffeprat ${kind.toLowerCase()} report ${line(r.id, 40)}`,
+      `CoffeeTalk ${kind.toLowerCase()} report ${line(r.id, 40)}`,
       '',
       `Version:  ${version}`,
       `Platform: ${platform}`,
@@ -63,14 +63,14 @@ export default {
       '--- Recent log ---',
       block(r.log, 60_000) || '(not included)',
       '',
-      '— Sent by the Kaffeprat report relay. The person chose to send this report.',
+      '— Sent by the CoffeeTalk report relay. The person chose to send this report.',
     ].join('\n');
 
     try {
       await env.EMAIL.send({
-        from: { email: env.FROM_ADDRESS, name: 'Kaffeprat reports' },
+        from: { email: env.FROM_ADDRESS, name: 'CoffeeTalk reports' },
         to: env.TO_ADDRESS,
-        subject: `[Kaffeprat ${kind}] ${version} ${platform}: ${summary}`.slice(0, 180),
+        subject: `[CoffeeTalk ${kind}] ${version} ${platform}: ${summary}`.slice(0, 180),
         text,
         ...(contact ? { replyTo: contact } : {}),
       });

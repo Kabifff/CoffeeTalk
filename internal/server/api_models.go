@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -8,26 +8,28 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Kabifff/Kaffeprat/internal/engine"
-	"github.com/Kabifff/Kaffeprat/internal/models"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/engine"
+	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 type modelView struct {
 	store.Model
-	Loaded bool `json:"loaded"`
-	Vision bool `json:"vision"`
+	Loaded  bool            `json:"loaded"`
+	Loading *engine.Loading `json:"loading,omitempty"` // set while it's being loaded
+	Vision  bool            `json:"vision"`
 }
 
 func (s *Server) installedModels() []modelView {
 	list, _ := s.St.ListModels()
-	loaded := map[string]bool{}
-	for _, r := range s.Eng.Status().Running {
-		loaded[r.ModelID] = true
-	}
+	loaded, loading := s.Eng.Snapshot()
 	out := []modelView{}
 	for _, m := range list {
-		out = append(out, modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""})
+		v := modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""}
+		if l, ok := loading[m.ID]; ok {
+			v.Loading = &l
+		}
+		out = append(out, v)
 	}
 	return out
 }
@@ -167,7 +169,7 @@ func (s *Server) handleImportOllama(w http.ResponseWriter, r *http.Request, u *s
 
 func (s *Server) handleImportFile(w http.ResponseWriter, r *http.Request, u *store.User) {
 	if !IsLocal(r) {
-		writeErr(w, http.StatusForbidden, "add files from the computer running Kaffeprat")
+		writeErr(w, http.StatusForbidden, "add files from the computer running CoffeeTalk")
 		return
 	}
 	var in struct {
@@ -228,7 +230,7 @@ func (s *Server) handleEngineInstall(w http.ResponseWriter, r *http.Request, u *
 func (s *Server) handleEngineLimits(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var in struct {
 		MaxLoaded   int  `json:"maxLoaded"`
-		IdleMinutes *int `json:"idleMinutes"` // 0: keep models loaded until Kaffeprat closes
+		IdleMinutes *int `json:"idleMinutes"` // 0: keep models loaded until CoffeeTalk closes
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())

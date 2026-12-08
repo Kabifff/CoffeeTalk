@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package server is Kaffeprat's web server: the app's own API, the interface, and
+// Package server is CoffeeTalk's web server: the app's own API, the interface, and
 // OpenAI-, Anthropic- and Ollama-compatible endpoints for other programs.
 package server
 
@@ -18,17 +18,17 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/auth"
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/engine"
-	"github.com/Kabifff/Kaffeprat/internal/mcp"
-	"github.com/Kabifff/Kaffeprat/internal/models"
-	"github.com/Kabifff/Kaffeprat/internal/remote"
-	"github.com/Kabifff/Kaffeprat/internal/report"
-	"github.com/Kabifff/Kaffeprat/internal/storage"
-	"github.com/Kabifff/Kaffeprat/internal/store"
-	"github.com/Kabifff/Kaffeprat/internal/update"
-	"github.com/Kabifff/Kaffeprat/internal/voice"
+	"github.com/Kabifff/CoffeeTalk/internal/auth"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/engine"
+	"github.com/Kabifff/CoffeeTalk/internal/mcp"
+	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/remote"
+	"github.com/Kabifff/CoffeeTalk/internal/report"
+	"github.com/Kabifff/CoffeeTalk/internal/storage"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/update"
+	"github.com/Kabifff/CoffeeTalk/internal/voice"
 )
 
 // Server holds everything the handlers need.
@@ -42,13 +42,13 @@ type Server struct {
 	MCP     *mcp.Manager
 	Update  *update.Manager
 	Reports *report.Manager
-	// Restart quits Kaffeprat and starts it again (after the data folder moves).
+	// Restart quits CoffeeTalk and starts it again (after the data folder moves).
 	Restart func()
-	// RestartFrom quits and starts the Kaffeprat program at exe (after the portable program moves).
+	// RestartFrom quits and starts the CoffeeTalk program at exe (after the portable program moves).
 	RestartFrom func(exe string)
 	limiter     *auth.Limiter
 	mover       storage.Mover
-	started     int64 // when this run began, so pages can tell Kaffeprat has restarted
+	started     int64 // when this run began, so pages can tell CoffeeTalk has restarted
 	hub         syncHub
 	links       linkCodes
 	jobs        replyJobs
@@ -226,11 +226,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 	})
 }
 
-// fromKaffeprat reports whether a request that changes something came from Kaffeprat's own page
+// fromCoffeeTalk reports whether a request that changes something came from CoffeeTalk's own page
 // (or another app on purpose), not from a form on some other website that the browser would send
 // to this computer without asking: browsers only add a custom header like this after asking
-// Kaffeprat, which never says yes to other sites. Reading (GET) is always fine.
-func fromKaffeprat(r *http.Request) bool {
+// CoffeeTalk, which never says yes to other sites. Reading (GET) is always fine.
+func fromCoffeeTalk(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead || r.Header.Get("X-Kaffeprat") == "1"
 }
 
@@ -363,7 +363,7 @@ func (s *Server) apiUser(h userHandler) http.HandlerFunc {
 		if u == nil {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":{"message":"Missing or wrong API key. Make one in Kaffeprat under Account → API keys.","type":"authentication_error"}}`))
+			_, _ = w.Write([]byte(`{"error":{"message":"Missing or wrong API key. Make one in CoffeeTalk under Account → API keys.","type":"authentication_error"}}`))
 			return
 		}
 		h(w, r, u)

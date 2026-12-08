@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Kabifff/Kaffeprat/internal/auth"
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/auth"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 var userColors = []string{"#00A86B", "#FF8A00", "#1E88E5", "#E91E63", "#8E24AA", "#00ACC1", "#F4511E", "#7CB342", "#FDD835", "#5E35B1"}
@@ -44,15 +44,15 @@ type credentials struct {
 // handleSetup creates the first (admin) account. Only allowed from this computer.
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	if s.St.CountUsers() > 0 {
-		writeErr(w, http.StatusConflict, "Kaffeprat is already set up")
+		writeErr(w, http.StatusConflict, "CoffeeTalk is already set up")
 		return
 	}
 	if !IsLocal(r) {
-		writeErr(w, http.StatusForbidden, "finish setup on the computer running Kaffeprat")
+		writeErr(w, http.StatusForbidden, "finish setup on the computer running CoffeeTalk")
 		return
 	}
-	if !fromKaffeprat(r) {
-		writeErr(w, http.StatusForbidden, "this request didn't come from Kaffeprat's own page")
+	if !fromCoffeeTalk(r) {
+		writeErr(w, http.StatusForbidden, "this request didn't come from CoffeeTalk's own page")
 		return
 	}
 	var c credentials

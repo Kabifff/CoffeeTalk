@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package storage
 
@@ -9,17 +9,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
 func portableCopy(t *testing.T) string {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "Kaffeprat.exe"), []byte("program"), 0o755)
+	os.WriteFile(filepath.Join(dir, "CoffeeTalk.exe"), []byte("program"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "engine"), 0o755)
 	os.WriteFile(filepath.Join(dir, "engine", "llama-server.exe"), []byte("engine"), 0o755)
 	os.WriteFile(filepath.Join(dir, "portable.txt"), []byte("portable\n"), 0o644)
 	os.MkdirAll(filepath.Join(dir, "data"), 0o755)
-	os.WriteFile(filepath.Join(dir, "data", "kaffeprat.db"), []byte("db"), 0o644)
+	os.WriteFile(filepath.Join(dir, "data", "coffeetalk.db"), []byte("db"), 0o644)
 	return dir
 }
 
@@ -32,13 +32,13 @@ func TestProgramTarget(t *testing.T) {
 	}
 	busy := t.TempDir()
 	os.WriteFile(filepath.Join(busy, "other.txt"), []byte("x"), 0o644)
-	if to, err := ProgramTarget(cur, busy, data); err != nil || to != filepath.Join(busy, "Kaffeprat") {
+	if to, err := ProgramTarget(cur, busy, data); err != nil || to != filepath.Join(busy, "CoffeeTalk") {
 		t.Fatalf("folder with other things: %q %v", to, err)
 	}
 	for name, chosen := range map[string]string{
 		"same folder":    cur,
 		"inside it":      filepath.Join(cur, "sub"),
-		"relative":       "Programs/Kaffeprat",
+		"relative":       "Programs/CoffeeTalk",
 		"another copy":   portableCopy(t),
 		"in data folder": filepath.Join(t.TempDir(), "x"),
 	} {
@@ -53,18 +53,18 @@ func TestProgramTarget(t *testing.T) {
 }
 
 func TestTempTarget(t *testing.T) {
-	exe, data := t.TempDir(), filepath.Join(t.TempDir(), "Kaffeprat")
+	exe, data := t.TempDir(), filepath.Join(t.TempDir(), "CoffeeTalk")
 	os.MkdirAll(data, 0o755)
 	if to, err := TempTarget(filepath.Join(data, "temp"), data, exe); err != nil || to != filepath.Join(data, "temp") {
 		t.Fatalf("temp inside data: %q %v", to, err)
 	}
-	// A folder other programs use too gets a Kaffeprat folder of its own inside it.
+	// A folder other programs use too gets a CoffeeTalk folder of its own inside it.
 	shared := t.TempDir()
 	os.WriteFile(filepath.Join(shared, "someone else's file"), []byte("x"), 0o644)
-	if to, err := TempTarget(shared, data, exe); err != nil || to != filepath.Join(shared, "Kaffeprat") {
+	if to, err := TempTarget(shared, data, exe); err != nil || to != filepath.Join(shared, "CoffeeTalk") {
 		t.Fatalf("a folder other programs use too: %q %v", to, err)
 	}
-	// One that already holds Kaffeprat's temporary files is used as it is.
+	// One that already holds CoffeeTalk's temporary files is used as it is.
 	again := t.TempDir()
 	os.MkdirAll(filepath.Join(again, "partial"), 0o755)
 	if to, err := TempTarget(again, data, exe); err != nil || to != again {
@@ -72,7 +72,7 @@ func TestTempTarget(t *testing.T) {
 	}
 	for name, chosen := range map[string]string{
 		"the data folder":      data,
-		"holding the data":     filepath.Dir(data), // its Kaffeprat folder would be the data folder
+		"holding the data":     filepath.Dir(data), // its CoffeeTalk folder would be the data folder
 		"program folder":       exe,
 		"in the engine folder": filepath.Join(exe, "engine", "x"),
 		"the speech folder":    filepath.Join(exe, "whisper"),
@@ -89,13 +89,13 @@ func TestTempTarget(t *testing.T) {
 
 func TestMoveProgramAndTidy(t *testing.T) {
 	from := portableCopy(t)
-	to := filepath.Join(t.TempDir(), "Kaffeprat")
+	to := filepath.Join(t.TempDir(), "CoffeeTalk")
 	var m Mover
 	m.Begin()
 	if err := m.CopyProgram(from, to); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"Kaffeprat.exe", "engine/llama-server.exe", "portable.txt"} {
+	for _, p := range []string{"CoffeeTalk.exe", "engine/llama-server.exe", "portable.txt"} {
 		if _, err := os.Stat(filepath.Join(to, p)); err != nil {
 			t.Fatalf("%s not copied", p)
 		}
@@ -110,10 +110,10 @@ func TestMoveProgramAndTidy(t *testing.T) {
 	data := t.TempDir()
 	os.WriteFile(filepath.Join(data, MovedFromFile), []byte(from), 0o644)
 	FinishProgramMove(data, to)
-	if _, err := os.Stat(filepath.Join(from, "Kaffeprat.exe")); err == nil {
+	if _, err := os.Stat(filepath.Join(from, "CoffeeTalk.exe")); err == nil {
 		t.Fatal("old program still there")
 	}
-	if _, err := os.Stat(filepath.Join(from, "data", "kaffeprat.db")); err != nil {
+	if _, err := os.Stat(filepath.Join(from, "data", "coffeetalk.db")); err != nil {
 		t.Fatal("old data deleted with the program")
 	}
 	if _, err := os.Stat(filepath.Join(data, MovedFromFile)); err == nil {

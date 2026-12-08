@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.content.Context
@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Connects the Kaffeprat watch app to your Kaffeprat computer.
+ * Connects the CoffeeTalk watch app to your CoffeeTalk computer.
  *
  * Setting up: the phone (linked to the computer, or signed in to it in the app) asks the computer for
  * an API key for the watch, on the same account, then hands the computer's addresses and the key to
@@ -115,7 +115,7 @@ object WatchLink {
     }
 
     /**
-     * Sends a question (text, or a WAV recording) to Kaffeprat and returns its JSON answer. [askId] names it: if the connection drops while the
+     * Sends a question (text, or a WAV recording) to CoffeeTalk and returns its JSON answer. [askId] names it: if the connection drops while the
      * answer is being written (the phone changes networks, the screen turns off), the computer
      * still finishes it, and the phone collects it by name.
      */
@@ -175,7 +175,7 @@ object WatchLink {
         val stream = if (c.responseCode in 200..299) c.inputStream else c.errorStream
         val body = stream?.use { it.readBytes().toString(Charsets.UTF_8) } ?: "{}"
         return if (c.responseCode in 200..299) body
-        else JSONObject().put("error", runCatching { JSONObject(body).optString("error") }.getOrNull()?.ifEmpty { null } ?: "Kaffeprat answered ${c.responseCode}").toString()
+        else JSONObject().put("error", runCatching { JSONObject(body).optString("error") }.getOrNull()?.ifEmpty { null } ?: "CoffeeTalk answered ${c.responseCode}").toString()
     }
 
     /** What the watch may read through the phone: its short conversation list and one conversation. */
@@ -228,7 +228,7 @@ object WatchLink {
                     }
                 }
             } catch (e: Exception) {
-                reply = JSONObject().put("error", "The phone couldn't reach Kaffeprat: ${e.message}").toString()
+                reply = JSONObject().put("error", "The phone couldn't reach CoffeeTalk: ${e.message}").toString()
             }
             try {
                 val out = Tasks.await(cc.getOutputStream(channel), 15, TimeUnit.SECONDS)
@@ -262,7 +262,7 @@ object WatchLink {
                 when {
                     sent > 0 -> JSONObject().put("ok", true).put("count", sent)
                     list.length() == 0 -> JSONObject().put("ok", false)
-                        .put("error", "Kaffeprat on your phone isn't connected to a computer yet. Add one in the phone app first.")
+                        .put("error", "CoffeeTalk on your phone isn't connected to a computer yet. Add one in the phone app first.")
                     else -> JSONObject().put("ok", false).put("error", problem.ifEmpty { "The phone couldn't set up the watch." })
                 }
             } catch (e: Exception) {
