@@ -172,8 +172,16 @@ func TestStoppedServerComesBack(t *testing.T) {
 	m.mu.Unlock()
 	cl.close() // as if it crashed
 
+	// Wait for a new connection: right after the crash the old one can still be listed (and show
+	// as ready) for a moment, until Kaffeprat notices it's gone.
+	replaced := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		cur := m.clients[id]
+		return cur != nil && cur != cl
+	}
 	deadline := time.Now().Add(15 * time.Second)
-	for m.Statuses()[0].State != "ready" {
+	for !replaced() || m.Statuses()[0].State != "ready" {
 		if time.Now().After(deadline) {
 			t.Fatalf("didn't come back: %+v", m.Statuses())
 		}
