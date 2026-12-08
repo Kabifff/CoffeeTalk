@@ -32,6 +32,7 @@ func (s *Store) ListAssistants(userID int64) ([]Assistant, error) {
 		if err := rows.Scan(&a.ID, &a.Name, &a.Emoji, &a.Instructions, &a.Model, &a.Params, &a.CreatedAt); err != nil {
 			return nil, err
 		}
+		s.openAssistant(userID, &a)
 		out = append(out, a)
 	}
 	return out, rows.Err()
@@ -45,7 +46,18 @@ func (s *Store) GetAssistant(userID int64, id string) (*Assistant, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
+	if err == nil {
+		s.openAssistant(userID, &a)
+	}
 	return &a, err
+}
+
+func (s *Store) openAssistant(userID int64, a *Assistant) {
+	if t, ok := decryptText(s.accountAssistantKey(userID), a.Instructions, a.ID+"/instructions"); ok {
+		a.Instructions = t
+	} else {
+		a.Instructions = ""
+	}
 }
 
 // SaveAssistant creates or updates an assistant.
@@ -53,15 +65,16 @@ func (s *Store) SaveAssistant(userID int64, a *Assistant) error {
 	if a.Params == "" {
 		a.Params = "{}"
 	}
+	key := s.accountAssistantKey(userID)
 	if a.ID == "" {
 		a.ID = NewID()
 		a.CreatedAt = now()
 		_, err := s.DB.Exec(`INSERT INTO assistants(id,owner_id,name,emoji,instructions,model,params,created_at) VALUES(?,?,?,?,?,?,?,?)`,
-			a.ID, userID, a.Name, a.Emoji, a.Instructions, a.Model, a.Params, a.CreatedAt)
+			a.ID, userID, a.Name, a.Emoji, encryptText(key, a.Instructions, a.ID+"/instructions"), a.Model, a.Params, a.CreatedAt)
 		return err
 	}
 	res, err := s.DB.Exec(`UPDATE assistants SET name=?,emoji=?,instructions=?,model=?,params=? WHERE id=? AND owner_id=?`,
-		a.Name, a.Emoji, a.Instructions, a.Model, a.Params, a.ID, userID)
+		a.Name, a.Emoji, encryptText(key, a.Instructions, a.ID+"/instructions"), a.Model, a.Params, a.ID, userID)
 	if err != nil {
 		return err
 	}

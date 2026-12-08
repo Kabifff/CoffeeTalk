@@ -32,6 +32,7 @@ type Chat struct {
 	CreatedAt    int64  `json:"createdAt"`
 	UpdatedAt    int64  `json:"updatedAt"`
 	Access       int    `json:"access"`
+	Locked       bool   `json:"locked,omitempty"` // encrypted, and nobody who can open it has signed in yet
 }
 
 // Message is one turn in a chat.
@@ -99,10 +100,27 @@ func (s *Store) CreateChat(userID int64, title, model, assistantID, systemPrompt
 	}
 	id := NewID()
 	t := now()
-	_, err := s.DB.Exec(`INSERT INTO chats(id,owner_id,title,model,assistant_id,system_prompt,params,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
-		id, userID, title, model, assistantID, systemPrompt, params, t, t)
+	key, sealed := s.newChatKey(userID)
+	tx, err := s.DB.Begin()
 	if err != nil {
 		return nil, err
+	}
+	defer tx.Rollback()
+	_, err = tx.Exec(`INSERT INTO chats(id,owner_id,title,model,assistant_id,system_prompt,params,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		id, userID, encryptText(key, title, id+"/title"), model, assistantID, encryptText(key, systemPrompt, id+"/prompt"), params, t, t)
+	if err != nil {
+		return nil, err
+	}
+	if key != nil {
+		if _, err := tx.Exec(`INSERT INTO chat_keys(chat_id,user_id,sealed) VALUES(?,?,?)`, id, userID, sealed); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	if key != nil {
+		s.keys.setChat(id, key)
 	}
 	return s.GetChat(userID, id)
 }
@@ -116,6 +134,7 @@ func (s *Store) GetChat(userID int64, id string) (*Chat, error) {
 	if c.Access == NoAccess {
 		return nil, ErrNotFound
 	}
+	s.openChat(c)
 	return c, nil
 }
 
@@ -132,15 +151,35 @@ func (s *Store) ListChats(userID int64) ([]Chat, error) {
 		if err != nil {
 			return nil, err
 		}
+		s.openChat(c)
 		out = append(out, *c)
 	}
 	return out, rows.Err()
 }
 
+// openChat decrypts a chat's title and instructions, or marks them locked.
+func (s *Store) openChat(c *Chat) {
+	key := s.keys.chat(c.ID)
+	if t, ok := decryptText(key, c.Title, c.ID+"/title"); ok {
+		c.Title = t
+	} else {
+		c.Title, c.Locked = LockedTitle, true
+	}
+	if p, ok := decryptText(key, c.SystemPrompt, c.ID+"/prompt"); ok {
+		c.SystemPrompt = p
+	} else {
+		c.SystemPrompt, c.Locked = "", true
+	}
+}
+
 // UpdateChat saves title, model, prompt, params and pin. Caller checks write access.
 func (s *Store) UpdateChat(c *Chat) error {
-	_, err := s.DB.Exec(`UPDATE chats SET title=?,model=?,assistant_id=?,system_prompt=?,params=?,pinned=?,updated_at=? WHERE id=?`,
-		c.Title, c.Model, c.AssistantID, c.SystemPrompt, c.Params, c.Pinned, now(), c.ID)
+	key, err := s.chatKey(c.ID)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`UPDATE chats SET title=?,model=?,assistant_id=?,system_prompt=?,params=?,pinned=?,updated_at=? WHERE id=?`,
+		encryptText(key, c.Title, c.ID+"/title"), c.Model, c.AssistantID, encryptText(key, c.SystemPrompt, c.ID+"/prompt"), c.Params, c.Pinned, now(), c.ID)
 	return err
 }
 
@@ -170,10 +209,15 @@ func (s *Store) AddMessage(m *Message) error {
 	if m.Parts == nil {
 		m.Parts = []Part{}
 	}
+	key, err := s.chatKey(m.ChatID)
+	if err != nil {
+		return err
+	}
 	imgs, _ := json.Marshal(m.Images)
 	parts, _ := json.Marshal(m.Parts)
+	c, r, i, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, string(imgs), string(parts))
 	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ChatID, m.UserID, m.Role, m.Content, m.Reasoning, m.Model, m.Tokens, m.TPS, string(imgs), string(parts), m.CreatedAt)
+		m.ChatID, m.UserID, m.Role, c, r, m.Model, m.Tokens, m.TPS, i, p, m.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -187,8 +231,13 @@ func (s *Store) UpdateMessage(m *Message) error {
 	if m.Parts == nil {
 		m.Parts = []Part{}
 	}
+	key, err := s.chatKey(m.ChatID)
+	if err != nil {
+		return err
+	}
 	parts, _ := json.Marshal(m.Parts)
-	_, err := s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=? WHERE id=? AND chat_id=?`, m.Content, m.Reasoning, m.Tokens, m.TPS, string(parts), m.ID, m.ChatID)
+	c, r, _, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, "", string(parts))
+	_, err = s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=? WHERE id=? AND chat_id=?`, c, r, m.Tokens, m.TPS, p, m.ID, m.ChatID)
 	return err
 }
 
@@ -200,12 +249,28 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 		return nil, err
 	}
 	defer rows.Close()
+	key := s.keys.chat(chatID)
 	out := []Message{}
 	for rows.Next() {
 		var m Message
 		var imgs, parts string
 		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &parts, &m.CreatedAt); err != nil {
 			return nil, err
+		}
+		ok := true
+		dec := func(v *string, field string) {
+			if t, good := decryptText(key, *v, chatID+"/"+field); good {
+				*v = t
+			} else {
+				*v, ok = "", false
+			}
+		}
+		dec(&m.Content, "content")
+		dec(&m.Reasoning, "reasoning")
+		dec(&imgs, "images")
+		dec(&parts, "parts")
+		if !ok {
+			m.Content, imgs, parts = LockedText, "", ""
 		}
 		_ = json.Unmarshal([]byte(parts), &m.Parts)
 		if m.Parts == nil {
@@ -293,7 +358,12 @@ func (s *Store) SetChatShares(chatID string, ownerID int64, shares []Share) erro
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.dropStaleKeys()
+	s.handOutKeys([]string{chatID})
+	return nil
 }
 
 // HistoryViewers lists who may read all of ownerID's chats.
@@ -341,7 +411,12 @@ func (s *Store) SetHistoryViewers(ownerID int64, viewers []int64) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.dropStaleKeys()
+	s.handOutOwnerKeys(ownerID)
+	return nil
 }
 
 // SearchHit is a chat matching a search.
@@ -351,30 +426,42 @@ type SearchHit struct {
 	Snippet string `json:"snippet"`
 }
 
-// Search finds text in chats the user can see.
+// Search finds text in chats the user can see. Chats are encrypted, so it opens each one and looks.
 func (s *Store) Search(userID int64, q string) ([]SearchHit, error) {
 	q = strings.TrimSpace(q)
 	if q == "" {
 		return []SearchHit{}, nil
 	}
-	like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(q) + "%"
-	rows, err := s.DB.Query(`SELECT a.id,a.title,COALESCE((SELECT content FROM messages m WHERE m.chat_id=a.id AND m.content LIKE :q ESCAPE '\' LIMIT 1),'')
-FROM (`+chatSelect+`) a WHERE a.lvl>0 AND (a.title LIKE :q ESCAPE '\' OR EXISTS(SELECT 1 FROM messages m WHERE m.chat_id=a.id AND m.content LIKE :q ESCAPE '\'))
-ORDER BY a.updated_at DESC LIMIT 50`, sql.Named("uid", userID), sql.Named("q", like))
+	lq := strings.ToLower(q)
+	chats, err := s.ListChats(userID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	out := []SearchHit{}
-	for rows.Next() {
-		var h SearchHit
-		if err := rows.Scan(&h.ChatID, &h.Title, &h.Snippet); err != nil {
+	for _, c := range chats {
+		if c.Locked {
+			continue
+		}
+		hit := strings.Contains(strings.ToLower(c.Title), lq)
+		snip := ""
+		msgs, err := s.Messages(c.ID)
+		if err != nil {
 			return nil, err
 		}
-		h.Snippet = snippet(h.Snippet, q)
-		out = append(out, h)
+		for _, m := range msgs {
+			if strings.Contains(strings.ToLower(m.Content), lq) {
+				hit, snip = true, m.Content
+				break
+			}
+		}
+		if hit {
+			out = append(out, SearchHit{ChatID: c.ID, Title: c.Title, Snippet: snippet(snip, q)})
+			if len(out) >= 50 {
+				break
+			}
+		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func snippet(text, q string) string {
@@ -391,4 +478,11 @@ func snippet(text, q string) string {
 		r = r[:180]
 	}
 	return strings.TrimSpace(string(r))
+}
+
+// dropStaleKeys takes chat keys back from people who may no longer read those chats.
+func (s *Store) dropStaleKeys() {
+	_, _ = s.DB.Exec(`DELETE FROM chat_keys WHERE NOT EXISTS(SELECT 1 FROM chats c WHERE c.id=chat_keys.chat_id AND (c.owner_id=chat_keys.user_id
+  OR EXISTS(SELECT 1 FROM chat_shares cs WHERE cs.chat_id=c.id AND cs.user_id=chat_keys.user_id)
+  OR EXISTS(SELECT 1 FROM history_shares hs WHERE hs.owner_id=c.owner_id AND hs.viewer_id=chat_keys.user_id)))`)
 }

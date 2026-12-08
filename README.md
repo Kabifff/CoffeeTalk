@@ -204,6 +204,8 @@ Kaffeprat can send crash and bug reports to its developer ([kabifff@gmail.com](m
 
 - Chats, assistants and API keys belong to one account. Nobody else can see them, including admins.
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
+- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
+- Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used Kaffeprat since it was last started, in which case nothing is lost).
 - Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
 - Kaffeprat only listens on the computer itself unless you turn on one of the remote options.
 - Your data lives in the `data` folder inside the program folder unless you chose another (see **Settings → Folders**; copies installed before 0.2.3 use `%LOCALAPPDATA%\Kaffeprat` and can be moved with **Move it there**): `kaffeprat.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another; uninstalling removes them but keeps your data.

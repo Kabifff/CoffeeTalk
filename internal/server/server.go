@@ -265,14 +265,23 @@ func (s *Server) identify(next http.Handler) http.Handler {
 			if strings.HasPrefix(tok, "kps_") {
 				u, _ = s.St.SessionUser(h)
 				sess = h
+				if u != nil && !u.Disabled {
+					s.St.UnlockWithSession(u.ID, h, tok)
+				}
 			} else {
 				u, _ = s.St.APIKeyUser(h)
+				if u != nil && !u.Disabled {
+					s.St.UnlockWithAPIKey(u.ID, h, tok)
+				}
 			}
 		} else if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
 			h := auth.HashToken(c.Value)
 			u, _ = s.St.SessionUser(h)
 			sess = h
 			viaCookie = true
+			if u != nil && !u.Disabled {
+				s.St.UnlockWithSession(u.ID, h, c.Value)
+			}
 		}
 		if u != nil && u.Disabled {
 			u = nil

@@ -165,6 +165,7 @@ func (s *Server) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.St.UnlockWithSession(u.ID, auth.HashToken(tok), tok)
 	s.hub.send([]int64{u.ID}, syncEvent{Type: "linked", Text: device})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token":     tok,
