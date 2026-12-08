@@ -173,7 +173,7 @@ window.KPVoice = (() => {
       const [mel, emb, js] = await Promise.all([
         ort.InferenceSession.create('wake/melspectrogram.onnx', opt),
         ort.InferenceSession.create('wake/embedding_model.onnx', opt),
-        fetch('wake/hey_kaffeprat.json').then((r) => { if (!r.ok) throw new Error('The “Hey CoffeeTalk” model is missing.'); return r.json(); }),
+        fetch('wake/hey_coffeetalk.json').then((r) => { if (!r.ok) throw new Error('The “Hey CoffeeTalk” model is missing.'); return r.json(); }),
       ]);
       wake.mel = mel; wake.emb = emb;
       wake.model = { ...js, layers: js.layers.map((l) => ({ ...l, w: b64floats(l.w), b: b64floats(l.b) })) };

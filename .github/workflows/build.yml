@@ -43,7 +43,7 @@ jobs:
           for f in web/static/app.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
             node --check "$f"
           done
-          python3 -c "import json; m = json.load(open('web/static/wake/hey_kaffeprat.json')); assert m['layers']"
+          python3 -c "import json; m = json.load(open('web/static/wake/hey_coffeetalk.json')); assert m['layers']"
 
   version:
     runs-on: ubuntu-latest
