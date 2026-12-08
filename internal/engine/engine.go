@@ -114,11 +114,22 @@ type Manager struct {
 	install InstallState
 }
 
+// loadCall is a model being loaded. Everyone waiting for the same model shares it; it's
+// cancelled when the last of them gives up (Stop), when the model is unloaded, or when another
+// model needs its place.
 type loadCall struct {
-	done chan struct{}
-	r    *Runner
-	err  error
+	done    chan struct{}
+	r       *Runner
+	err     error
+	cancel  context.CancelCauseFunc
+	waiters int
 }
+
+// errSwitched and errUnloaded say why a load was given up.
+var (
+	errSwitched = errors.New("loading was stopped because another model was chosen")
+	errUnloaded = errors.New("loading was stopped")
+)
 
 // New makes a manager and starts the idle unloader.
 func New(dir, fixed string, st *store.Store) *Manager {
@@ -414,7 +425,8 @@ func ParseSettings(js string) ModelSettings {
 	return s
 }
 
-// Ensure makes sure the model is loaded and returns its runner.
+// Ensure makes sure the model is loaded and returns its runner. It gives up as soon as ctx ends
+// (the Stop button); the load itself stops too when nobody else is waiting for it.
 func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, error) {
 	m.mu.Lock()
 	if r, ok := m.runners[model.ID]; ok {
@@ -422,39 +434,104 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 		m.mu.Unlock()
 		return r, nil
 	}
-	if lc, ok := m.loading[model.ID]; ok {
-		m.mu.Unlock()
-		select {
-		case <-lc.done:
-			return lc.r, lc.err
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
-	lc := &loadCall{done: make(chan struct{})}
-	m.loading[model.ID] = lc
-	// Make room: unload the least recently used models.
-	for len(m.runners) >= m.MaxLoaded {
-		var oldest *Runner
-		for _, r := range m.runners {
-			if oldest == nil || r.LastUsed.Before(oldest.LastUsed) {
-				oldest = r
+	lc, ok := m.loading[model.ID]
+	if !ok {
+		lctx, cancel := context.WithCancelCause(context.Background())
+		lc = &loadCall{done: make(chan struct{}), cancel: cancel}
+		m.loading[model.ID] = lc
+		// Make room. Models still loading count too: switching models while one is loading
+		// used to start a second engine beside the first, and both crawled for want of memory.
+		var gone []<-chan struct{}
+		for len(m.runners)+len(m.loading) > m.MaxLoaded {
+			if other := m.otherLoad(model.ID); other != nil {
+				other.cancel(errSwitched)
+				gone = append(gone, other.done)
+				delete(m.loading, m.loadingID(other))
+				continue
 			}
+			var oldest *Runner
+			for _, r := range m.runners {
+				if oldest == nil || r.LastUsed.Before(oldest.LastUsed) {
+					oldest = r
+				}
+			}
+			if oldest == nil {
+				break
+			}
+			gone = append(gone, oldest.exited)
+			m.stopLocked(oldest.ModelID)
 		}
-		m.stopLocked(oldest.ModelID)
+		go m.load(lctx, model, lc, gone)
 	}
+	lc.waiters++
 	m.mu.Unlock()
 
-	r, err := m.start(model)
+	select {
+	case <-lc.done:
+		return lc.r, lc.err
+	case <-ctx.Done():
+		m.mu.Lock()
+		lc.waiters--
+		if lc.waiters == 0 {
+			lc.cancel(errUnloaded)
+		}
+		m.mu.Unlock()
+		return nil, ctx.Err()
+	}
+}
+
+// otherLoad is a load in progress for a model other than id, or nil. Call with m.mu held.
+func (m *Manager) otherLoad(id string) *loadCall {
+	for oid, lc := range m.loading {
+		if oid != id {
+			return lc
+		}
+	}
+	return nil
+}
+
+// loadingID is the model a load in progress is for. Call with m.mu held.
+func (m *Manager) loadingID(lc *loadCall) string {
+	for id, x := range m.loading {
+		if x == lc {
+			return id
+		}
+	}
+	return ""
+}
+
+// load starts the engine for a model once the models it replaces have let go of their memory.
+func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, gone []<-chan struct{}) {
+	// Wait (briefly) for unloaded models to exit, so the new one sees the memory they free when
+	// it decides how much fits on the graphics card.
+	wait := time.After(20 * time.Second)
+	for _, ch := range gone {
+		select {
+		case <-ch:
+		case <-wait:
+		case <-ctx.Done():
+		}
+	}
+	var r *Runner
+	err := context.Cause(ctx)
+	if err == nil {
+		r, err = m.start(ctx, model)
+	}
 	m.mu.Lock()
-	delete(m.loading, model.ID)
+	if m.loading[model.ID] == lc {
+		delete(m.loading, model.ID)
+	}
+	if err == nil && ctx.Err() != nil { // stopped just as it finished loading
+		err = context.Cause(ctx)
+		_ = r.cmd.Process.Kill()
+		r = nil
+	}
 	if err == nil {
 		m.runners[model.ID] = r
 	}
 	m.mu.Unlock()
 	lc.r, lc.err = r, err
 	close(lc.done)
-	return r, err
 }
 
 func freePort() (int, error) {
@@ -466,7 +543,7 @@ func freePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-func (m *Manager) start(model *store.Model) (*Runner, error) {
+func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error) {
 	bin := m.Binary()
 	if bin == "" {
 		return nil, errors.New("no engine installed yet: open Settings → Engine and install one")
@@ -564,9 +641,13 @@ func (m *Manager) start(model *store.Model) (*Runner, error) {
 		select {
 		case <-r.exited:
 			return nil, fmt.Errorf("the engine stopped while loading %s. Last output:\n%s", model.Name, logs.String())
+		case <-ctx.Done():
+			_ = cmd.Process.Kill()
+			return nil, context.Cause(ctx)
 		case <-time.After(400 * time.Millisecond):
 		}
-		resp, err := client.Get(r.Base() + "/health")
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.Base()+"/health", nil)
+		resp, err := client.Do(req)
 		if err == nil {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
@@ -588,10 +669,14 @@ func (m *Manager) Touch(id string) {
 	m.mu.Unlock()
 }
 
-// Stop unloads one model.
+// Stop unloads one model, or stops loading it.
 func (m *Manager) Stop(id string) {
 	m.mu.Lock()
 	m.stopLocked(id)
+	if lc, ok := m.loading[id]; ok {
+		lc.cancel(errUnloaded)
+		delete(m.loading, id)
+	}
 	m.mu.Unlock()
 }
 
@@ -611,6 +696,10 @@ func (m *Manager) StopAll() {
 	m.mu.Lock()
 	for id := range m.runners {
 		m.stopLocked(id)
+	}
+	for id, lc := range m.loading {
+		lc.cancel(errUnloaded)
+		delete(m.loading, id)
 	}
 	m.mu.Unlock()
 }
