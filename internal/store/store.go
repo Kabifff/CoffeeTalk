@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -25,7 +26,12 @@ import (
 var ErrNotFound = errors.New("not found")
 
 // Store wraps the database.
-type Store struct{ DB *sql.DB }
+type Store struct {
+	DB *sql.DB
+
+	keys    keyring    // opened encryption keys, in memory only (see vault.go)
+	vaultMu sync.Mutex // one account's keys opened at a time
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users(
@@ -117,6 +123,12 @@ CREATE TABLE IF NOT EXISTS models(
   added_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS chat_keys(
+  chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sealed TEXT NOT NULL,
+  PRIMARY KEY(chat_id, user_id)
+);
 `
 
 // Open opens (and if needed creates) the database.
@@ -147,6 +159,12 @@ func Open(path string) (*Store, error) {
 func (s *Store) migrate() error {
 	add := []struct{ table, column, def string }{
 		{"messages", "parts", "TEXT NOT NULL DEFAULT '[]'"},
+		// Encrypted accounts (vault.go).
+		{"users", "key_pw", "TEXT NOT NULL DEFAULT ''"},
+		{"users", "pub_key", "TEXT NOT NULL DEFAULT ''"},
+		{"users", "priv_key", "TEXT NOT NULL DEFAULT ''"},
+		{"sessions", "vault", "TEXT NOT NULL DEFAULT ''"},
+		{"api_keys", "vault", "TEXT NOT NULL DEFAULT ''"},
 	}
 	for _, a := range add {
 		var n int
