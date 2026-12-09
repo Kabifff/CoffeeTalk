@@ -47,6 +47,7 @@ type Server struct {
 	// RestartFrom quits and starts the CoffeeTalk program at exe (after the portable program moves).
 	RestartFrom func(exe string)
 	limiter     *auth.Limiter
+	tickets     loginTickets // sign-ins waiting for a two-step code
 	mover       storage.Mover
 	started     int64 // when this run began, so pages can tell CoffeeTalk has restarted
 	hub         syncHub
@@ -90,6 +91,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/status", s.handleStatus)
 	m.HandleFunc("POST /api/setup", s.handleSetup)
 	m.HandleFunc("POST /api/login", s.handleLogin)
+	m.HandleFunc("POST /api/login/code", s.handleLoginCode)
 	m.HandleFunc("POST /api/signup", s.handleSignup)
 	m.HandleFunc("POST /api/logout", s.handleLogout)
 	m.HandleFunc("GET /api/me", s.user(s.handleMe))
@@ -101,6 +103,12 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/me", s.user(s.handleUpdateMe))
 	m.HandleFunc("POST /api/me/password", s.user(s.handleChangePassword))
 	m.HandleFunc("GET /api/me/sessions", s.user(s.handleSessions))
+	m.HandleFunc("GET /api/me/two-step", s.user(s.handleTwoStepStatus))
+	m.HandleFunc("POST /api/me/two-step/start", s.user(s.handleTwoStepStart))
+	m.HandleFunc("POST /api/me/two-step/confirm", s.user(s.handleTwoStepConfirm))
+	m.HandleFunc("POST /api/me/two-step/off", s.user(s.handleTwoStepOff))
+	m.HandleFunc("POST /api/me/two-step/recovery", s.user(s.handleNewRecoveryCodes))
+	m.HandleFunc("GET /api/me/sign-ins", s.user(s.handleMySignIns))
 	m.HandleFunc("DELETE /api/me/sessions/{id}", s.user(s.handleDeleteSession))
 	m.HandleFunc("GET /api/me/keys", s.user(s.handleKeys))
 	m.HandleFunc("POST /api/me/keys", s.user(s.handleCreateKey))
@@ -149,6 +157,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/admin/settings", s.admin(s.handleGetSettings))
 	m.HandleFunc("PUT /api/admin/settings", s.admin(s.handlePutSettings))
 	m.HandleFunc("GET /api/admin/users", s.admin(s.handleListUsers))
+	m.HandleFunc("GET /api/admin/sign-ins", s.admin(s.handleSignIns))
 	m.HandleFunc("POST /api/admin/users", s.admin(s.handleCreateUser))
 	m.HandleFunc("PATCH /api/admin/users/{id}", s.admin(s.handleUpdateUser))
 	m.HandleFunc("DELETE /api/admin/users/{id}", s.admin(s.handleDeleteUser))
@@ -247,11 +256,17 @@ func IsLocal(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// clientIP is the address a request came from. Behind a Cloudflare Tunnel every request reaches
+// CoffeeTalk from this computer (cloudflared runs here), carrying the real address in
+// Cf-Connecting-Ip. That header is only believed then: from anywhere else it could be made up to
+// get around the limit on wrong passwords.
 func clientIP(r *http.Request) string {
-	if v := r.Header.Get("Cf-Connecting-Ip"); v != "" {
-		return v
-	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if v := strings.TrimSpace(r.Header.Get("Cf-Connecting-Ip")); v != "" {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return v
+		}
+	}
 	return host
 }
 
