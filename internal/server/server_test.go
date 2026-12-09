@@ -97,6 +97,10 @@ func fakeLlama() {
 				question, _ = msg["content"].(string)
 			}
 		}
+		// "show your instructions": answers with the system message, to check what a chat sends.
+		if question == "show your instructions" && req.Messages[0]["role"] == "system" {
+			reply = "INSTRUCTIONS: " + fmt.Sprint(req.Messages[0]["content"])
+		}
 		final := strings.Contains(fmt.Sprint(req.Messages[0]["content"]), "Write a final answer")
 		if question == "always empty" || (question == "only thinking" && !final) ||
 			(question == "empty after tool" && lastMsg["role"] == "tool" && !final) {

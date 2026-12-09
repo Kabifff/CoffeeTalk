@@ -478,3 +478,33 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .spinner { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: kp-spin .8s linear infinite; flex: none; }
 @keyframes kp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* Projects */
+.chat-list h4.h4-row { display: flex; align-items: center; justify-content: space-between; }
+.btn.icon.tiny, .btn.tiny { width: 1.9em; height: 1.9em; padding: .3em; }
+.chat-list h4 .btn.tiny { color: var(--side-muted); margin: -.5em -.3em -.5em 0; }
+.project-item .folder { display: inline-grid; place-items: center; flex: none; }
+.project-item .folder svg { width: 1.15em; height: 1.15em; }
+.project-item .count { font-size: .72rem; color: var(--side-muted); font-weight: 700; }
+.chat-item.active .count { color: var(--muted); }
+.project-item.new-project { color: var(--side-muted); }
+.project-pill-row { padding: .4rem clamp(.75rem, 4vw, 3rem) 0; }
+.project-pill { text-decoration: none; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); }
+.project-pill svg { width: 1em; height: 1em; }
+.folder.big { display: inline-grid; place-items: center; }
+.folder.big svg { width: 1.6em; height: 1.6em; }
+.pre-wrap { white-space: pre-wrap; }
+/* Temporary chats */
+.temp-btn.on { background: var(--ink); color: var(--bg); }
+.temp-banner { display: flex; align-items: center; gap: .6em; margin: 0 clamp(.75rem, 4vw, 3rem); padding: .5em .8em; border-radius: 14px; font-size: .9rem;
+  background: color-mix(in srgb, var(--ink) 8%, var(--card)); border: 1px dashed color-mix(in srgb, var(--ink) 35%, transparent); }
+.temp-banner > svg { flex: none; }
+.temp-banner .grow { flex: 1; }
+/* Message queue */
+.queue-row { display: grid; gap: .3rem; max-width: 860px; margin: 0 auto .4rem; }
+.queue-row:empty { display: none; }
+.queue-item { display: flex; align-items: center; gap: .5em; padding: .35em .45em .35em .7em; border-radius: 12px; background: var(--card); border: 1px solid var(--line); font-size: .88rem; }
+.queue-item > svg { flex: none; width: 1em; height: 1em; color: var(--muted); }
+.queue-item .q-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.q-hint { padding: 0 .4em .3em; font-size: .78rem; }
+.send.queue { background: var(--accent); color: #fff; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 40%, transparent); }
