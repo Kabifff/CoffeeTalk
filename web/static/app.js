@@ -1594,6 +1594,7 @@
       top_k: num('top_k', { step: '1', min: '0' }),
       min_p: num('min_p', { step: '0.01', min: '0', max: '1' }),
       repeat_penalty: num('repeat_penalty', { step: '0.05', min: '0', max: '2' }),
+      dry_multiplier: num('dry_multiplier', { step: '0.1', min: '0', max: '5', placeholder: 'off' }),
       seed: num('seed', { step: '1', placeholder: 'random' }),
     };
     const stop = h('textarea', { class: 'input', rows: 2, placeholder: 'One per line', disabled });
@@ -1604,7 +1605,8 @@
       h('details', { class: 'more' }, h('summary', {}, 'More sampling settings'),
         pair(field('Top P', f.top_p, 'Only the likeliest words adding up to this share'), field('Top K', f.top_k, 'Only the K likeliest words')),
         pair(field('Min P', f.min_p, 'Skip words much less likely than the best'), field('Repeat penalty', f.repeat_penalty, 'Above 1 repeats less')),
-        pair(field('Seed', f.seed, 'The same seed gives the same reply'), field('Stop at', stop, 'The reply ends where one of these appears'))));
+        pair(field('Repeated passages', f.dry_multiplier, 'About 0.8 stops it repeating whole sentences. Can make copying code harder.'), field('Seed', f.seed, 'The same seed gives the same reply')),
+        field('Stop at', stop, 'The reply ends where one of these appears')));
     const read = (p) => {
       for (const [k, input] of Object.entries(f)) { if (input.value === '') delete p[k]; else p[k] = Number(input.value); }
       const words = stop.value.split('\n').map((x) => x.trim()).filter(Boolean);
