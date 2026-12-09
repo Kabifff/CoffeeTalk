@@ -132,8 +132,10 @@ class WatchActions(
 @Composable
 fun WatchApp(ui: Ui, level: Float, server: Server?, speakOn: Boolean, actions: WatchActions, home: Home = Home()) {
     MaterialTheme(colors = Colors(primary = Green, secondary = River, onPrimary = Color.Black, background = Color.Black)) {
-        // A conversation, an answer or a problem goes back to the home screen with a swipe or the back button.
-        val canGoBack = ui is Ui.Chat || ui is Ui.Answer || ui is Ui.Problem || (ui is Ui.SignIn && ui.canCancel)
+        // A conversation, an answer, a problem, listening or thinking goes back to the home screen with a
+        // swipe or the back button, so you can always get out (an answer on its way shows up in your conversations).
+        val canGoBack = ui is Ui.Chat || ui is Ui.Answer || ui is Ui.Problem || ui is Ui.Listening || ui is Ui.Thinking ||
+            (ui is Ui.SignIn && ui.canCancel)
         BackHandler(enabled = canGoBack, onBack = actions.home)
         if (canGoBack) {
             val swipe = rememberSwipeToDismissBoxState()

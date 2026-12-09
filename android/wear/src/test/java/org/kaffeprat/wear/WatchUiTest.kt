@@ -3,6 +3,9 @@
 package org.kaffeprat.wear
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -68,6 +71,21 @@ class WatchUiTest {
         compose.onRoot().performTouchInput { swipeRight() }
         compose.waitForIdle()
         assertEquals(listOf("home"), did)
+    }
+
+    // Listening and thinking can always be left, so the app never gets stuck on the microphone.
+    @Test fun listeningAndThinkingCanBeLeft() {
+        var ui by mutableStateOf<Ui>(Ui.Listening(followUp = false))
+        compose.setContent { WatchApp(ui, 0.3f, pc, true, actions, Home()) }
+        for (screen in listOf(Ui.Listening(false), Ui.Listening(true), Ui.Thinking(false, "hi"), Ui.Thinking(true))) {
+            ui = screen
+            compose.waitForIdle()
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            compose.waitForIdle()
+            compose.onRoot().performTouchInput { swipeRight() }
+            compose.waitForIdle()
+        }
+        assertEquals(List(8) { "home" }, did)
     }
 
     @Test fun backButtonGoesBackHome() {
