@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package store keeps accounts, chats, messages and settings in SQLite.
 //
@@ -155,7 +155,7 @@ func Open(path string) (*Store, error) {
 	return st, nil
 }
 
-// migrate adds columns that newer versions of Kaffeprat need to databases made by older ones.
+// migrate adds columns that newer versions of CoffeeTalk need to databases made by older ones.
 func (s *Store) migrate() error {
 	add := []struct{ table, column, def string }{
 		{"messages", "parts", "TEXT NOT NULL DEFAULT '[]'"},

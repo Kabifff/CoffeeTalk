@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package store
 
@@ -23,7 +23,7 @@ type Assistant struct {
 }
 
 // ErrAssistantLocked means an assistant's instructions can't be opened yet.
-var ErrAssistantLocked = errors.New("this assistant's instructions are locked: sign in with your password once so Kaffeprat can open them")
+var ErrAssistantLocked = errors.New("this assistant's instructions are locked: sign in with your password once so CoffeeTalk can open them")
 
 // ListAssistants returns a user's assistants.
 func (s *Store) ListAssistants(userID int64) ([]Assistant, error) {

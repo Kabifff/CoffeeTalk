@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package mcp
 
@@ -14,11 +14,11 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/Kabifff/Kaffeprat/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
 )
 
 // Most tool servers are started with npx (Node.js) or uvx (Python). If those aren't installed,
-// Kaffeprat downloads Bun (which can run Node.js packages) or uv (which installs Python and Python
+// CoffeeTalk downloads Bun (which can run Node.js packages) or uv (which installs Python and Python
 // packages by itself) into its own folder, the same way Jan does, so presets work out of the box.
 
 type rtInfo struct {
@@ -58,7 +58,7 @@ func runtimeFor(name string) (rtInfo, error) {
 
 func (m *Manager) runtimesDir() string { return filepath.Join(m.Dir, "runtimes") }
 
-// runtimeEnv keeps Bun's and uv's caches inside Kaffeprat's folder (so portable mode stays portable).
+// runtimeEnv keeps Bun's and uv's caches inside CoffeeTalk's folder (so portable mode stays portable).
 func (m *Manager) runtimeEnv() []string {
 	c := filepath.Join(m.runtimesDir(), "cache")
 	return []string{

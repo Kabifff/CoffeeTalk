@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.annotation.SuppressLint
@@ -14,7 +14,7 @@ import android.util.Base64
 import kotlin.concurrent.thread
 
 /**
- * The phone's microphone and voice for the Kaffeprat page.
+ * The phone's microphone and voice for the CoffeeTalk page.
  *
  * Web pages served over plain http (home Wi-Fi, Tailscale) aren't allowed to use the microphone,
  * so the app records here and hands the page 16 kHz audio in 80 ms pieces. Replies are spoken with

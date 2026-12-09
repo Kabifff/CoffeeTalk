@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import android.annotation.SuppressLint
@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 
 /**
  * Records one spoken question from the watch microphone: waits for you to start talking, and stops
- * when you pause. Returns 16 kHz mono WAV, which is what Kaffeprat's speech recognition wants.
+ * when you pause. Returns 16 kHz mono WAV, which is what CoffeeTalk's speech recognition wants.
  */
 class Recorder {
     @Volatile private var finishNow = false

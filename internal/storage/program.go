@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package storage
 
@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
 // MovedFromFile is left in the data folder after the portable program moves, so the copy that
@@ -21,26 +21,26 @@ import (
 const MovedFromFile = "moved-from.txt"
 
 // markerFiles mark a portable copy; they move with the program.
-var markerFiles = []string{"portable.txt", "Kaffeprat.portable"}
+var markerFiles = []string{"portable.txt", "CoffeeTalk.portable", config.LegacyPortableFile}
 
 // ProgramTarget checks a folder someone chose for the program and returns where it will actually
-// go: the folder itself if it's empty or new, otherwise a "Kaffeprat" folder inside it.
+// go: the folder itself if it's empty or new, otherwise a "CoffeeTalk" folder inside it.
 func ProgramTarget(cur, chosen, dataDir string) (string, error) {
 	chosen = strings.TrimSpace(chosen)
 	if chosen == "" || !filepath.IsAbs(chosen) {
-		return "", errors.New(`choose a full folder path, like D:\Programs\Kaffeprat`)
+		return "", errors.New(`choose a full folder path, like D:\Programs\CoffeeTalk`)
 	}
 	to := filepath.Clean(chosen)
 	if config.SameFolder(to, cur) {
-		return "", errors.New("Kaffeprat is already in that folder")
+		return "", errors.New("CoffeeTalk is already in that folder")
 	}
 	if entries, err := os.ReadDir(to); err == nil && len(entries) > 0 {
 		if hasProgram(to) {
-			return "", errors.New("that folder already has a copy of Kaffeprat in it; choose an empty folder")
+			return "", errors.New("that folder already has a copy of CoffeeTalk in it; choose an empty folder")
 		}
-		to = filepath.Join(to, "Kaffeprat")
+		to = filepath.Join(to, "CoffeeTalk")
 		if config.SameFolder(to, cur) {
-			return "", errors.New("Kaffeprat is already in that folder")
+			return "", errors.New("CoffeeTalk is already in that folder")
 		}
 		if entries, err := os.ReadDir(to); err == nil && len(entries) > 0 {
 			return "", fmt.Errorf("%s isn't empty; choose an empty folder", to)
@@ -48,7 +48,7 @@ func ProgramTarget(cur, chosen, dataDir string) (string, error) {
 	}
 	switch {
 	case config.Inside(to, cur):
-		return "", errors.New("choose a folder outside Kaffeprat's current folder")
+		return "", errors.New("choose a folder outside CoffeeTalk's current folder")
 	case config.SameFolder(to, dataDir) || config.Inside(to, dataDir):
 		return "", errors.New("choose a folder outside the data folder")
 	}
@@ -59,8 +59,12 @@ func ProgramTarget(cur, chosen, dataDir string) (string, error) {
 }
 
 func hasProgram(dir string) bool {
-	_, err := os.Stat(filepath.Join(dir, "Kaffeprat.exe"))
-	return err == nil
+	for _, name := range []string{"CoffeeTalk.exe", config.LegacyExe} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 func hasAnyPart(dir string) bool {
@@ -72,14 +76,14 @@ func hasAnyPart(dir string) bool {
 	return false
 }
 
-// writable makes the folder if needed and checks Kaffeprat can write in it.
+// writable makes the folder if needed and checks CoffeeTalk can write in it.
 func writable(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("couldn't make that folder: %w", err)
 	}
-	test := filepath.Join(dir, ".kaffeprat-write-test")
+	test := filepath.Join(dir, ".coffeetalk-write-test")
 	if err := os.WriteFile(test, []byte("ok"), 0o644); err != nil {
-		return errors.New("Kaffeprat can't write to that folder; choose one you own, like one in your user folder or on another drive")
+		return errors.New("CoffeeTalk can't write to that folder; choose one you own, like one in your user folder or on another drive")
 	}
 	_ = os.Remove(test)
 	return nil
@@ -194,4 +198,51 @@ func FinishProgramMove(dataDir, exeDir string) {
 		return // try again at the next start
 	}
 	_ = os.Remove(note)
+}
+
+// appDataNames are the things CoffeeTalk keeps in a data folder. Anything else in one is something
+// the person put there themselves, and is never deleted.
+var appDataNames = map[string]bool{"coffeetalk.db": true, "coffeetalk.db-wal": true, "coffeetalk.db-shm": true, "coffeetalk.db-journal": true,
+	"kaffeprat.db": true, "kaffeprat.db-wal": true, "kaffeprat.db-shm": true, "kaffeprat.db-journal": true, // from before the rename
+	"models": true, "engine": true, "tools": true, "voice-models": true, "whisper-engine": true, "runtimes": true,
+	"reports": true, "updates": true, "tailscale": true, "webview": true, "mcp-memory.jsonl": true,
+	"updated-from.txt": true, "temp": true, MovedFromFile: true}
+
+// RemoveAppData deletes a data folder's contents, but only things CoffeeTalk puts in one, and the
+// folder itself if that leaves it empty.
+func RemoveAppData(dir string) error {
+	return removeKnown(dir, appDataNames, "some files couldn't be deleted (maybe something still has them open): ")
+}
+
+// RemoveTempFolders deletes CoffeeTalk's own folders in a temporary files folder, and the folder
+// itself if that leaves it empty.
+func RemoveTempFolders(dir string) error {
+	return removeKnown(dir, map[string]bool{config.TempScratch: true, config.TempPartial: true, config.TempArchives: true, config.TempUpdates: true},
+		"some temporary files couldn't be deleted: ")
+}
+
+func removeKnown(dir string, known map[string]bool, errText string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	var firstErr error
+	for _, e := range entries {
+		if !known[e.Name()] {
+			continue // something the person put there themselves: leave it
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	if left, _ := os.ReadDir(dir); len(left) == 0 {
+		_ = os.Remove(dir)
+	}
+	if firstErr != nil {
+		return errors.New(errText + firstErr.Error())
+	}
+	return nil
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -20,15 +20,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/engine"
-	"github.com/Kabifff/Kaffeprat/internal/mcp"
-	"github.com/Kabifff/Kaffeprat/internal/mcp/mcptest"
-	"github.com/Kabifff/Kaffeprat/internal/models"
-	"github.com/Kabifff/Kaffeprat/internal/report"
-	"github.com/Kabifff/Kaffeprat/internal/store"
-	"github.com/Kabifff/Kaffeprat/internal/voice"
-	"github.com/Kabifff/Kaffeprat/web"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/engine"
+	"github.com/Kabifff/CoffeeTalk/internal/mcp"
+	"github.com/Kabifff/CoffeeTalk/internal/mcp/mcptest"
+	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/report"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/voice"
+	"github.com/Kabifff/CoffeeTalk/web"
 )
 
 // When KP_FAKE_LLAMA is set, the test binary pretends to be llama-server, so the engine
@@ -788,7 +788,7 @@ func TestMoveData(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dest, "models", "some-repo", "m.gguf")); string(b) != "weights" {
 		t.Fatal("model file not copied")
 	}
-	moved, err := store.Open(filepath.Join(dest, "kaffeprat.db"))
+	moved, err := store.Open(filepath.Join(dest, "coffeetalk.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -803,20 +803,20 @@ func TestMoveData(t *testing.T) {
 		t.Fatalf("saved data folder %q", got)
 	}
 
-	// Deleting the old copy removes only Kaffeprat's own files.
+	// Deleting the old copy removes only CoffeeTalk's own files.
 	old := t.TempDir()
-	os.WriteFile(filepath.Join(old, "kaffeprat.db"), []byte("x"), 0o644)
+	os.WriteFile(filepath.Join(old, "coffeetalk.db"), []byte("x"), 0o644)
 	os.MkdirAll(filepath.Join(old, "models"), 0o755)
 	os.WriteFile(filepath.Join(old, "my notes.txt"), []byte("mine"), 0o644)
 	h.st.SetSetting("storage.oldDir", old)
 	if code := admin.do("DELETE", "/api/storage/old", nil, nil); code != 200 {
 		t.Fatalf("delete old answered %d", code)
 	}
-	if _, err := os.Stat(filepath.Join(old, "kaffeprat.db")); err == nil {
+	if _, err := os.Stat(filepath.Join(old, "coffeetalk.db")); err == nil {
 		t.Fatal("old database still there")
 	}
 	if _, err := os.Stat(filepath.Join(old, "my notes.txt")); err != nil {
-		t.Fatal("a file Kaffeprat didn't make was deleted")
+		t.Fatal("a file CoffeeTalk didn't make was deleted")
 	}
 
 	// A fixed data folder (portable, --data) can't be moved from here.
@@ -868,7 +868,7 @@ func TestFolders(t *testing.T) {
 		t.Fatalf("first-run storage %d %+v", code, info)
 	}
 	// A form on another website can't send these (browsers only add the custom header for
-	// Kaffeprat's own page).
+	// CoffeeTalk's own page).
 	for _, path := range []string{"/api/storage/paths", "/api/setup"} {
 		resp, err := http.Post(h.ts.URL+path, "text/plain", strings.NewReader(`{"data":"/tmp/x","username":"evil","password":"coffee-and-radio"}`))
 		if err != nil {
@@ -913,7 +913,7 @@ func TestFolders(t *testing.T) {
 	os.MkdirAll(filepath.Dir(partial), 0o755)
 	os.WriteFile(partial, []byte("half a model"), 0o644)
 	os.Chtimes(partial, time.Now().Add(-time.Hour), time.Now().Add(-time.Hour)) // a paused download
-	newTemp := filepath.Join(t.TempDir(), "Kaffeprat temp")
+	newTemp := filepath.Join(t.TempDir(), "CoffeeTalk temp")
 	if code := admin.do("POST", "/api/storage/paths", map[string]string{"temp": newTemp}, nil); code != 202 {
 		t.Fatalf("temp change answered %d", code)
 	}

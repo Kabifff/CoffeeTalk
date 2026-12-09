@@ -5,13 +5,13 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 func TestUnderModels(t *testing.T) {
 	tests := []struct{ in, want string }{
-		{`C:\Users\x\AppData\Local\Kaffeprat\models\unsloth\g-GGUF\g.gguf`, "unsloth/g-GGUF/g.gguf"},
-		{"/home/x/.local/share/kaffeprat/models/org/r/m.gguf", "org/r/m.gguf"},
+		{`C:\Users\x\AppData\Local\CoffeeTalk\models\unsloth\g-GGUF\g.gguf`, "unsloth/g-GGUF/g.gguf"},
+		{"/home/x/.local/share/coffeetalk/models/org/r/m.gguf", "org/r/m.gguf"},
 		// The last "models" folder counts.
 		{`D:\Models\models\org\m.gguf`, "org/m.gguf"},
 		{`C:\Downloads\m.gguf`, ""},

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package update keeps Kaffeprat up to date from its GitHub Releases: it checks every few hours,
+// Package update keeps CoffeeTalk up to date from its GitHub Releases: it checks every few hours,
 // downloads the new version for this kind of install, checks the file's SHA-256, and installs it
-// when nobody is using Kaffeprat. The Android app updates itself the same way, from the phone side.
+// when nobody is using CoffeeTalk. The Android app updates itself the same way, from the phone side.
 package update
 
 import (
@@ -25,22 +25,22 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
 )
 
 // Repo is where releases come from.
-const Repo = "Kabifff/Kaffeprat"
+const Repo = "Kabifff/CoffeeTalk"
 
 // API is the GitHub address for the newest release (a variable so tests can point it elsewhere).
 var API = "https://api.github.com/repos/" + Repo + "/releases/latest"
 
 // Kinds of install.
 const (
-	KindInstaller = "installer" // Windows, installed with Kaffeprat-Setup
+	KindInstaller = "installer" // Windows, installed with CoffeeTalk-Setup
 	KindPortable  = "portable"  // Windows, the portable zip
 	KindAndroid   = "android"   // the phone app updates itself
-	KindOther     = "other"     // anything else: Kaffeprat says when there's a new version
+	KindOther     = "other"     // anything else: CoffeeTalk says when there's a new version
 )
 
 // Release is a published version.
@@ -92,7 +92,7 @@ type Manager struct {
 	st         Settings
 	// Busy reports whether now is a bad time to restart (a reply is being written, a download is running).
 	Busy func() bool
-	// Exit is called to quit Kaffeprat; after runs once everything has stopped.
+	// Exit is called to quit CoffeeTalk; after runs once everything has stopped.
 	Exit func(after func())
 	// Relaunch says how to reopen after updating: "window" or "tray".
 	Relaunch func() string
@@ -116,7 +116,7 @@ func New(opts config.Options, st Settings) *Manager {
 	return m
 }
 
-// DetectKind works out how this copy of Kaffeprat was installed.
+// DetectKind works out how this copy of CoffeeTalk was installed.
 func DetectKind(opts config.Options) string {
 	if opts.Mobile {
 		return KindAndroid
@@ -129,7 +129,7 @@ func DetectKind(opts config.Options) string {
 		return KindOther
 	}
 	dir := filepath.Dir(exe)
-	if exists(filepath.Join(dir, "portable.txt")) || exists(filepath.Join(dir, "Kaffeprat.portable")) {
+	if exists(filepath.Join(dir, "portable.txt")) || exists(filepath.Join(dir, "CoffeeTalk.portable")) || exists(filepath.Join(dir, config.LegacyPortableFile)) {
 		return KindPortable
 	}
 	if exists(filepath.Join(dir, "unins000.exe")) {
@@ -195,7 +195,7 @@ func (m *Manager) Nudge() {
 }
 
 // Start runs the background loop: check a minute after starting, then every six hours, and in
-// auto mode download and install updates when Kaffeprat isn't busy.
+// auto mode download and install updates when CoffeeTalk isn't busy.
 func (m *Manager) Start() {
 	if m.Kind == KindAndroid {
 		return
@@ -272,8 +272,8 @@ func (m *Manager) Check(ctx context.Context) (Status, error) {
 }
 
 var (
-	setupName    = regexp.MustCompile(`^Kaffeprat-Setup-.*\.exe$`)
-	portableName = regexp.MustCompile(`^Kaffeprat-Portable-.*-win-x64\.zip$`)
+	setupName    = regexp.MustCompile(`^CoffeeTalk-Setup-.*\.exe$`)
+	portableName = regexp.MustCompile(`^CoffeeTalk-Portable-.*-win-x64\.zip$`)
 )
 
 func fetchLatest(ctx context.Context, kind string) (*Release, error) {
@@ -357,24 +357,24 @@ func lookupSum(ctx context.Context, url, name string) string {
 func (m *Manager) updatesDir() string { return m.UpdatesDir }
 
 // GetInstaller downloads this version's installer from the Releases page and checks it against
-// its published checksum, to install Kaffeprat again into another folder.
+// its published checksum, to install CoffeeTalk again into another folder.
 func (m *Manager) GetInstaller(ctx context.Context, progress download.Progress) (string, error) {
 	if m.Kind != KindInstaller {
-		return "", errors.New("only an installed Kaffeprat is moved with the installer")
+		return "", errors.New("only an installed CoffeeTalk is moved with the installer")
 	}
 	if strings.Contains(config.Version, "-") {
-		return "", errors.New("this is a test build of Kaffeprat, so there's no installer for it on the Releases page; run a released installer and choose the new folder there")
+		return "", errors.New("this is a test build of CoffeeTalk, so there's no installer for it on the Releases page; run a released installer and choose the new folder there")
 	}
 	rel, err := fetchRelease(ctx, tagAPI("v"+config.Version), KindInstaller)
 	if err != nil {
-		return "", fmt.Errorf("couldn't get the installer for Kaffeprat %s: %w", config.Version, err)
+		return "", fmt.Errorf("couldn't get the installer for CoffeeTalk %s: %w", config.Version, err)
 	}
 	a := rel.Asset
 	if a == nil {
 		return "", errors.New("the Releases page has no installer for this version")
 	}
 	if len(a.SHA256) != 64 {
-		return "", errors.New("the installer for this version has no checksum, so Kaffeprat won't run it by itself")
+		return "", errors.New("the installer for this version has no checksum, so CoffeeTalk won't run it by itself")
 	}
 	if err := os.MkdirAll(m.updatesDir(), 0o755); err != nil {
 		return "", err
@@ -393,11 +393,11 @@ func (m *Manager) GetInstaller(ctx context.Context, progress download.Progress) 
 	return dest, nil
 }
 
-// ReinstallTo quits Kaffeprat and runs the installer quietly into dir. The installer moves the
-// shortcuts, removes the old program folder and starts Kaffeprat from the new one. Data stays put.
+// ReinstallTo quits CoffeeTalk and runs the installer quietly into dir. The installer moves the
+// shortcuts, removes the old program folder and starts CoffeeTalk from the new one. Data stays put.
 func (m *Manager) ReinstallTo(file, dir string) error {
 	if m.Exit == nil {
-		return errors.New("can't restart Kaffeprat from here")
+		return errors.New("can't restart CoffeeTalk from here")
 	}
 	relaunch := "tray"
 	if m.Relaunch != nil {
@@ -405,7 +405,7 @@ func (m *Manager) ReinstallTo(file, dir string) error {
 	}
 	// Same version, so no "updated" note; it just tidies the downloaded installer away afterwards.
 	_ = os.WriteFile(filepath.Join(m.DataDir, "updated-from.txt"), []byte(config.Version), 0o644)
-	log.Printf("Installing Kaffeprat again in %s", dir)
+	log.Printf("Installing CoffeeTalk again in %s", dir)
 	m.Exit(func() {
 		if err := runInstaller(file, relaunch, filepath.Join(m.updatesDir(), "install.log"), "/DIR="+dir); err != nil {
 			log.Println("moving the program:", err)
@@ -418,7 +418,7 @@ func (m *Manager) ReinstallTo(file, dir string) error {
 func (m *Manager) Download(ctx context.Context) error {
 	st := m.Status()
 	if !st.CanInstall {
-		return errors.New("this copy of Kaffeprat can't update itself; download the new version from GitHub")
+		return errors.New("this copy of CoffeeTalk can't update itself; download the new version from GitHub")
 	}
 	if st.Latest == nil || !st.Available {
 		return errors.New("there's no update to download")
@@ -428,7 +428,7 @@ func (m *Manager) Download(ctx context.Context) error {
 		return errors.New("the new release doesn't have a file for this kind of install yet")
 	}
 	if len(a.SHA256) != 64 {
-		return errors.New("the new release has no checksum, so Kaffeprat won't install it by itself")
+		return errors.New("the new release has no checksum, so CoffeeTalk won't install it by itself")
 	}
 	if st.State == "downloading" || st.State == "installing" {
 		return nil
@@ -477,7 +477,7 @@ func sumFile(p string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// Install quits Kaffeprat, puts the new version in place and starts it again.
+// Install quits CoffeeTalk, puts the new version in place and starts it again.
 func (m *Manager) Install() error {
 	m.mu.Lock()
 	file, ver := m.file, ""
@@ -515,12 +515,12 @@ func (m *Manager) Install() error {
 			}
 		}
 	default:
-		return errors.New("this copy of Kaffeprat can't update itself")
+		return errors.New("this copy of CoffeeTalk can't update itself")
 	}
 	_ = os.WriteFile(filepath.Join(m.DataDir, "updated-from.txt"), []byte(config.Version), 0o644)
-	log.Printf("Updating Kaffeprat %s to %s", config.Version, ver)
+	log.Printf("Updating CoffeeTalk %s to %s", config.Version, ver)
 	if m.Exit == nil {
-		return errors.New("can't restart Kaffeprat from here")
+		return errors.New("can't restart CoffeeTalk from here")
 	}
 	m.Exit(after)
 	return nil

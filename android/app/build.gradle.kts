@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -41,7 +41,7 @@ android {
         }
     }
 
-    // The Kaffeprat server and the llama.cpp engine are programs, packaged as lib*.so so Android
+    // The CoffeeTalk server and the llama.cpp engine are programs, packaged as lib*.so so Android
     // unpacks them to a folder where apps may run programs. They must stay unpacked and unstripped.
     packaging {
         jniLibs {
@@ -63,7 +63,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
-    // Talks to the Kaffeprat watch app (Wear OS Data Layer).
+    // Talks to the CoffeeTalk watch app (Wear OS Data Layer).
     implementation("com.google.android.gms:play-services-wearable:18.2.0")
     // Play services brings an old Fragment library; this newer one makes permission requests work right.
     implementation("androidx.fragment:fragment-ktx:1.8.5")

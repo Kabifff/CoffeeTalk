@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,14 +12,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/proc"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // Replies keep going when the page or app that asked goes away: a phone switching to another app,
 // a window minimized or closed to the tray, a watch screen turning off, a dropped connection. The
 // answer is still written and saved, every device sees it live, and the one that asked catches up
-// when it comes back. Only Stop (from any device that can write in the chat) or Kaffeprat closing
+// when it comes back. Only Stop (from any device that can write in the chat) or CoffeeTalk closing
 // ends a reply early. While any reply is being written, the computer is kept from going to sleep.
 
 type replyJobs struct {
@@ -87,7 +87,7 @@ func (j *replyJobs) stopAll() {
 	}
 }
 
-// StopReplies ends every reply being written (Kaffeprat is closing); what was written is saved.
+// StopReplies ends every reply being written (CoffeeTalk is closing); what was written is saved.
 func (s *Server) StopReplies() { s.jobs.stopAll() }
 
 // handleStopReply is the Stop button, from whichever device: the reply ends and what was written

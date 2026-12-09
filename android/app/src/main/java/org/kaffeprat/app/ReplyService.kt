@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.app.Notification
@@ -33,7 +33,7 @@ class ReplyService : Service() {
         )
         val note = Notification.Builder(this, channel)
             .setSmallIcon(android.R.drawable.stat_notify_chat)
-            .setContentTitle("Kaffeprat is working on a reply")
+            .setContentTitle("CoffeeTalk is working on a reply")
             .setContentText("Tap to return to your chat.")
             .setContentIntent(open)
             .setOnlyAlertOnce(true)

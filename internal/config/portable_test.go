@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package config
 
@@ -13,7 +13,7 @@ import (
 func TestPortableFolders(t *testing.T) {
 	exe := t.TempDir()
 	// The file as shipped: no folders written, so the usual ones are used.
-	os.WriteFile(filepath.Join(exe, "portable.txt"), []byte("This file tells Kaffeprat to keep all its data in the data folder beside it.\r\n"), 0o644)
+	os.WriteFile(filepath.Join(exe, "portable.txt"), []byte("This file tells CoffeeTalk to keep all its data in the data folder beside it.\r\n"), 0o644)
 	if d, tmp := ReadPortable(exe); d != "" || tmp != "" {
 		t.Fatalf("nothing written yet, got %q %q", d, tmp)
 	}
@@ -26,7 +26,7 @@ func TestPortableFolders(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(exe, "portable.txt"))
 	text := string(b)
-	if !strings.Contains(text, "This file tells Kaffeprat") || !strings.Contains(text, "data=my data") ||
+	if !strings.Contains(text, "This file tells CoffeeTalk") || !strings.Contains(text, "data=my data") ||
 		!strings.Contains(text, "temp="+filepath.Join(other, "scratch")) {
 		t.Fatalf("portable.txt:\n%s", text)
 	}

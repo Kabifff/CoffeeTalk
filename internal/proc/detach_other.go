@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 //go:build !windows
 
@@ -10,7 +10,7 @@ import (
 	"syscall"
 )
 
-// Detach lets a program keep running after Kaffeprat quits.
+// Detach lets a program keep running after CoffeeTalk quits.
 func Detach(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }

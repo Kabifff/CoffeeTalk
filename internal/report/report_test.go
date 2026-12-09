@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package report
 
@@ -33,9 +33,9 @@ func (s *mem) SetSetting(k, v string) error { s.mu.Lock(); s.m[k] = v; s.mu.Unlo
 
 func TestScrub(t *testing.T) {
 	in := `key kp_AbCdEf123456789 and kps_zzzzzzzzzzzz; Authorization: Bearer abcdefghijklmnop
-password=hunter2 token: "xyz" mail chris@example.com host kaffeprat.tail1234.ts.net
+password=hunter2 token: "xyz" mail chris@example.com host coffeetalk.tail1234.ts.net
 tunnel https://blue-sky-123.trycloudflare.com ip 192.168.1.20:11500 local 127.0.0.1:11500
-C:\Users\Chris\AppData\Local\Kaffeprat and /home/chris/.local/share`
+C:\Users\Chris\AppData\Local\CoffeeTalk and /home/chris/.local/share`
 	out := Scrub(in)
 	for _, bad := range []string{"kp_AbC", "kps_zz", "abcdefghijklmnop", "hunter2", "xyz", "chris@example.com", "tail1234", "blue-sky", "192.168.1.20", `Users\Chris`, "/home/chris"} {
 		if strings.Contains(out, bad) {
@@ -76,7 +76,7 @@ func TestAskModeKeepsUntilSent(t *testing.T) {
 	if err := m.Send(context.Background(), r.ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(m.Pending()) != 0 || len(got) != 1 || got[0].App != "Kaffeprat" || got[0].Kind != "crash" {
+	if len(m.Pending()) != 0 || len(got) != 1 || got[0].App != "CoffeeTalk" || got[0].Kind != "crash" {
 		t.Fatalf("after send: pending=%d got=%+v", len(m.Pending()), got)
 	}
 

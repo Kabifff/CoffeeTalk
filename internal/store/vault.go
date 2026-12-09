@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package store
 
@@ -34,17 +34,17 @@ import (
 //     key (assistants with the owner's account key). Names, times and models aren't.
 //
 // Keys are opened in memory when someone signs in with their password or a signed-in device makes
-// a request, and stay there until Kaffeprat closes, so replies can still be saved when the device
+// a request, and stay there until CoffeeTalk closes, so replies can still be saved when the device
 // that asked has gone away. A forgotten password can't be recovered: an admin can set a new one,
 // but chats nobody else can open are lost.
 
-// ErrLocked means a chat is encrypted and nobody who can open it has signed in since Kaffeprat started.
-var ErrLocked = errors.New("this chat is locked: its owner needs to sign in once so Kaffeprat can open it")
+// ErrLocked means a chat is encrypted and nobody who can open it has signed in since CoffeeTalk started.
+var ErrLocked = errors.New("this chat is locked: its owner needs to sign in once so CoffeeTalk can open it")
 
 // Shown in place of text that can't be opened yet.
 const (
 	LockedTitle = "🔒 Locked chat"
-	LockedText  = "🔒 Locked. Kaffeprat can open this once its owner signs in with their password."
+	LockedText  = "🔒 Locked. CoffeeTalk can open this once its owner signs in with their password."
 )
 
 const encPrefix = "kpe1:"
@@ -641,7 +641,7 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 }
 
 // ResetPassword is an admin setting a new password for someone. If that person's keys are open
-// (they've used Kaffeprat since it started), nothing is lost. Otherwise they get new keys:
+// (they've used CoffeeTalk since it started), nothing is lost. Otherwise they get new keys:
 // chats someone else can still open come back to them the next time that person signs in, and
 // the rest, along with their assistants' instructions, can't be opened again and are removed.
 // It returns how many chats were removed.

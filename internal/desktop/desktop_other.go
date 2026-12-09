@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 //go:build !windows
 
-// Package desktop gives Kaffeprat its own window on Windows. Elsewhere, open the address in a browser.
+// Package desktop gives CoffeeTalk its own window on Windows. Elsewhere, open the address in a browser.
 package desktop
 
-// Available is true where Kaffeprat can open its own window.
+// Available is true where CoffeeTalk can open its own window.
 const Available = false
 
 // ShowError has nothing to show outside Windows; errors go to the terminal.

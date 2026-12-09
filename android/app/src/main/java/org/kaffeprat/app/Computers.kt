@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.content.Context
@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /**
- * The Kaffeprat computers this phone uses. Everything runs on the computer: its models, tools and
+ * The CoffeeTalk computers this phone uses. Everything runs on the computer: its models, tools and
  * internet connection, and the chats are kept there. The phone only remembers how to reach it.
  *
  * A computer linked with a code (Account → Your phone and watch on the computer) has a sign-in of
@@ -101,10 +101,10 @@ object Computers {
 
     class Answer(val code: Int, val body: String) {
         fun json(): JSONObject = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
-        fun error(): String = json().optString("error").ifEmpty { "Kaffeprat answered $code" }
+        fun error(): String = json().optString("error").ifEmpty { "CoffeeTalk answered $code" }
     }
 
-    /** One request to a Kaffeprat computer. Throws IOException when it can't be reached at all. */
+    /** One request to a CoffeeTalk computer. Throws IOException when it can't be reached at all. */
     fun http(method: String, url: String, body: JSONObject? = null, token: String = "", timeout: Int = 6000): Answer {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
@@ -133,7 +133,7 @@ object Computers {
      * computer. Returns its place in the list. Throws IOException with a message to show.
      */
     fun link(ctx: Context, urls: List<String>, code: String, nameHint: String): Int {
-        var problem = "Couldn't reach the computer. Is it on, with Kaffeprat running, and can this phone reach it (same Wi-Fi, or Tailscale on)?"
+        var problem = "Couldn't reach the computer. Is it on, with CoffeeTalk running, and can this phone reach it (same Wi-Fi, or Tailscale on)?"
         for (u in urls.map { clean(it) }.distinct()) {
             val a = try {
                 http("POST", u + "api/link", JSONObject().put("code", code).put("device", Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL))
@@ -186,7 +186,7 @@ object Computers {
 
     private fun answers(url: String): Boolean = try {
         val a = http("GET", url + "api/status", timeout = 2500)
-        a.code == 200 && a.json().optString("name") == "Kaffeprat"
+        a.code == 200 && a.json().optString("name") == "CoffeeTalk"
     } catch (_: Exception) {
         false
     }
@@ -194,7 +194,7 @@ object Computers {
     /**
      * Finds an address of computer [index] that answers from where the phone is now (home Wi-Fi
      * first, then Tailscale, then Cloudflare), signs the app's browser in there, and refreshes the
-     * computer's details (a Cloudflare quick address changes when Kaffeprat restarts). Returns the
+     * computer's details (a Cloudflare quick address changes when CoffeeTalk restarts). Returns the
      * address, or null when none answers. Runs off the main thread.
      */
     fun pick(ctx: Context, index: Int): String? {

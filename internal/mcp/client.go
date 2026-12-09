@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package mcp
 
@@ -57,7 +57,7 @@ func (c *client) close() {
 	c.r.shutdown(errors.New("closed"))
 }
 
-// connect starts or reaches a server, introduces Kaffeprat, and reads its list of tools.
+// connect starts or reaches a server, introduces CoffeeTalk, and reads its list of tools.
 func (m *Manager) connect(ctx context.Context, cfg Config) (*client, error) {
 	r := newRPC()
 	cl := &client{cfg: cfg, r: r}
@@ -204,5 +204,5 @@ func friendly(err error) error {
 	return err
 }
 
-// expand fills in {data}, the Kaffeprat data folder, in commands and settings.
+// expand fills in {data}, the CoffeeTalk data folder, in commands and settings.
 func (m *Manager) expand(s string) string { return strings.ReplaceAll(s, "{data}", m.Dir) }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package download fetches large files with resume, progress and safe unpacking.
 package download
@@ -22,7 +22,7 @@ import (
 )
 
 // UserAgent is sent with every request.
-var UserAgent = "Kaffeprat (+https://github.com/Kabifff/Kaffeprat)"
+var UserAgent = "CoffeeTalk (+https://github.com/Kabifff/CoffeeTalk)"
 
 // Client is used for all downloads; no overall timeout because model files are large.
 var Client = &http.Client{Transport: &http.Transport{
@@ -67,7 +67,7 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 		return err
 	}
 	if old := dest + ".part"; old != part {
-		// Carry on with a download an older Kaffeprat started beside the file.
+		// Carry on with a download an older CoffeeTalk started beside the file.
 		if _, err := os.Stat(part); os.IsNotExist(err) {
 			if _, err := os.Stat(old); err == nil {
 				if Move(old, part) != nil {

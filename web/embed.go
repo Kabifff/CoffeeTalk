@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package web holds Kaffeprat's interface files, built into the program.
+// Package web holds CoffeeTalk's interface files, built into the program.
 package web
 
 import (

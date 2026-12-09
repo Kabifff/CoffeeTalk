@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package update
 
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
 func TestVersions(t *testing.T) {
@@ -61,7 +61,7 @@ func TestPortableUpdate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell script as the pretend new version")
 	}
-	// The pretend new version: a zip with Kaffeprat.exe (a script that leaves a note) and an engine.
+	// The pretend new version: a zip with CoffeeTalk.exe (a script that leaves a note) and an engine.
 	var zipBytes []byte
 	{
 		path := filepath.Join(t.TempDir(), "p.zip")
@@ -73,7 +73,7 @@ func TestPortableUpdate(t *testing.T) {
 			w, _ := zw.CreateHeader(h)
 			w.Write([]byte(body))
 		}
-		add("Kaffeprat.exe", "#!/bin/sh\necho \"$@\" > started.txt\n", 0o755)
+		add("CoffeeTalk.exe", "#!/bin/sh\necho \"$@\" > started.txt\n", 0o755)
 		add("engine/llama-server.exe", "new engine", 0o755)
 		add("README.txt", "new readme", 0o644)
 		zw.Close()
@@ -81,12 +81,12 @@ func TestPortableUpdate(t *testing.T) {
 		zipBytes, _ = os.ReadFile(path)
 	}
 	sum := sha256.Sum256(zipBytes)
-	name := "Kaffeprat-Portable-9.9.9-win-x64.zip"
+	name := "CoffeeTalk-Portable-9.9.9-win-x64.zip"
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/latest":
 			fmt.Fprintf(w, `{"tag_name":"v9.9.9","html_url":"https://example.com/r","body":"New things","assets":[
-				{"name":"Kaffeprat-Setup-9.9.9.exe","browser_download_url":"%[1]s/setup","size":10,"digest":"sha256:00"},
+				{"name":"CoffeeTalk-Setup-9.9.9.exe","browser_download_url":"%[1]s/setup","size":10,"digest":"sha256:00"},
 				{"name":%[2]q,"browser_download_url":"%[1]s/zip","size":%[3]d,"digest":"sha256:%[4]s"}]}`,
 				"http://"+r.Host, name, len(zipBytes), hex.EncodeToString(sum[:]))
 		case "/zip":
@@ -99,11 +99,11 @@ func TestPortableUpdate(t *testing.T) {
 	API = gh.URL + "/latest"
 
 	dir := t.TempDir() // the portable folder
-	os.WriteFile(filepath.Join(dir, "Kaffeprat.exe"), []byte("old program"), 0o755)
+	os.WriteFile(filepath.Join(dir, "CoffeeTalk.exe"), []byte("old program"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "engine"), 0o755)
 	os.WriteFile(filepath.Join(dir, "engine", "llama-server.exe"), []byte("old engine"), 0o755)
 	os.MkdirAll(filepath.Join(dir, "data"), 0o755)
-	os.WriteFile(filepath.Join(dir, "data", "kaffeprat.db"), []byte("my chats"), 0o644)
+	os.WriteFile(filepath.Join(dir, "data", "coffeetalk.db"), []byte("my chats"), 0o644)
 
 	st := &memSettings{m: map[string]string{}}
 	m := New(config.Options{DataDir: filepath.Join(dir, "data")}, st)
@@ -125,11 +125,11 @@ func TestPortableUpdate(t *testing.T) {
 	if err := m.Install(); err != nil {
 		t.Fatal(err)
 	}
-	(<-exited)() // what runs after Kaffeprat has stopped
+	(<-exited)() // what runs after CoffeeTalk has stopped
 	if b, _ := os.ReadFile(filepath.Join(dir, "engine", "llama-server.exe")); string(b) != "new engine" {
 		t.Fatalf("engine not replaced: %q", b)
 	}
-	if b, _ := os.ReadFile(filepath.Join(dir, "data", "kaffeprat.db")); string(b) != "my chats" {
+	if b, _ := os.ReadFile(filepath.Join(dir, "data", "coffeetalk.db")); string(b) != "my chats" {
 		t.Fatal("data folder was touched")
 	}
 	for i := 0; i < 50 && !exists(filepath.Join(dir, "started.txt")); i++ {
@@ -138,14 +138,14 @@ func TestPortableUpdate(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(dir, "started.txt")); string(b) != "--after-update=window\n" {
 		t.Fatalf("new version not started right: %q", b)
 	}
-	if !exists(filepath.Join(dir, "Kaffeprat.exe.old")) {
+	if !exists(filepath.Join(dir, "CoffeeTalk.exe.old")) {
 		t.Fatal("old version should be kept until the new one starts")
 	}
 	// The new version tidies up when it starts.
 	m2 := New(config.Options{DataDir: filepath.Join(dir, "data")}, st)
 	m2.Kind, m2.ExeDir = KindPortable, dir
 	m2.afterUpdate()
-	if exists(filepath.Join(dir, "Kaffeprat.exe.old")) || exists(filepath.Join(dir, "engine.old")) {
+	if exists(filepath.Join(dir, "CoffeeTalk.exe.old")) || exists(filepath.Join(dir, "engine.old")) {
 		t.Fatal("old files not removed")
 	}
 }
@@ -153,7 +153,7 @@ func TestPortableUpdate(t *testing.T) {
 func TestChecksumMismatchIsRefused(t *testing.T) {
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/latest" {
-			fmt.Fprintf(w, `{"tag_name":"v9.9.9","assets":[{"name":"Kaffeprat-Setup-9.9.9.exe","browser_download_url":"http://%s/f","size":4,"digest":"sha256:%064d"}]}`, r.Host, 0)
+			fmt.Fprintf(w, `{"tag_name":"v9.9.9","assets":[{"name":"CoffeeTalk-Setup-9.9.9.exe","browser_download_url":"http://%s/f","size":4,"digest":"sha256:%064d"}]}`, r.Host, 0)
 			return
 		}
 		w.Write([]byte("evil"))

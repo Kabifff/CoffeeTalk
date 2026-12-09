@@ -15,8 +15,8 @@
   "RT_MANIFEST": {
     "#1": {
       "0409": {
-        "identity": { "name": "Kaffeprat", "version": "" },
-        "description": "Kaffeprat",
+        "identity": { "name": "CoffeeTalk", "version": "" },
+        "description": "CoffeeTalk",
         "minimum-os": "win10",
         "execution-level": "as invoker",
         "ui-access": false,
@@ -41,12 +41,12 @@
         "info": {
           "0409": {
             "Comments": "Free, private AI chat that runs on your own computer. AGPL-3.0.",
-            "CompanyName": "Kaffeprat contributors",
-            "FileDescription": "Kaffeprat",
-            "InternalName": "Kaffeprat",
-            "LegalCopyright": "Copyright (C) 2026 Kabifff and the Kaffeprat contributors. AGPL-3.0-or-later.",
-            "OriginalFilename": "Kaffeprat.exe",
-            "ProductName": "Kaffeprat",
+            "CompanyName": "CoffeeTalk contributors",
+            "FileDescription": "CoffeeTalk",
+            "InternalName": "CoffeeTalk",
+            "LegalCopyright": "Copyright (C) 2026 Kabifff and the CoffeeTalk contributors. AGPL-3.0-or-later.",
+            "OriginalFilename": "CoffeeTalk.exe",
+            "ProductName": "CoffeeTalk",
             "ProductVersion": "0.1.0"
           }
         }

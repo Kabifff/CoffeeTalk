@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // resolveModel finds an installed model by ID or name; with fallback it uses the default model.
@@ -122,13 +122,13 @@ func (s *Server) handleOAIModels(w http.ResponseWriter, r *http.Request, u *stor
 	list, _ := s.St.ListModels()
 	data := []map[string]any{}
 	for _, m := range list {
-		data = append(data, map[string]any{"id": m.ID, "object": "model", "created": m.AddedAt, "owned_by": "kaffeprat", "name": m.Name})
+		data = append(data, map[string]any{"id": m.ID, "object": "model", "created": m.AddedAt, "owned_by": "coffeetalk", "name": m.Name})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
 }
 
 // --- Ollama-compatible API ---
-// Lets apps made for Ollama (Open WebUI, editor plugins, scripts) use Kaffeprat's models.
+// Lets apps made for Ollama (Open WebUI, editor plugins, scripts) use CoffeeTalk's models.
 // From this same computer it works without a key (like Ollama itself) unless turned off in Settings;
 // from anywhere else it needs an API key.
 
@@ -169,7 +169,7 @@ func (s *Server) handleOllamaPs(w http.ResponseWriter, r *http.Request) {
 	for _, run := range s.Eng.Status().Running {
 		if m, err := s.St.GetModel(run.ModelID); err == nil {
 			expires := run.LastUsed.Add(s.Eng.IdleTimeout)
-			if s.Eng.IdleTimeout == 0 { // kept loaded until Kaffeprat closes
+			if s.Eng.IdleTimeout == 0 { // kept loaded until CoffeeTalk closes
 				expires = run.LastUsed.AddDate(100, 0, 0)
 			}
 			out = append(out, map[string]any{"name": m.ID, "model": m.ID, "size": m.Size, "digest": m.ID, "details": ollamaDetails(*m),

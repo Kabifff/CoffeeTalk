@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package mcp
 
@@ -107,7 +107,7 @@ func (r *rpc) answer(m wire) {
 	case "ping":
 		out["result"] = map[string]any{}
 	default:
-		out["error"] = map[string]any{"code": -32601, "message": "Kaffeprat doesn't support " + m.Method}
+		out["error"] = map[string]any{"code": -32601, "message": "CoffeeTalk doesn't support " + m.Method}
 	}
 	b, _ := json.Marshal(out)
 	_ = r.send(context.Background(), b)
