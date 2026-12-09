@@ -18,6 +18,7 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **In your language:** English, Español, Français, Norsk and Deutsch. CoffeeTalk follows your device's language, or pick one in **Settings → Look and feel**.
 - **Chat about documents:** attach or drop in text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them.
+- **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
 - **Branch a chat** from any message to try a different direction without losing the original.
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
 - **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download.
