@@ -65,6 +65,7 @@ body {
   font: 15px/1.55 var(--sans);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
+  overflow-wrap: break-word; /* a long link or path wraps instead of running out of its box */
 }
 button, input, textarea, select { font: inherit; color: inherit; }
 a { color: var(--river); }
@@ -104,11 +105,12 @@ h3 { font-size: 1.12rem; }
 
 .field { display: grid; gap: .35em; margin-bottom: 1em; }
 .field > span { font-weight: 600; font-size: .92rem; }
-.field small, .hint { color: var(--muted); font-size: .85rem; }
+.field small, .hint { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .input, select.input, textarea.input {
   width: 100%; border: 1.5px solid var(--line); background: var(--card2);
   border-radius: 14px; padding: .65em .9em; outline: none; transition: border-color .15s, box-shadow .15s;
 }
+select.input { text-overflow: ellipsis; } /* a long choice ends in … rather than being cut off */
 .input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
 textarea.input { resize: vertical; min-height: 6em; }
 .row { display: flex; gap: .6em; align-items: center; flex-wrap: wrap; }
@@ -315,7 +317,7 @@ textarea.input { resize: vertical; min-height: 6em; }
 .code-box { font-family: var(--mono); font-size: .85rem; background: #13201A; color: #DDF7D9; padding: .8em 1em; border-radius: 12px; overflow-x: auto; white-space: pre; }
 .qr { background: #fff; padding: 10px; border-radius: 16px; display: inline-block; box-shadow: var(--shadow); }
 .qr img { display: block; width: 180px; height: 180px; image-rendering: pixelated; }
-.callout { border-radius: 16px; padding: .9em 1.1em; background: color-mix(in srgb, var(--gold) 16%, var(--card)); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
+.callout { overflow-wrap: anywhere; border-radius: 16px; padding: .9em 1.1em; background: color-mix(in srgb, var(--gold) 16%, var(--card)); border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); }
 .callout.green { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .callout.blue { background: color-mix(in srgb, var(--river) 12%, var(--card)); border-color: color-mix(in srgb, var(--river) 40%, transparent); }
 .folders .folder-part + .folder-part { margin-top: 1.1rem; padding-top: 1.1rem; border-top: 1px dashed var(--line); }
@@ -332,7 +334,7 @@ dialog::backdrop { background: rgba(15, 25, 18, .45); backdrop-filter: blur(3px)
 dialog .dlg { padding: 1.4rem; overflow-y: auto; max-height: calc(100vh - 2rem); }
 dialog .dlg h2 { margin-bottom: .8rem; }
 #toasts { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); display: grid; gap: .5rem; z-index: 100; width: min(460px, calc(100vw - 2rem)); pointer-events: none; }
-.toast { background: var(--ink); color: var(--bg); padding: .7em 1.1em; border-radius: 14px; box-shadow: var(--shadow-pop); font-weight: 600; animation: pop .25s ease; pointer-events: auto; }
+.toast { overflow-wrap: anywhere; background: var(--ink); color: var(--bg); padding: .7em 1.1em; border-radius: 14px; box-shadow: var(--shadow-pop); font-weight: 600; animation: pop .25s ease; pointer-events: auto; }
 .toast.err { background: var(--danger); color: #fff; }
 .toast.good { background: var(--accent-deep); color: #fff; }
 @keyframes pop { from { transform: translateY(12px); opacity: 0; } }
