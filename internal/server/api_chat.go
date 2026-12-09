@@ -471,6 +471,7 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	var tps float64
 	usedTools, finalAttempt := false, false
 	seen := make(map[string]bool)
+	var replyGuard, thinkGuard loopGuard
 	writeText := func(text string) {
 		content.WriteString(text)
 		segment.WriteString(text)
@@ -514,7 +515,13 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		}
 		before := segment.Len()
 		freshRound := reasoning.Len() > 0 // more thinking after a tool starts on a new paragraph
-		res, err := streamChat(ctx, runner.Base(), body, func(kind, text string) {
+		// A model stuck repeating itself is stopped here and cut back to one round of the loop.
+		roundCtx, endRound := context.WithCancel(ctx)
+		looped := false
+		res, err := streamChat(roundCtx, runner.Base(), body, func(kind, text string) {
+			if looped {
+				return
+			}
 			if kind == "reasoning" {
 				if freshRound && strings.TrimSpace(text) != "" {
 					text = "\n\n" + strings.TrimLeft(text, "\n")
@@ -522,17 +529,34 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 				}
 				reasoning.WriteString(text)
 				emit(event{Type: kind, Text: text})
+				if cut, ok := thinkGuard.looping(reasoning.String()); ok {
+					cutTo(&reasoning, cut)
+					looped = true
+					endRound()
+				}
 			} else {
 				writeText(text)
+				if cut, ok := replyGuard.looping(content.String()); ok {
+					had := content.Len()
+					cutTo(&content, cut)
+					cutTo(&segment, segment.Len()-(had-content.Len()))
+					looped = true
+					endRound()
+				}
 			}
 			s.Eng.Touch(mod.ID)
 		})
+		endRound()
 		tokens += res.tokens
 		if res.tps > 0 {
 			tps = res.tps
 		}
 		if ctx.Err() != nil {
 			writeText("\n\n*(stopped)*")
+			break
+		}
+		if looped {
+			writeText(loopNote)
 			break
 		}
 		empty := strings.TrimSpace(segment.String()[before:]) == ""
@@ -628,7 +652,10 @@ func titleFrom(history []store.Message) string {
 
 // allowed generation settings a chat can pass to the engine.
 var allowedParams = map[string]bool{"temperature": true, "top_p": true, "top_k": true, "min_p": true, "max_tokens": true,
-	"repeat_penalty": true, "presence_penalty": true, "frequency_penalty": true, "seed": true, "stop": true}
+	"repeat_penalty": true, "presence_penalty": true, "frequency_penalty": true, "seed": true, "stop": true,
+	// DRY ("don't repeat yourself"): llama.cpp's penalty on repeating whole passages. Off unless set,
+	// because it also makes copying long stretches (code being edited, quotes) harder.
+	"dry_multiplier": true}
 
 // voicePrompt is added when someone is talking out loud with CoffeeTalk.
 const voicePrompt = "The person is talking with you out loud, and your reply will be read aloud. Answer naturally in a few short sentences, like a friendly conversation. Don't use markdown, lists, tables, code blocks, links or emoji unless they ask for them."

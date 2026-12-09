@@ -129,6 +129,27 @@ func fakeLlama() {
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprintf(w, "data: %s\n\n", `{"choices":[{"delta":{"reasoning_content":"hmm"}}]}`)
+		// "looping": a small model stuck saying the same paragraph until the context runs out.
+		if strings.Contains(last, "looping") {
+			send := func(s string) {
+				for _, word := range strings.SplitAfter(s, " ") {
+					b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": word}}}})
+					fmt.Fprintf(w, "data: %s\n\n", b)
+				}
+				w.(http.Flusher).Flush()
+			}
+			send("Once upon a time on the east side of Saint Paul there was a radio that hummed all winter. ")
+			for i := 0; i < 300; i++ {
+				select {
+				case <-r.Context().Done():
+					return
+				default:
+				}
+				send("The operator turned the dial again, listening for the voice that had called the night before. The static rose and fell like breathing. He waited by the window, but the voice never sent a single word. ")
+			}
+			fmt.Fprint(w, "data: [DONE]\n\n")
+			return
+		}
 		// "slowly" in the question: a long answer, a word every 100 ms, like a real model.
 		slow := strings.Contains(last, "slowly")
 		if slow {
