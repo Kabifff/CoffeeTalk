@@ -306,8 +306,8 @@ object WatchUpdates {
                         info == null -> JSONObject().put("ok", false).put("error", "The newest CoffeeTalk release has no watch app.")
                         !Updater.newer(info.version, watchVersion) -> JSONObject().put("ok", false).put("current", true).put("version", info.version)
                         else -> {
-                            val f = File(File(ctx.cacheDir, "watch-updates"), "CoffeeTalk-${info.version}-wear-os.apk")
-                            f.parentFile?.listFiles()?.filter { it != f }?.forEach { it.delete() }
+                            // A fixed name (the version comes from the network); the checksum tells whether a copy is current.
+                            val f = File(File(ctx.cacheDir, "watch-updates"), "CoffeeTalk-wear-os.apk")
                             Updater.downloadChecked(info, f)
                             apk = f
                             JSONObject().put("ok", true).put("version", info.version).put("sha256", info.sha256).put("size", f.length())

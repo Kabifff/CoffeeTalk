@@ -176,10 +176,12 @@ object Updater {
         }
     }
 
-    private fun apkFile(ctx: Context, info: Info) = File(File(ctx.cacheDir, "updates"), "CoffeeTalk-${info.version}.apk")
+    // A fixed name: the release's version comes from the network, so it isn't part of a path.
+    // Whether a downloaded copy is the right one is told by its checksum.
+    private fun apkFile(ctx: Context) = File(File(ctx.cacheDir, "updates"), "CoffeeTalk-update.apk")
 
     private fun download(ctx: Context, info: Info) {
-        val f = apkFile(ctx, info)
+        val f = apkFile(ctx)
         if (f.exists() && sha256(f) == info.sha256) { state = "ready"; return }
         f.parentFile?.listFiles()?.forEach { it.delete() }
         state = "downloading"
@@ -219,7 +221,7 @@ object Updater {
      */
     fun install(ctx: Context): Boolean {
         val info = latest ?: return false
-        val f = apkFile(ctx, info)
+        val f = apkFile(ctx)
         if (state != "ready" || !f.exists()) return false
         if (!ctx.packageManager.canRequestPackageInstalls()) {
             ctx.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + ctx.packageName))
