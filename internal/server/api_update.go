@@ -53,7 +53,9 @@ func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, u *st
 		writeErr(w, http.StatusServiceUnavailable, "updates aren't available here")
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	// Not tied to this request: a phone that drops the connection mid-check (the screen going
+	// off, switching apps) would otherwise leave "context canceled" as the result for everyone.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
 	defer cancel()
 	st, err := s.Update.Check(ctx)
 	if err != nil {

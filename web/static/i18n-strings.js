@@ -454,7 +454,7 @@ Object.assign(window.KP_STRINGS, {
 });
 Object.assign(window.KP_STRINGS, {
   'The CoffeeTalk app updates itself on this phone.': ['La app de CoffeeTalk se actualiza sola en este teléfono.', 'L’app CoffeeTalk se met à jour toute seule sur ce téléphone.', 'CoffeeTalk-appen oppdaterer seg selv på denne telefonen.', 'Die CoffeeTalk-App aktualisiert sich auf diesem Handy selbst.'],
-  'Install updates by themselves (when nobody is chatting)': ['Instalar actualizaciones solas (cuando nadie está chateando)', 'Installer les mises à jour toutes seules (quand personne ne discute)', 'Installer oppdateringer av seg selv (når ingen chatter)', 'Updates selbst installieren (wenn niemand chattet)'],
+  'Install them when nobody is chatting': ['Instalarlas cuando nadie esté chateando', 'Les installer quand personne ne discute', 'Installer dem når ingen chatter', 'Installieren, wenn niemand chattet'],
   'Check for updates and tell me': ['Buscar actualizaciones y avisarme', 'Vérifier les mises à jour et me prévenir', 'Se etter oppdateringer og si fra', 'Nach Updates suchen und Bescheid geben'],
   'Download, but ask me before installing': ['Descargar, pero preguntarme antes de instalar', 'Télécharger, mais demander avant d’installer', 'Last ned, men spør før installering', 'Herunterladen, aber vor dem Installieren fragen'],
   'Don’t check': ['No buscar', 'Ne pas vérifier', 'Ikke sjekk', 'Nicht suchen'],

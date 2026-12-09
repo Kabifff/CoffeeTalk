@@ -2360,7 +2360,7 @@
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
     const mode = h('select', { class: 'input' },
-      h('option', { value: 'auto' }, u.canInstall ? 'Install updates by themselves (when nobody is chatting)' : 'Check for updates and tell me'),
+      h('option', { value: 'auto' }, u.canInstall ? 'Install them when nobody is chatting' : 'Check for updates and tell me'),
       h('option', { value: 'ask' }, 'Download, but ask me before installing'),
       h('option', { value: 'off' }, 'Don’t check'));
     mode.value = u.mode;
@@ -2376,7 +2376,7 @@
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
     box.replaceChildren(h('div', { class: 'card' },
-      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1 } }, line),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1, minWidth: 0 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,

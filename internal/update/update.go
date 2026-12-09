@@ -289,7 +289,7 @@ func fetchRelease(ctx context.Context, api, kind string) (*Release, error) {
 	req.Header.Set("User-Agent", download.UserAgent)
 	resp, err := download.Client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("couldn't reach GitHub: %w", err)
+		return nil, fmt.Errorf("couldn't reach GitHub: %w", download.Reason(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
