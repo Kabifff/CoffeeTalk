@@ -85,9 +85,13 @@ Root: HKCU; Subkey: "Software\CoffeeTalk"; ValueType: string; ValueName: "TempDi
 Root: HKCU; Subkey: "Software\CoffeeTalk"; ValueType: none; ValueName: "TempDir"; Flags: deletevalue; Check: ShouldClearTempDir
 
 [Run]
+; Setup turns on Windows' RedirectionGuard for itself (Inno Setup 6.7 and newer), and programs it
+; starts can inherit it, which stops uv's tool servers with error 448. Started as the original user,
+; CoffeeTalk doesn't get it (or administrator rights) from an all-users install; otherwise it
+; restarts itself from the desktop when it finds it on (cmd/coffeetalk/guard.go).
 Filename: "{app}\CoffeeTalk.exe"; Description: "Open CoffeeTalk now"; Flags: nowait postinstall skipifsilent
 ; After an automatic update (a silent install), start CoffeeTalk again the way it was: window or tray.
-Filename: "{app}\CoffeeTalk.exe"; Parameters: "--after-update={param:RELAUNCH|tray}"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\CoffeeTalk.exe"; Parameters: "--after-update={param:RELAUNCH|tray}"; Flags: nowait runasoriginaluser; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM CoffeeTalk.exe /F"; Flags: runhidden; RunOnceId: "StopCoffeeTalk"
