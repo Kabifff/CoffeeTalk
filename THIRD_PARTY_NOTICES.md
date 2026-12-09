@@ -22,6 +22,8 @@ It builds on these open-source projects, each under its own license:
 | [marked](https://github.com/markedjs/marked) | Showing formatted replies | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Keeping formatted replies safe | Apache-2.0 or MPL-2.0 |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Pairing QR codes | MIT |
+| [Piper](https://github.com/OHF-Voice/piper1-gpl) (`piper-tts`, not bundled: uv downloads it when an admin adds a natural voice) | Natural voices | GPL-3.0 |
+| [Piper voices](https://huggingface.co/rhasspy/piper-voices) (not bundled: downloaded when chosen) | Kristin, John and Cori (public domain), Dave, Talesyntese, Thorsten and Kerstin (CC0), Ald (Unlicense), Siwis (CC BY 4.0) | As listed |
 | [AndroidX](https://developer.android.com/jetpack/androidx) (core, activity, webkit, Compose for Wear OS, Wear Tiles) | The Android phone and watch apps | Apache-2.0 |
 | [Google Play services Wearable](https://developers.google.com/android/guides/overview) | Linking the phone and watch apps | Android SDK License (not open source; part of Android's standard watch support) |
 | [Kotlin coroutines](https://github.com/Kotlin/kotlinx.coroutines) | The watch app | Apache-2.0 |

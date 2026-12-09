@@ -39,6 +39,7 @@ type Server struct {
 	Models  *models.Manager
 	Remote  *remote.Manager
 	Voice   *voice.Manager
+	Speech  *voice.Speech // natural voices
 	MCP     *mcp.Manager
 	Update  *update.Manager
 	Reports *report.Manager
@@ -161,6 +162,9 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/voice/engine", s.admin(s.voiceOn(s.handleVoiceEngine)))
 	m.HandleFunc("POST /api/voice/transcribe", s.apiUser(s.voiceOn(s.handleTranscribe)))
 	m.HandleFunc("POST /api/voice/ask", s.apiUser(s.handleVoiceAsk)) // typed questions work without voice
+	m.HandleFunc("GET /api/voice/speech", s.apiUser(s.handleSpeechStatus))
+	m.HandleFunc("PUT /api/voice/speech", s.admin(s.handleSpeechSettings))
+	m.HandleFunc("POST /api/voice/speak", s.apiUser(s.handleSpeak))
 	// Tools (MCP servers): admins set them up, people use them in chats
 	m.HandleFunc("GET /api/mcp", s.admin(s.mcpOn(s.handleMCP)))
 	m.HandleFunc("PUT /api/mcp", s.admin(s.mcpOn(s.handleSaveMCP)))

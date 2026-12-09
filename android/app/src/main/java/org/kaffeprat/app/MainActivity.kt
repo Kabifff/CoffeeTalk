@@ -98,6 +98,9 @@ class MainActivity : ComponentActivity() {
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             setSupportMultipleWindows(false)
+            // Replies read in a natural voice play as audio from the page, also when a voice chat
+            // started with "Hey CoffeeTalk" rather than a tap.
+            mediaPlaybackRequiresUserGesture = false
             userAgentString = "$userAgentString KaffepratAndroid/${BuildConfig.VERSION_NAME}"
         }
         web.addJavascriptInterface(Bridge(), "KaffepratApp")

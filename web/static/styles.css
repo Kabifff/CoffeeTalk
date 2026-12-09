@@ -478,3 +478,9 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .spinner { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: kp-spin .8s linear infinite; flex: none; }
 @keyframes kp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* Settings → Voice: natural voices */
+.voice-lang { margin-top: .9rem; }
+.voice-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .45rem 0; border-top: 1px solid var(--line); }
+.voice-row .grow { flex: 1; min-width: 12rem; }
+.voice-row .pill { margin-left: .4rem; }
