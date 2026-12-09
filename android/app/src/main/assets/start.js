@@ -1,4 +1,4 @@
-// Kaffeprat phone start screen. SPDX-License-Identifier: AGPL-3.0-or-later
+// CoffeeTalk phone start screen. SPDX-License-Identifier: AGPL-3.0-or-later
 'use strict';
 (() => {
   const app = window.KaffepratApp;
@@ -12,7 +12,7 @@
     if (text) n.append(el('div', 'notice ' + (kind || ''), text));
   }
   if (params.get('error')) notice(params.get('error'), 'err');
-  if (params.get('added')) notice('Saved ' + params.get('added') + '. Tap Open, then sign in with your Kaffeprat username and password.', 'good');
+  if (params.get('added')) notice('Saved ' + params.get('added') + '. Tap Open, then sign in with your CoffeeTalk username and password.', 'good');
   if (params.get('linking')) notice('Linking this phone to ' + params.get('linking') + '…');
   if (params.get('connecting')) notice('Connecting to ' + params.get('connecting') + '…');
 
@@ -142,7 +142,7 @@
   }
   $('#auto').checked = info.autoConnect !== false;
   $('#auto').addEventListener('change', (e) => app.setAutoConnect(e.target.checked));
-  $('#about').textContent = 'Kaffeprat ' + (info.version || '') + ' · free and open source (AGPL-3.0) · made in Saint Paul.';
+  $('#about').textContent = 'CoffeeTalk ' + (info.version || '') + ' · free and open source (AGPL-3.0) · made in Saint Paul.';
 
   // Updates: the app checks GitHub Releases and installs new versions (Android asks the first time).
   function drawUpdate() {
@@ -150,13 +150,13 @@
     try { u = JSON.parse(app.updateStatus()); } catch (_) { return; }
     $('#update-mode').value = u.mode || 'auto';
     const pct = Math.round((u.progress || 0) * 100);
-    let line = 'You have Kaffeprat ' + u.current + '.';
+    let line = 'You have CoffeeTalk ' + u.current + '.';
     if (u.state === 'checking') line = 'Checking for updates…';
-    else if (u.state === 'downloading') line = 'Downloading Kaffeprat ' + u.latest + '… ' + pct + '%';
-    else if (u.state === 'installing') line = 'Installing Kaffeprat ' + u.latest + '…';
-    else if (u.available && u.state === 'ready') line = 'Kaffeprat ' + u.latest + ' is ready to install (you have ' + u.current + ').';
-    else if (u.available) line = 'Kaffeprat ' + u.latest + ' is available (you have ' + u.current + ').';
-    else if (u.latest) line = 'Kaffeprat ' + u.current + ' is the newest version.';
+    else if (u.state === 'downloading') line = 'Downloading CoffeeTalk ' + u.latest + '… ' + pct + '%';
+    else if (u.state === 'installing') line = 'Installing CoffeeTalk ' + u.latest + '…';
+    else if (u.available && u.state === 'ready') line = 'CoffeeTalk ' + u.latest + ' is ready to install (you have ' + u.current + ').';
+    else if (u.available) line = 'CoffeeTalk ' + u.latest + ' is available (you have ' + u.current + ').';
+    else if (u.latest) line = 'CoffeeTalk ' + u.current + ' is the newest version.';
     if (u.state === 'error' && u.error) line = u.error;
     $('#update-line').textContent = line;
     $('#update-install').hidden = !u.available || u.state === 'downloading' || u.state === 'installing';
@@ -196,7 +196,7 @@
   function emailInstead(retry, email) {
     notice('');
     const n = el('div', 'notice err');
-    n.append(document.createTextNode('Kaffeprat’s report service couldn’t be reached. '));
+    n.append(document.createTextNode('CoffeeTalk’s report service couldn’t be reached. '));
     const b = el('button', 'btn small', 'Send it by email instead');
     b.addEventListener('click', email);
     const again = el('button', 'btn small', 'Try again');

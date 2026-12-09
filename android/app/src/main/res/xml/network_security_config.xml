@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later
-     Kaffeprat connects to your own computers. Plain http is allowed because those connections are
+     CoffeeTalk connects to your own computers. Plain http is allowed because those connections are
      usually on your home Wi-Fi, inside Tailscale (already encrypted), or to the server on this phone.
      Cloudflare Tunnel addresses are always https. -->
 <network-security-config>

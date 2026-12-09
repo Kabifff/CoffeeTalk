@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import android.content.Context
@@ -17,9 +17,9 @@ import java.net.URI
 import java.net.URL
 
 /**
- * Signing the watch in to a Kaffeprat computer, two ways:
+ * Signing the watch in to a CoffeeTalk computer, two ways:
  * - with the phone: the watch asks the phone, and the phone sends a watch key for every computer it's signed in to;
- * - on the watch: type the computer's address and a link code from Kaffeprat on the computer
+ * - on the watch: type the computer's address and a link code from CoffeeTalk on the computer
  *   (Account → Link a phone or watch). The watch trades the code for a sign-in, makes its own
  *   long-lived watch key with it, then signs that short sign-in out again.
  */
@@ -97,10 +97,10 @@ object SignIn {
             }
             val json = runCatching { JSONObject(text) }.getOrNull()
             if (code !in 200..299) {
-                val msg = json?.optString("error")?.ifEmpty { null } ?: "Kaffeprat answered $code"
+                val msg = json?.optString("error")?.ifEmpty { null } ?: "CoffeeTalk answered $code"
                 throw IOException(msg.replaceFirstChar { it.uppercase() } + ".")
             }
-            return json ?: throw IOException("That address answered, but it isn't Kaffeprat.")
+            return json ?: throw IOException("That address answered, but it isn't CoffeeTalk.")
         } finally {
             c.disconnect()
         }
@@ -118,7 +118,7 @@ object SignIn {
         val channel = try {
             cc.openChannel(phone.id, Saved.SETUP_PATH).await()
         } catch (e: Exception) {
-            throw IOException("Couldn't talk to Kaffeprat on your phone. Is it installed there?")
+            throw IOException("Couldn't talk to CoffeeTalk on your phone. Is it installed there?")
         }
         try {
             val input = cc.getInputStream(channel).await()
@@ -132,7 +132,7 @@ object SignIn {
                     }, "kaffeprat-phone-setup").apply { isDaemon = true }.start()
                 }
             }
-            if (text.isBlank()) throw IOException("Your phone didn't answer. Update Kaffeprat on your phone, then try again.")
+            if (text.isBlank()) throw IOException("Your phone didn't answer. Update CoffeeTalk on your phone, then try again.")
             val r = JSONObject(text)
             if (!r.optBoolean("ok")) throw IOException(r.optString("error").ifEmpty { "Your phone couldn't set up the watch." })
             return r.optInt("count", 1)

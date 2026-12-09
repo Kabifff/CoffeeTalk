@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Kaffeprat: free, private AI chat that runs on your own computer.
+// CoffeeTalk: free, private AI chat that runs on your own computer.
 package main
 
 import (
@@ -23,38 +23,38 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/auth"
-	"github.com/Kabifff/Kaffeprat/internal/config"
-	"github.com/Kabifff/Kaffeprat/internal/desktop"
-	"github.com/Kabifff/Kaffeprat/internal/download"
-	"github.com/Kabifff/Kaffeprat/internal/engine"
-	"github.com/Kabifff/Kaffeprat/internal/mcp"
-	"github.com/Kabifff/Kaffeprat/internal/models"
-	"github.com/Kabifff/Kaffeprat/internal/proc"
-	"github.com/Kabifff/Kaffeprat/internal/remote"
-	"github.com/Kabifff/Kaffeprat/internal/report"
-	"github.com/Kabifff/Kaffeprat/internal/server"
-	"github.com/Kabifff/Kaffeprat/internal/storage"
-	"github.com/Kabifff/Kaffeprat/internal/store"
-	"github.com/Kabifff/Kaffeprat/internal/update"
-	"github.com/Kabifff/Kaffeprat/internal/voice"
-	"github.com/Kabifff/Kaffeprat/web"
+	"github.com/Kabifff/CoffeeTalk/internal/auth"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/desktop"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/engine"
+	"github.com/Kabifff/CoffeeTalk/internal/mcp"
+	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/remote"
+	"github.com/Kabifff/CoffeeTalk/internal/report"
+	"github.com/Kabifff/CoffeeTalk/internal/server"
+	"github.com/Kabifff/CoffeeTalk/internal/storage"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/update"
+	"github.com/Kabifff/CoffeeTalk/internal/voice"
+	"github.com/Kabifff/CoffeeTalk/web"
 )
 
-// DefaultPort is where Kaffeprat listens on this computer.
+// DefaultPort is where CoffeeTalk listens on this computer.
 const DefaultPort = 11500
 
-const usage = `Kaffeprat %s — free, private AI chat on your own computer.
+const usage = `CoffeeTalk %s — free, private AI chat on your own computer.
 
 Usage:
-  kaffeprat                    Start (opens the app window on Windows)
-  kaffeprat serve              Start the server only (no window)
-  kaffeprat models             List the free model catalog and installed models
-  kaffeprat pull <model-id>    Download a model from the catalog (e.g. qwen3.5-9b)
-  kaffeprat engine [type]      Install or update the llama.cpp engine
-  kaffeprat launch claude      Run Claude Code using your Kaffeprat models
-  kaffeprat reset-password <username>
-  kaffeprat version
+  coffeetalk                    Start (opens the app window on Windows)
+  coffeetalk serve              Start the server only (no window)
+  coffeetalk models             List the free model catalog and installed models
+  coffeetalk pull <model-id>    Download a model from the catalog (e.g. qwen3.5-9b)
+  coffeetalk engine [type]      Install or update the llama.cpp engine
+  coffeetalk launch claude      Run Claude Code using your CoffeeTalk models
+  coffeetalk reset-password <username>
+  coffeetalk version
 
 Options (put them before the command):
 `
@@ -71,7 +71,7 @@ type app struct {
 	upd    *update.Manager
 	rep    *report.Manager
 	port   int
-	// trayOnly starts with just the tray icon (used when Kaffeprat starts with Windows).
+	// trayOnly starts with just the tray icon (used when CoffeeTalk starts with Windows).
 	trayOnly bool
 	// quit ends a window-less run early (for an update); afterExit runs once everything has stopped.
 	quit      chan struct{}
@@ -97,14 +97,15 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	config.MigrateSaved() // folder choices saved under the old name
 	if !opts.Portable {
 		opts.Portable = config.IsPortable()
 	}
-	// The portable version keeps its folder choices in portable.txt, so KAFFEPRAT_HOME doesn't fix them.
-	opts.DataFixed = opts.DataDir != "" || opts.Mobile || (!opts.Portable && os.Getenv("KAFFEPRAT_HOME") != "")
-	// With a data folder from --data or KAFFEPRAT_HOME, temporary files always follow it (a test
+	// The portable version keeps its folder choices in portable.txt, so COFFEETALK_HOME doesn't fix them.
+	opts.DataFixed = opts.DataDir != "" || opts.Mobile || (!opts.Portable && config.Env("HOME") != "")
+	// With a data folder from --data or COFFEETALK_HOME, temporary files always follow it (a test
 	// copy never shares the installed copy's), so they can't be changed from Settings either.
-	opts.TempFixed = opts.TempDir != "" || opts.Mobile || os.Getenv("KAFFEPRAT_TEMP") != "" || (opts.DataFixed && !opts.Portable)
+	opts.TempFixed = opts.TempDir != "" || opts.Mobile || config.Env("TEMP") != "" || (opts.DataFixed && !opts.Portable)
 	if opts.DataDir == "" {
 		opts.DataDir = config.DefaultDataDir(opts.Portable)
 	}
@@ -120,6 +121,14 @@ func main() {
 	if opts.Listen == "" {
 		opts.Listen = "127.0.0.1:" + strconv.Itoa(DefaultPort)
 	}
+	// A data folder from before the rename: its database becomes coffeetalk.db.
+	if err := config.MigrateDB(opts.DataDir); err != nil {
+		log.Printf("Couldn't rename the database to %s: %v", config.DBName, err)
+	}
+	if flag.Arg(0) == "uninstall-cleanup" { // run by the uninstaller
+		uninstallCleanup(opts)
+		return
+	}
 	if err := os.MkdirAll(opts.DataDir, 0o755); err != nil {
 		fatal(err)
 	}
@@ -133,7 +142,7 @@ func main() {
 		}
 	}
 	proc.UseTemp(opts.ScratchDir())
-	// Minimized or in the tray, Kaffeprat keeps thinking at full speed (Windows 11 slows down
+	// Minimized or in the tray, CoffeeTalk keeps thinking at full speed (Windows 11 slows down
 	// programs with no window showing unless they ask it not to).
 	proc.NoThrottle(os.Getpid())
 	download.PartDir = opts.PartialDir()
@@ -142,7 +151,7 @@ func main() {
 	cmd := flag.Arg(0)
 	switch cmd {
 	case "version":
-		fmt.Println("Kaffeprat", config.Version)
+		fmt.Println("CoffeeTalk", config.Version)
 		return
 	case "help", "-h", "--help":
 		flag.Usage()
@@ -181,8 +190,8 @@ func main() {
 
 func fatal(err error) {
 	log.SetFlags(0)
-	desktop.ShowError("Kaffeprat", err.Error())
-	log.Fatal("Kaffeprat: ", err)
+	desktop.ShowError("CoffeeTalk", err.Error())
+	log.Fatal("CoffeeTalk: ", err)
 }
 
 func open(opts config.Options) (*app, error) {
@@ -247,7 +256,7 @@ func (a *app) run(withWindow bool) error {
 				desktop.OpenWindowOnly("http://"+a.opts.Listen+"/", a.opts.DataDir)
 				return nil
 			}
-			return errors.New("Kaffeprat is already running at http://" + a.opts.Listen)
+			return errors.New("CoffeeTalk is already running at http://" + a.opts.Listen)
 		}
 		return fmt.Errorf("couldn't listen on %s: %w", a.opts.Listen, err)
 	}
@@ -264,7 +273,7 @@ func (a *app) run(withWindow bool) error {
 		}
 	}()
 	url := "http://" + a.opts.Listen + "/"
-	log.Printf("Kaffeprat %s is running at %s (data: %s, temporary files: %s)", config.Version, url, a.opts.DataDir, a.opts.TempDir)
+	log.Printf("CoffeeTalk %s is running at %s (data: %s, temporary files: %s)", config.Version, url, a.opts.DataDir, a.opts.TempDir)
 	go func() {
 		storage.TidyTemp(a.opts.TempDir, a.opts.DataDir)
 		storage.FinishProgramMove(a.opts.DataDir, config.ExeDir()) // after the portable program moved
@@ -279,7 +288,7 @@ func (a *app) run(withWindow bool) error {
 		}
 	}
 	a.upd.Start()
-	// restartFrom quits and starts Kaffeprat again: the same program, or exe after the portable
+	// restartFrom quits and starts CoffeeTalk again: the same program, or exe after the portable
 	// program has been copied to a new folder.
 	restartFrom := func(exe string) {
 		mode := "window"
@@ -296,7 +305,7 @@ func (a *app) run(withWindow bool) error {
 				err = proc.StartProgram(exe, args)
 			}
 			if err != nil {
-				log.Println("couldn't start Kaffeprat again:", err)
+				log.Println("couldn't start CoffeeTalk again:", err)
 			}
 		})
 	}
@@ -385,7 +394,7 @@ func (a *app) listModels() {
 
 func (a *app) pull(id string) {
 	if id == "" {
-		fatal(errors.New("say which model, e.g. kaffeprat pull qwen3.5-9b (see kaffeprat models)"))
+		fatal(errors.New("say which model, e.g. coffeetalk pull qwen3.5-9b (see coffeetalk models)"))
 	}
 	req := models.Request{CatalogID: id}
 	if strings.Contains(id, "/") { // owner/repo/file.gguf
@@ -468,7 +477,7 @@ func (a *app) resetPassword(username string) {
 	// get new ones. Chats only they could open can't be opened again.
 	if n := a.st.ChatsLostOnReset(u.ID); n > 0 {
 		fmt.Printf("%s has %d chats that only their old password can open. A new password removes them for good.\n", u.Username, n)
-		fmt.Println("If Kaffeprat is running and they have used it since it started, set the password in Settings → Accounts instead: nothing is lost there.")
+		fmt.Println("If CoffeeTalk is running and they have used it since it started, set the password in Settings → Accounts instead: nothing is lost there.")
 		fmt.Printf("Type %s to go ahead: ", u.Username)
 		var answer string
 		_, _ = fmt.Scanln(&answer)
@@ -488,7 +497,7 @@ func (a *app) resetPassword(username string) {
 	fmt.Printf("New password for %s: %s\nSign in and change it under Account.\n", u.Username, pw)
 }
 
-// platformName says which kind of Kaffeprat this is, for crash and bug reports.
+// platformName says which kind of CoffeeTalk this is, for crash and bug reports.
 func platformName(opts config.Options) string {
 	switch update.DetectKind(opts) {
 	case update.KindInstaller:

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package models handles the free model catalog, Hugging Face search, downloads and imports.
 package models
@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/download"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 //go:embed catalog.json
@@ -260,7 +260,7 @@ func pathEscape(p string) string {
 	return strings.Join(parts, "/")
 }
 
-// Delete removes an installed model and, if Kaffeprat downloaded it, its files.
+// Delete removes an installed model and, if CoffeeTalk downloaded it, its files.
 func (m *Manager) Delete(id string) error {
 	mod, err := m.st.GetModel(id)
 	if err != nil {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import android.content.Context
@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * A Kaffeprat computer the phone has set the watch up for: its addresses (home Wi-Fi, Tailscale,
+ * A CoffeeTalk computer the phone has set the watch up for: its addresses (home Wi-Fi, Tailscale,
  * Cloudflare), the watch's key, and whose account that key is for.
  */
 data class Server(
@@ -93,7 +93,7 @@ object Saved {
 
     fun setPhoneVersion(ctx: Context, v: String) = prefs(ctx).edit().putString("phoneVersion", v).apply()
 
-    /** "0.2.1" when the phone has a newer Kaffeprat than this watch, otherwise "". */
+    /** "0.2.1" when the phone has a newer CoffeeTalk than this watch, otherwise "". */
     fun watchUpdate(ctx: Context): String {
         val phone = prefs(ctx).getString("phoneVersion", "") ?: ""
         val mine = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull() ?: ""

@@ -1,4 +1,4 @@
-/* Kaffeprat — bright St. Paul Mesh colors. SPDX-License-Identifier: AGPL-3.0-or-later */
+/* CoffeeTalk — bright St. Paul Mesh colors. SPDX-License-Identifier: AGPL-3.0-or-later */
 :root {
   --bg: #FFF7EA;
   --bg2: #FFEED4;
@@ -467,3 +467,14 @@ details.more[open] { padding-bottom: .4em; }
 .help-body li { margin: .3em 0; }
 .help-keys td { padding: .3em 1em .3em 0; }
 kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-radius: 6px; background: var(--bg2); box-shadow: inset 0 -2px 0 var(--line); white-space: nowrap; }
+
+/* Above the message box: no model loaded, loading, or which one is loaded */
+.model-bar { max-width: 860px; margin: 0 auto; }
+.model-bar:empty { display: none; }
+.model-note { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; padding: .6em .9em; margin-bottom: .5rem; font-size: .9rem; }
+.model-note .grow, .model-loaded .grow { flex: 1; min-width: 12em; }
+.model-loaded { display: flex; align-items: center; gap: .6em; margin-bottom: .35rem; padding: 0 .4em; font-size: .8rem; color: var(--muted); }
+.model-loaded .btn.small { font-size: .75rem; padding: .2em .7em; }
+.spinner { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: kp-spin .8s linear infinite; flex: none; }
+@keyframes kp-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }

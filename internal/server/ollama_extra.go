@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/models"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // The rest of Ollama's API that apps such as Open WebUI use: pulling and deleting models,

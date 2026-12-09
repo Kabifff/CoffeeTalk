@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package server
 
@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/report"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/report"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
-// recoverPanics keeps one broken request from taking Kaffeprat down, and notes it as a crash.
+// recoverPanics keeps one broken request from taking CoffeeTalk down, and notes it as a crash.
 func (s *Server) recoverPanics(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
@@ -32,7 +32,7 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 			if s.Reports != nil {
 				s.Reports.Crash(fmt.Sprintf("panic: %v (%s %s)", v, r.Method, routeOf(r.URL.Path)), stack)
 			}
-			writeErr(w, http.StatusInternalServerError, "something went wrong inside Kaffeprat")
+			writeErr(w, http.StatusInternalServerError, "something went wrong inside CoffeeTalk")
 		}()
 		next.ServeHTTP(w, r)
 	})

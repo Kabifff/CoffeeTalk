@@ -1,9 +1,9 @@
 # Build output
 /dist/
-/kaffeprat
+/coffeetalk
 *.exe
 *.syso
-cmd/kaffeprat/rsrc*
+cmd/coffeetalk/rsrc*
 
 # Android
 android/.gradle/
@@ -16,7 +16,7 @@ android/app/src/main/jniLibs/**/*.so
 *.jks
 *.keystore
 
-# Data from running Kaffeprat in portable mode during development
+# Data from running CoffeeTalk in portable mode during development
 /data/
 
 # Editors and OS

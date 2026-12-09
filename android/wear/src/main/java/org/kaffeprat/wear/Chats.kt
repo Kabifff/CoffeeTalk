@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import org.json.JSONArray
@@ -15,11 +15,11 @@ data class ChatInfo(
     val id: String,
     val title: String,
     val updatedAt: Long = 0, // seconds
-    val live: Boolean = false, // Kaffeprat is answering in it right now
+    val live: Boolean = false, // CoffeeTalk is answering in it right now
     val owner: String = "", // someone else's conversation shared with you
 )
 
-/** One turn: something you asked ("user") or Kaffeprat's answer ("assistant"). */
+/** One turn: something you asked ("user") or CoffeeTalk's answer ("assistant"). */
 data class Turn(val role: String, val text: String)
 
 /** The last part of a conversation, as much as fits a watch. */
@@ -30,7 +30,7 @@ data class Conversation(
     val more: Boolean = false, // earlier turns are on the phone and computer
 )
 
-/** Reads Kaffeprat's answers about conversations. Works with computers old and new. */
+/** Reads CoffeeTalk's answers about conversations. Works with computers old and new. */
 object Chats {
     const val SHOWN = 30
 
@@ -50,13 +50,13 @@ object Chats {
 
     fun list(body: String): List<ChatInfo> {
         failIfError(body)
-        val a = runCatching { JSONArray(body) }.getOrElse { throw IOException("Kaffeprat sent back something unexpected.") }
+        val a = runCatching { JSONArray(body) }.getOrElse { throw IOException("CoffeeTalk sent back something unexpected.") }
         return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { info(it) }?.takeIf { it.id.isNotEmpty() } }.take(SHOWN)
     }
 
     fun conversation(body: String): Conversation {
         failIfError(body)
-        val o = runCatching { JSONObject(body) }.getOrElse { throw IOException("Kaffeprat sent back something unexpected.") }
+        val o = runCatching { JSONObject(body) }.getOrElse { throw IOException("CoffeeTalk sent back something unexpected.") }
         val chat = info(o.optJSONObject("chat") ?: JSONObject())
         val msgs = o.optJSONArray("messages") ?: JSONArray()
         val turns = (0 until msgs.length()).mapNotNull { i ->

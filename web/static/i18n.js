@@ -1,5 +1,5 @@
-// Kaffeprat interface languages. SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// CoffeeTalk interface languages. SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 //
 // The interface is written in English. Text in other languages comes from i18n-strings.js, keyed
 // by the English text. Plain text is translated as it appears on screen (a MutationObserver), so

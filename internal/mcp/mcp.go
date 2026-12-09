@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package mcp connects Kaffeprat to Model Context Protocol (MCP) tool servers, so models can
+// Package mcp connects CoffeeTalk to Model Context Protocol (MCP) tool servers, so models can
 // search the web, read files, check the time and more. It speaks the protocol over a program's
 // input and output (stdio) and over the network (Streamable HTTP, and the older HTTP+SSE).
 package mcp
@@ -21,10 +21,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
-// ProtocolVersion is the newest MCP version Kaffeprat speaks.
+// ProtocolVersion is the newest MCP version CoffeeTalk speaks.
 const ProtocolVersion = "2025-06-18"
 
 // Config describes one tool server. Admins set these up; Everyone decides whether other
@@ -92,7 +92,7 @@ type Manager struct {
 	mu      sync.Mutex
 	clients map[string]*client
 	states  map[string]*state
-	closed  bool // Kaffeprat is quitting: nothing starts again
+	closed  bool // CoffeeTalk is quitting: nothing starts again
 
 	rtMu   sync.Mutex
 	rtNote atomic.Value // string: what's downloading, if anything
@@ -110,7 +110,7 @@ type state struct {
 	retry    *time.Timer // starts it again in the background
 }
 
-// Tool servers start once and keep running until Kaffeprat closes. One that stops by itself, or
+// Tool servers start once and keep running until CoffeeTalk closes. One that stops by itself, or
 // fails to start, is started again in the background, waiting longer after each failure in a row
 // (5 seconds, 10, 20… up to 10 minutes), so a broken server never holds up a reply.
 func backoff(fails int) time.Duration {
@@ -218,7 +218,7 @@ func (m *Manager) Reconcile() {
 	}
 	for id, st := range m.states {
 		if _, ok := want[id]; ok && st.state == "error" && st.starting == nil {
-			// Saved settings (or Kaffeprat starting): a failed server gets a fresh try now.
+			// Saved settings (or CoffeeTalk starting): a failed server gets a fresh try now.
 			if st.retry != nil {
 				st.retry.Stop()
 			}
@@ -365,7 +365,7 @@ func (m *Manager) Restart(id string) {
 	}
 }
 
-// StopAll closes every server (when Kaffeprat quits).
+// StopAll closes every server (when CoffeeTalk quits).
 func (m *Manager) StopAll() {
 	m.mu.Lock()
 	m.closed = true
@@ -422,7 +422,7 @@ func (m *Manager) Tools(ctx context.Context, admin bool, wait time.Duration) []T
 	if len(cfgs) == 0 {
 		return nil
 	}
-	// Servers starting for the first time since Kaffeprat opened get a moment to finish. One
+	// Servers starting for the first time since CoffeeTalk opened get a moment to finish. One
 	// that failed before, or stopped, carries on starting in the background for the next
 	// question instead of holding this one up.
 	var starting []chan struct{}
@@ -481,7 +481,7 @@ func (m *Manager) usable(admin bool) []Config {
 	return out
 }
 
-// firstStart says whether a server hasn't started yet since Kaffeprat opened, and hasn't failed.
+// firstStart says whether a server hasn't started yet since CoffeeTalk opened, and hasn't failed.
 func (m *Manager) firstStart(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -493,7 +493,7 @@ func (m *Manager) firstStart(id string) bool {
 }
 
 // Warming says whether a reply would wait for a tool server: one is starting for the first time
-// since Kaffeprat opened.
+// since CoffeeTalk opened.
 func (m *Manager) Warming(admin bool) bool {
 	for _, c := range m.usable(admin) {
 		if !m.firstStart(c.ID) {
@@ -604,7 +604,7 @@ func resultText(raw json.RawMessage) (string, bool, error) {
 		IsError    bool            `json:"isError"`
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return "", false, fmt.Errorf("the tool answered in a way Kaffeprat doesn't understand: %w", err)
+		return "", false, fmt.Errorf("the tool answered in a way CoffeeTalk doesn't understand: %w", err)
 	}
 	var parts []string
 	for _, c := range res.Content {
@@ -635,7 +635,7 @@ func resultText(raw json.RawMessage) (string, bool, error) {
 	return text, res.IsError, nil
 }
 
-// clientInfo is how Kaffeprat introduces itself to tool servers.
+// clientInfo is how CoffeeTalk introduces itself to tool servers.
 func clientInfo() map[string]any {
-	return map[string]any{"name": "Kaffeprat", "version": config.Version}
+	return map[string]any{"name": "CoffeeTalk", "version": config.Version}
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package storage
 
@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
-// Kaffeprat only ever touches its own folders inside the temporary files folder (config.TempParts).
-// When someone picks a folder that already holds other things, like D:\Temp, Kaffeprat makes a
-// "Kaffeprat" folder inside it, the same as for the data and program folders.
+// CoffeeTalk only ever touches its own folders inside the temporary files folder (config.TempParts).
+// When someone picks a folder that already holds other things, like D:\Temp, CoffeeTalk makes a
+// "CoffeeTalk" folder inside it, the same as for the data and program folders.
 
 // TempTarget checks a folder someone chose for temporary files and returns where they will
 // actually go. dataDir and exeDir are where the data and the program will be. Folders inside the
@@ -25,7 +25,7 @@ import (
 func TempTarget(chosen, dataDir, exeDir string) (string, error) {
 	chosen = strings.TrimSpace(chosen)
 	if chosen == "" || !filepath.IsAbs(chosen) {
-		return "", errors.New(`choose a full folder path, like D:\Kaffeprat temp`)
+		return "", errors.New(`choose a full folder path, like D:\CoffeeTalk temp`)
 	}
 	to := filepath.Clean(chosen)
 	switch {
@@ -35,7 +35,7 @@ func TempTarget(chosen, dataDir, exeDir string) (string, error) {
 		return "", errors.New("choose a folder other than the program folder")
 	}
 	if !emptyOrTemp(to) && !config.SameFolder(to, config.StandardTempDir(dataDir)) {
-		to = filepath.Join(to, "Kaffeprat")
+		to = filepath.Join(to, "CoffeeTalk")
 		if !emptyOrTemp(to) {
 			return "", fmt.Errorf("%s isn't empty; choose an empty folder", to)
 		}
@@ -57,7 +57,7 @@ func TempTarget(chosen, dataDir, exeDir string) (string, error) {
 	return to, nil
 }
 
-// emptyOrTemp reports whether a folder is missing, empty, or holds only Kaffeprat's temporary files.
+// emptyOrTemp reports whether a folder is missing, empty, or holds only CoffeeTalk's temporary files.
 func emptyOrTemp(dir string) bool {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -71,7 +71,7 @@ func emptyOrTemp(dir string) bool {
 	return true
 }
 
-// TempSize adds up Kaffeprat's temporary files.
+// TempSize adds up CoffeeTalk's temporary files.
 func TempSize(dir string) int64 {
 	var n int64
 	for _, p := range config.TempParts {
@@ -80,15 +80,15 @@ func TempSize(dir string) int64 {
 	return n
 }
 
-// TidyTemp clears out old temporary files when Kaffeprat starts: scratch files from programs that
+// TidyTemp clears out old temporary files when CoffeeTalk starts: scratch files from programs that
 // have stopped, downloads nobody finished in a month, and leftovers from older versions of
-// Kaffeprat, which kept these in the data folder.
+// CoffeeTalk, which kept these in the data folder.
 func TidyTemp(tempDir, dataDir string) {
 	removeOlder(filepath.Join(tempDir, config.TempScratch), 24*time.Hour)
 	removeOlder(filepath.Join(tempDir, config.TempArchives), 24*time.Hour)
 	removeOlder(filepath.Join(tempDir, config.TempPartial), 30*24*time.Hour)
 	removeOlder(filepath.Join(tempDir, config.TempUpdates), 14*24*time.Hour)
-	// Only Kaffeprat's own leftovers: a data folder can be anywhere, so a "downloads" folder in it
+	// Only CoffeeTalk's own leftovers: a data folder can be anywhere, so a "downloads" folder in it
 	// might be someone's own.
 	_ = os.RemoveAll(filepath.Join(dataDir, "engine", "downloads"))
 	old := filepath.Join(dataDir, "downloads")
@@ -114,7 +114,7 @@ func removeOlder(dir string, age time.Duration) {
 	}
 }
 
-// ClearTemp empties Kaffeprat's temporary files (keeping a downloaded update that's waiting to be
+// ClearTemp empties CoffeeTalk's temporary files (keeping a downloaded update that's waiting to be
 // installed) and returns how many bytes were freed. Anything changed in the last few minutes is
 // kept, as a download or a running program may be using it.
 func ClearTemp(tempDir string) int64 {
@@ -130,7 +130,7 @@ func ClearTemp(tempDir string) int64 {
 }
 
 // LeaveTemp is used when the temporary files folder changes: downloads in progress go along to
-// the new folder when that's quick (same drive), and everything else Kaffeprat kept in the old
+// the new folder when that's quick (same drive), and everything else CoffeeTalk kept in the old
 // folder is deleted. The old folder itself goes too if that leaves it empty.
 func LeaveTemp(oldDir, newDir string) {
 	if oldDir == "" || config.SameFolder(oldDir, newDir) {

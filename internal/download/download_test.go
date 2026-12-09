@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 package download
 
@@ -16,7 +16,7 @@ import (
 )
 
 func TestPartFileInTempFolder(t *testing.T) {
-	content := bytes.Repeat([]byte("kaffeprat "), 50000)
+	content := bytes.Repeat([]byte("coffeetalk "), 50000)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.ServeContent(w, r, "m.gguf", time.Now(), bytes.NewReader(content))
 	}))
@@ -30,7 +30,7 @@ func TestPartFileInTempFolder(t *testing.T) {
 	if !strings.HasPrefix(part, PartDir) || !strings.HasSuffix(part, "-m.gguf.part") || PartFile(dest) != part {
 		t.Fatalf("part file %q", part)
 	}
-	// A download an older Kaffeprat started beside the file carries on from where it stopped.
+	// A download an older CoffeeTalk started beside the file carries on from where it stopped.
 	os.MkdirAll(filepath.Dir(dest), 0o755)
 	os.WriteFile(dest+".part", content[:1000], 0o644)
 	if err := File(context.Background(), ts.URL, dest, nil, nil); err != nil {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package config works out where Kaffeprat keeps its program, its data and its temporary files.
+// Package config works out where CoffeeTalk keeps its program, its data and its temporary files.
 package config
 
 import (
@@ -11,11 +11,11 @@ import (
 	"strings"
 )
 
-// Version is set at build time with -ldflags "-X github.com/Kabifff/Kaffeprat/internal/config.Version=…".
+// Version is set at build time with -ldflags "-X github.com/Kabifff/CoffeeTalk/internal/config.Version=…".
 var Version = "0.1.0-dev"
 
 // AppName is the product name shown everywhere.
-const AppName = "Kaffeprat"
+const AppName = "CoffeeTalk"
 
 // Options are the paths and switches the program starts with.
 type Options struct {
@@ -26,10 +26,10 @@ type Options struct {
 	LlamaServer   string // fixed llama-server path (Android bundles its own)
 	WhisperServer string // fixed whisper-server path (Android bundles its own)
 	Mobile        bool   // running inside the Android app
-	// DataFixed is true when the data folder was given on the command line or in KAFFEPRAT_HOME,
-	// or on the phone: then it can't be moved from inside Kaffeprat.
+	// DataFixed is true when the data folder was given on the command line or in COFFEETALK_HOME,
+	// or on the phone: then it can't be moved from inside CoffeeTalk.
 	DataFixed bool
-	// TempFixed is the same for the temporary files folder (--temp or KAFFEPRAT_TEMP, or a data
+	// TempFixed is the same for the temporary files folder (--temp or COFFEETALK_TEMP, or a data
 	// folder that's fixed, which temporary files then follow).
 	TempFixed bool
 }
@@ -50,7 +50,7 @@ func IsPortable() bool {
 		return false
 	}
 	dir := filepath.Dir(exe)
-	for _, name := range []string{"portable.txt", "Kaffeprat.portable"} {
+	for _, name := range []string{"portable.txt", "CoffeeTalk.portable", LegacyPortableFile} {
 		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
 			return true
 		}
@@ -68,7 +68,7 @@ func DefaultDataDir(portable bool) string {
 			return filepath.Join(dir, "data")
 		}
 	}
-	if v := os.Getenv("KAFFEPRAT_HOME"); v != "" {
+	if v := Env("HOME"); v != "" {
 		return v
 	}
 	if v := SavedDataDir(); v != "" { // chosen in the installer or in Settings
@@ -77,8 +77,16 @@ func DefaultDataDir(portable bool) string {
 	return StandardDataDir()
 }
 
-// StandardDataDir is the usual data folder when nobody has chosen another.
+// StandardDataDir is the usual data folder when nobody has chosen another. A copy from before the
+// rename keeps using the folder it already has (named Kaffeprat), so nothing needs moving.
 func StandardDataDir() string {
+	if old := legacyStandardDataDir(); old != "" && HasDB(old) && !HasDB(newStandardDataDir()) {
+		return old
+	}
+	return newStandardDataDir()
+}
+
+func newStandardDataDir() string {
 	switch runtime.GOOS {
 	case "windows":
 		if v := os.Getenv("LOCALAPPDATA"); v != "" {
@@ -90,12 +98,12 @@ func StandardDataDir() string {
 		}
 	}
 	if v := os.Getenv("XDG_DATA_HOME"); v != "" {
-		return filepath.Join(v, "kaffeprat")
+		return filepath.Join(v, "coffeetalk")
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		return filepath.Join(home, ".local", "share", "kaffeprat")
+		return filepath.Join(home, ".local", "share", "coffeetalk")
 	}
-	return "kaffeprat-data"
+	return "coffeetalk-data"
 }
 
 // DefaultTempDir picks the temporary files folder. Unless someone chose another, it's the "temp"
@@ -103,7 +111,7 @@ func StandardDataDir() string {
 // useSaved is false when the data folder came from the command line, so a test copy never shares
 // the installed copy's temporary files.
 func DefaultTempDir(dataDir string, portable, useSaved bool) string {
-	if v := os.Getenv("KAFFEPRAT_TEMP"); v != "" {
+	if v := Env("TEMP"); v != "" {
 		return v
 	}
 	if portable {
@@ -157,10 +165,10 @@ func Inside(p, dir string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// The folders inside the temporary files folder. Kaffeprat only ever makes, empties or deletes
+// The folders inside the temporary files folder. CoffeeTalk only ever makes, empties or deletes
 // these, so the temporary files folder can be one that other programs use too.
 const (
-	TempScratch  = "tmp"      // TEMP and TMP for Kaffeprat and the programs it starts; emptied at every start
+	TempScratch  = "tmp"      // TEMP and TMP for CoffeeTalk and the programs it starts; emptied at every start
 	TempPartial  = "partial"  // downloads in progress, so they can carry on after a restart
 	TempArchives = "archives" // engine, speech and tool downloads waiting to be unpacked
 	TempUpdates  = "updates"  // downloaded updates and installers
@@ -168,12 +176,13 @@ const (
 
 // PortableParts are the files and folders that make up a portable copy of the program. The data
 // folder is never among them, even when it sits beside the program.
-var PortableParts = []string{"Kaffeprat.exe", "engine", "whisper", "README.txt", "LICENSE.txt", "THIRD_PARTY_NOTICES.md"}
+// LegacyExe is listed so a copy updated from before the rename moves (and tidies) its old program file.
+var PortableParts = []string{"CoffeeTalk.exe", LegacyExe, "engine", "whisper", "README.txt", "LICENSE.txt", "THIRD_PARTY_NOTICES.md"}
 
 // TempParts lists the folders above.
 var TempParts = []string{TempScratch, TempPartial, TempArchives, TempUpdates}
 
-// ScratchDir is where Kaffeprat and the programs it starts keep short-lived files.
+// ScratchDir is where CoffeeTalk and the programs it starts keep short-lived files.
 func (o Options) ScratchDir() string { return filepath.Join(o.TempDir, TempScratch) }
 
 // PartialDir is where downloads in progress are kept.
@@ -195,4 +204,4 @@ func (o Options) EngineDir() string { return filepath.Join(o.DataDir, "engine") 
 func (o Options) ToolsDir() string { return filepath.Join(o.DataDir, "tools") }
 
 // DBPath is the SQLite database file.
-func (o Options) DBPath() string { return filepath.Join(o.DataDir, "kaffeprat.db") }
+func (o Options) DBPath() string { return filepath.Join(o.DataDir, DBName) }

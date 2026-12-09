@@ -1,11 +1,11 @@
-<p align="center"><img src="web/static/icon.svg" width="120" alt="Kaffeprat logo: a coffee mug whose steam is radio waves"></p>
+<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug whose steam is radio waves"></p>
 
-<h1 align="center">Kaffeprat</h1>
+<h1 align="center">CoffeeTalk</h1>
 
 <p align="center"><b>Free, private AI chat that runs on your own computer, your phone and your watch.</b><br>
 No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 
-*Kaffeprat* is Norwegian for a chat over coffee. The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
+*CoffeeTalk* is named for a chat over coffee. The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
 
 ---
 
@@ -16,16 +16,16 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Reuse your Ollama models** without downloading them again.
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
-- **In your language:** English, Español, Français, Norsk and Deutsch. Kaffeprat follows your device's language, or pick one in **Settings → Look and feel**.
+- **In your language:** English, Español, Français, Norsk and Deutsch. CoffeeTalk follows your device's language, or pick one in **Settings → Look and feel**.
 - **Chat about documents:** attach or drop in text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them.
 - **Branch a chat** from any message to try a different direction without losing the original.
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
-- **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, Kaffeprat runs models on the card, and shows which models fit it before you download.
+- **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download.
 - **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, and embedding models.
-- **Talk to it.** Say **“Hey Kaffeprat”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
+- **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
 - **Galaxy Watch app** (Wear OS 3 and newer): talk or type a question and hear the answer, and read and carry on your conversations. Works straight over Wi-Fi or LTE, or through your phone.
-- **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. Kaffeprat asks before each tool runs unless you say it's fine.
-- **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing Kaffeprat down in the background.
+- **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. CoffeeTalk asks before each tool runs unless you say it's fine.
+- **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing CoffeeTalk down in the background.
 - **Updates itself** from this page's Releases, on Windows (installer and portable) and Android.
 - **Reach your desktop from anywhere** with the Android app, three ways: home Wi-Fi, Tailscale (private network), or a Cloudflare Tunnel address such as `ai.stpaulmesh.com`.
 - **Run models on the phone itself**, offline once downloaded.
@@ -36,9 +36,9 @@ It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source
 
 ## Getting quicker chat replies
 
-- **The model stays loaded** until Kaffeprat closes, so only the first question after opening waits for it to load. To free your graphics card for games when nobody is chatting, pick **Settings → Engine → Unload a model → After 15 minutes unused** (or another time).
-- **Tools stay running too.** Web search, reading pages and the other tool servers start when Kaffeprat opens and keep running. If one stops or can't start, Kaffeprat starts it again by itself in the background (waiting a little longer after each failure), and replies don't wait for it. Only a question asked the moment Kaffeprat opens waits a few seconds for them. **Tools** shows how each one is doing.
-- **Quick thinking by default.** Kaffeprat asks models that think before answering to keep it short (gpt-oss thinks briefly; Qwen, Gemma and DeepSeek skip it). For harder questions, open **Chat options** and check **Use the model’s usual thinking mode**. The wrench in the message box turns tools off when you only need conversation.
+- **The model stays loaded** until CoffeeTalk closes, so only the first question after opening waits for it to load. To free your graphics card for games when nobody is chatting, pick **Settings → Engine → Unload a model → After 15 minutes unused** (or another time).
+- **Tools stay running too.** Web search, reading pages and the other tool servers start when CoffeeTalk opens and keep running. If one stops or can't start, CoffeeTalk starts it again by itself in the background (waiting a little longer after each failure), and replies don't wait for it. Only a question asked the moment CoffeeTalk opens waits a few seconds for them. **Tools** shows how each one is doing.
+- **Quick thinking by default.** CoffeeTalk asks models that think before answering to keep it short (gpt-oss thinks briefly; Qwen, Gemma and DeepSeek skip it). For harder questions, open **Chat options** and check **Use the model’s usual thinking mode**. The wrench in the message box turns tools off when you only need conversation.
 - **Every reply ends in words.** If a model keeps asking for tools, after a few rounds it's told to answer with what it has. What it says to itself before using a tool ("Let me look that up") goes under **Thought it through**, and the tools it used are under **Tool details**, so the reply is just the answer.
 
 The numbers under a reply show the time to its first words (loading the model, reading the question and any tools) and how fast the engine wrote. If words still appear slowly, check **Settings → Engine** and try a smaller model.
@@ -51,7 +51,7 @@ On Android, the app shows a temporary notification while receiving a reply from 
 
 ## Free forever
 
-Kaffeprat has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. It's licensed under the [GNU AGPL-3.0](LICENSE): anyone may use, study, change and share it, and anyone who shares a changed version, including running it as an online service, must share their source code too.
+CoffeeTalk has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. It's licensed under the [GNU AGPL-3.0](LICENSE): anyone may use, study, change and share it, and anyone who shares a changed version, including running it as an online service, must share their source code too.
 
 ## Download
 
@@ -59,55 +59,55 @@ These links always get the newest version:
 
 | You have | Download |
 | --- | --- |
-| Windows 10 or 11 | **[Kaffeprat for Windows (installer)](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-Setup.exe)**, about 35 MB. Installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go. |
-| Windows, no install | **[Kaffeprat for Windows (portable zip)](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-Portable-win-x64.zip)**, about 60 MB. Unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files. |
-| Android 9 or newer (64-bit) | **[Kaffeprat for Android](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-android.apk)**, about 95 MB. Open the link on the phone. |
-| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | **[Kaffeprat for Wear OS](https://github.com/Kabifff/Kaffeprat/releases/latest/download/Kaffeprat-wear-os.apk)**, about 20 MB, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch) for how to put it on the watch). |
+| Windows 10 or 11 | **[CoffeeTalk for Windows (installer)](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-Setup.exe)**, about 35 MB. Installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go. |
+| Windows, no install | **[CoffeeTalk for Windows (portable zip)](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-Portable-win-x64.zip)**, about 60 MB. Unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files. |
+| Android 9 or newer (64-bit) | **[CoffeeTalk for Android](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-android.apk)**, about 95 MB. Open the link on the phone. |
+| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | **[CoffeeTalk for Wear OS](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-wear-os.apk)**, about 20 MB, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch) for how to put it on the watch). |
 
-Every version, with its release notes and checksums (`SHA256SUMS.txt`), is on the **[Releases](https://github.com/Kabifff/Kaffeprat/releases)** page. Each release has the same files twice: once with the version number in the name (like `Kaffeprat-Setup-0.2.4.exe`) and once without it (the links above). They're identical.
+Every version, with its release notes and checksums (`SHA256SUMS.txt`), is on the **[Releases](https://github.com/Kabifff/CoffeeTalk/releases)** page. Each release has the same files twice: once with the version number in the name (like `CoffeeTalk-Setup-0.2.4.exe`) and once without it (the links above). They're identical.
 
 Test builds from every change are under the **Actions** tab → newest **Build** run → **Artifacts**.
 
-> **Windows says “Windows protected your PC”?** Kaffeprat isn't code-signed yet. Click **More info → Run anyway**.
+> **Windows says “Windows protected your PC”?** CoffeeTalk isn't code-signed yet. Click **More info → Run anyway**.
 > **Android says it's from an unknown source?** Allow your browser or Files app to install apps when it asks.
 
 ## First run (Windows)
 
 The installer asks three things you can leave as they are:
 
-- **Where to install Kaffeprat** (the program, about 200 MB). It goes in your own `AppData\Local\Programs` folder unless you choose **Install for all users** at the start, which puts it in `Program Files` (updates then show a Windows admin prompt).
-- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. The phone and watch apps use them from here. The usual place is a `data` folder inside the program folder; updating or uninstalling Kaffeprat never touches it. Pick a roomy drive if you like, such as `D:\Kaffeprat`. (Installed for all users, the usual place is your own `AppData\Local\Kaffeprat` instead, since Program Files is shared with everyone on the computer and only administrators can write there.)
-- **Where to keep temporary files**: downloads in progress, files being unpacked and updates waiting to install. The usual place is a `temp` folder inside your data folder, so big downloads finish on the same drive as your models. If you pick a folder that already holds other things, such as `D:\Temp`, Kaffeprat makes a `Kaffeprat` folder inside it and only ever touches that.
+- **Where to install CoffeeTalk** (the program, about 200 MB). It goes in your own `AppData\Local\Programs` folder unless you choose **Install for all users** at the start, which puts it in `Program Files` (updates then show a Windows admin prompt).
+- **Where to keep your data**: chats, accounts and downloaded models, which can take many gigabytes. The phone and watch apps use them from here. The usual place is a `data` folder inside the program folder; updating CoffeeTalk never touches it. Pick a roomy drive if you like, such as `D:\CoffeeTalk`. (Installed for all users, the usual place is your own `AppData\Local\CoffeeTalk` instead, since Program Files is shared with everyone on the computer and only administrators can write there.)
+- **Where to keep temporary files**: downloads in progress, files being unpacked and updates waiting to install. The usual place is a `temp` folder inside your data folder, so big downloads finish on the same drive as your models. If you pick a folder that already holds other things, such as `D:\Temp`, CoffeeTalk makes a `CoffeeTalk` folder inside it and only ever touches that.
 
-The **portable version** asks the same three things the first time it starts, and keeps your answers in `portable.txt` beside `Kaffeprat.exe`. Paths inside the Kaffeprat folder are kept relative to it, so a USB stick still works when it gets another drive letter.
+The **portable version** asks the same three things the first time it starts, and keeps your answers in `portable.txt` beside `CoffeeTalk.exe`. Paths inside the CoffeeTalk folder are kept relative to it, so a USB stick still works when it gets another drive letter.
 
 You can change all three later under **Settings → Folders**:
 
-- **Program:** the installed version downloads its own installer for the same version from the Releases page (checked against its checksum), closes, reinstalls itself into the new folder (moving the Start menu and desktop shortcuts) and starts again. The portable version copies itself to the new folder, starts from there and removes the old program files; if its data is in the Kaffeprat folder, the data comes along.
-- **Your data:** Kaffeprat copies everything, restarts from the new place, and keeps the old copy until you delete it.
-- **Temporary files:** Kaffeprat restarts using the new folder. Downloads that are part-way done come along when the new folder is on the same drive. **Empty temporary files** frees the space right away.
+- **Program:** the installed version downloads its own installer for the same version from the Releases page (checked against its checksum), closes, reinstalls itself into the new folder (moving the Start menu and desktop shortcuts) and starts again. The portable version copies itself to the new folder, starts from there and removes the old program files; if its data is in the CoffeeTalk folder, the data comes along.
+- **Your data:** CoffeeTalk copies everything, restarts from the new place, and keeps the old copy until you delete it.
+- **Temporary files:** CoffeeTalk restarts using the new folder. Downloads that are part-way done come along when the new folder is on the same drive. **Empty temporary files** frees the space right away.
 
-Silent installs can set the folders too: `Kaffeprat-Setup-….exe /VERYSILENT /DIR="D:\Programs\Kaffeprat" /DATADIR="D:\Kaffeprat" /TEMPDIR="E:\Kaffeprat temp"`.
+Silent installs can set the folders too: `CoffeeTalk-Setup-….exe /VERYSILENT /DIR="D:\Programs\CoffeeTalk" /DATADIR="D:\CoffeeTalk" /TEMPDIR="E:\CoffeeTalk temp"`.
 
 Then:
 
-1. Open Kaffeprat and make your account. You're the admin.
+1. Open CoffeeTalk and make your account. You're the admin.
 2. The engine comes with the app (Vulkan build, which works on AMD Radeon, NVIDIA and Intel graphics). You can switch to ROCm or CUDA under **Settings → Engine**.
 3. Open **Models → Free models** and download one. With a 16 GB graphics card, **Qwen 3.5 9B** or **Gemma 4 12B** are great starts; **Mistral Small 3.2 24B** and **Qwen 3.8 27B** also fit.
-4. Start chatting. Closing the window keeps Kaffeprat in the tray (bottom-right, near the clock) so your phone can still reach it. Choose **Quit** there to stop it and free the graphics card.
+4. Start chatting. Closing the window keeps CoffeeTalk in the tray (bottom-right, near the clock) so your phone can still reach it. Choose **Quit** there to stop it and free the graphics card.
 
 ## Use it from your phone, anywhere
 
 On the computer, open **Settings → Reach this computer from anywhere** and turn on one or more:
 
 - **🏠 Home Wi-Fi:** easiest at home. If Windows asks about the firewall, allow private networks.
-- **🛡️ Tailscale:** private and works anywhere. Install the free [Tailscale](https://tailscale.com/download) app on your phone and sign in with the same account; on the computer, click **Sign in to Tailscale** once. For a secure **https** address (needed for the microphone in a phone's browser), turn on HTTPS certificates for your tailnet once: [Tailscale admin console → DNS](https://login.tailscale.com/admin/dns) → **HTTPS Certificates → Enable**. Kaffeprat then answers at `https://<name>.<your-tailnet>.ts.net` with a real certificate, and phones already set up switch to it by themselves.
-- **🌐 Cloudflare Tunnel:** a normal web address that works on any phone with no VPN. *Quick link* needs no account (the address changes when Kaffeprat restarts). *My own domain* uses a free Cloudflare Tunnel token for a fixed address like `https://ai.stpaulmesh.com`. The sign-in page is public, so use strong passwords.
+- **🛡️ Tailscale:** private and works anywhere. Install the free [Tailscale](https://tailscale.com/download) app on your phone and sign in with the same account; on the computer, click **Sign in to Tailscale** once. For a secure **https** address (needed for the microphone in a phone's browser), turn on HTTPS certificates for your tailnet once: [Tailscale admin console → DNS](https://login.tailscale.com/admin/dns) → **HTTPS Certificates → Enable**. CoffeeTalk then answers at `https://<name>.<your-tailnet>.ts.net` with a real certificate, and phones already set up switch to it by themselves.
+- **🌐 Cloudflare Tunnel:** a normal web address that works on any phone with no VPN. *Quick link* needs no account (the address changes when CoffeeTalk restarts). *My own domain* uses a free Cloudflare Tunnel token for a fixed address like `https://ai.stpaulmesh.com`. The sign-in page is public, so use strong passwords.
 
 Leave the computer on and awake. Then link your phone:
 
 1. On the computer, open **Account → Your phone and watch → Link a phone**. A square code appears, with a ten-letter code under it.
-2. Scan the square with the phone's camera. The Kaffeprat app opens, links itself to your account, and opens your chats. (Or tap **Link with a code** in the app and type the computer's address and the letters.) If a Galaxy Watch is paired with the phone, it's set up too.
+2. Scan the square with the phone's camera. The CoffeeTalk app opens, links itself to your account, and opens your chats. (Or tap **Link with a code** in the app and type the computer's address and the letters.) If a Galaxy Watch is paired with the phone, it's set up too.
 
 That's it: **one account, made once on the computer, used everywhere.** The phone and watch don't keep chats or run models themselves; everything runs on the computer, with its models, tools and internet connection, and the history stays in the computer's data folder. The phone remembers every address the computer has (home Wi-Fi, Tailscale, Cloudflare) and uses whichever works where you are, so it works the same at home and away, with no password to type. Codes work once and run out after 10 minutes. The linked phone shows under **Account → Signed-in devices**, where you can sign it out.
 
@@ -118,12 +118,12 @@ The phone app can also **run small models on the phone** instead, with no comput
 ## Talk to it
 
 - **🎤 Dictate:** tap the microphone in the message box, talk, and your words appear, ready to send.
-- **〰️ Talk mode:** tap the wave button for a spoken back-and-forth. Kaffeprat answers out loud in a few sentences and listens again when it's done. Tap the orb to interrupt; say “goodbye” (or “ha det”) to finish.
-- **👂 “Hey Kaffeprat”:** turn it on under **Settings → Voice**. On Windows it listens whenever Kaffeprat is running, even closed to the tray, and pops the window up when it hears you. On the phone it listens while the app is open. A sensitivity slider is there if it wakes too easily or not easily enough.
+- **〰️ Talk mode:** tap the wave button for a spoken back-and-forth. CoffeeTalk answers out loud in a few sentences and listens again when it's done. Tap the orb to interrupt; say “goodbye” (or “ha det”) to finish.
+- **👂 “Hey CoffeeTalk”:** turn it on under **Settings → Voice**. On Windows it listens whenever CoffeeTalk is running, even closed to the tray, and pops the window up when it hears you. On the phone it listens while the app is open. A sensitivity slider is there if it wakes too easily or not easily enough.
 
 How well it hears you: in tests with voices it had never heard, it woke on about 7 out of 10 first tries, and woke by mistake about once every 3½ hours of non-stop audiobook talk. It was trained only on computer-made voices, so it may need a nudge of the sensitivity slider for yours.
 
-Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey Kaffeprat”. Your question then goes only to your own Kaffeprat computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud with the voices built into Windows, Android or the watch.
+Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey CoffeeTalk”. Your question then goes only to your own CoffeeTalk computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud with the voices built into Windows, Android or the watch.
 
 The first time, an admin picks a speech model under **Settings → Voice** (it downloads once):
 
@@ -136,7 +136,7 @@ The first time, an admin picks a speech model under **Settings → Voice** (it d
 
 ## Galaxy Watch
 
-The watch app asks your Kaffeprat computer questions, by voice or typed, and shows your conversations. It talks to the computer **directly** when it can (home Wi-Fi, or a Cloudflare address over the watch's own LTE) and **through your phone** when it can't (for example over Tailscale, which has no watch app).
+The watch app asks your CoffeeTalk computer questions, by voice or typed, and shows your conversations. It talks to the computer **directly** when it can (home Wi-Fi, or a Cloudflare address over the watch's own LTE) and **through your phone** when it can't (for example over Tailscale, which has no watch app).
 
 **Install it** (once). Watch apps outside the Play Store go on over Wi-Fi debugging:
 
@@ -148,19 +148,19 @@ The watch app asks your Kaffeprat computer questions, by voice or typed, and sho
    termux-setup-storage
    adb pair WATCH-IP:PAIR-PORT          # type the pairing code the watch shows
    adb connect WATCH-IP:PORT            # the address on the Wireless debugging screen
-   adb install ~/storage/downloads/Kaffeprat-wear-os.apk
+   adb install ~/storage/downloads/CoffeeTalk-wear-os.apk
    ```
    (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
 4. Turn **Wireless debugging** back off on the watch when you're done.
 
-**Set it up:** linking the phone sets up a paired watch by itself. On a watch that isn't set up, Kaffeprat opens on **Sign in** with two choices:
+**Set it up:** linking the phone sets up a paired watch by itself. On a watch that isn't set up, CoffeeTalk opens on **Sign in** with two choices:
 
 - **With my phone:** the watch asks the phone, and the phone sends it a sign-in for every computer it's connected to.
 - **On this watch:** type the computer's address (like `192.168.1.20`; the watch adds `http://` and port 11500) and a link code from **Account → Link a phone or watch** on the computer.
 
 To add another computer later, use **Sign in to a computer** under the watch's settings. From the phone, you can also do it again (or for a watch paired later), tap **⌚** next to your computer on the phone's start screen, or **⌚ Set up my watch** under **Account** in the phone app. The phone makes a key just for the watch, on the same account (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time), and sends it over with all of the computer's addresses. The watch shows whose account it's using, like “Chris · Office PC”, and its questions and answers appear in that account's chats on the phone and computer straight away.
 
-**Use it:** open Kaffeprat on the watch. Scroll with your finger, the bezel or the crown:
+**Use it:** open CoffeeTalk on the watch. Scroll with your finger, the bezel or the crown:
 
 - **Tap the circle and talk**, or **Type a question** (the watch's keyboard, handwriting or dictation). Each starts a new conversation. While it listens, tap the circle to stop early. After a spoken answer it listens a few seconds for a follow-up.
 - **Conversations:** the same list as on the phone and computer, newest first. Tap one to read it and carry on with the talk or type buttons at the bottom. One being answered right now (on any device) says *Answering…* and fills in as it's written.
@@ -170,53 +170,54 @@ The watch only listens when you tap the circle: opening the app never starts lis
 
 Swipe right or press Back to go back to the start. For quicker access:
 
-- **Tile:** swipe left from the watch face, **+ Add tile → Ask Kaffeprat**. Tapping it opens Kaffeprat.
-- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → Kaffeprat**. Double-press the Home key, then tap the circle and talk.
+- **Tile:** swipe left from the watch face, **+ Add tile → Ask CoffeeTalk**. Tapping it opens CoffeeTalk.
+- **Key shortcut:** **Settings → Advanced features → Customize keys → Double press → CoffeeTalk**. Double-press the Home key, then tap the circle and talk.
 
 ## Tools (MCP)
 
-Tools let a model do more than talk. Kaffeprat speaks the [Model Context Protocol](https://modelcontextprotocol.io), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work with it.
+Tools let a model do more than talk. CoffeeTalk speaks the [Model Context Protocol](https://modelcontextprotocol.io), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work with it.
 
 1. Open **Tools** (the wrench at the bottom of the sidebar) → **Add**.
 2. Pick a ready-made one: **Web search** (DuckDuckGo, no account), **Read web pages**, **Time and time zones**, **Files in a folder**, **Memory** or **Step-by-step thinking**. Or add your own (a program like `npx …`/`uvx …`, or a web address), or paste the `mcpServers` JSON from Claude Desktop, Jan, Cursor or a tool's instructions.
-3. Chat as usual. The wrench in the message box turns tools on or off. When a model wants to use a tool, Kaffeprat shows what it's asking for and waits for **Allow once**, **Always allow** or **Don't allow** (unless the server is set to run without asking, which suits read-only tools like search).
+3. Chat as usual. The wrench in the message box turns tools on or off. When a model wants to use a tool, CoffeeTalk shows what it's asking for and waits for **Allow once**, **Always allow** or **Don't allow** (unless the server is set to run without asking, which suits read-only tools like search).
 
 Notes:
 - Tool servers are set up by admins. Each one is **admins only** unless you tick **Everyone with an account can use it**. Think about what a tool can reach (files, accounts) before sharing it.
-- Most tool servers start with `npx` (Node.js) or `uvx` (Python). If those aren't installed, Kaffeprat downloads [Bun](https://bun.sh) or [uv](https://docs.astral.sh/uv/) into its own folder the first time, the same way Jan does.
+- Most tool servers start with `npx` (Node.js) or `uvx` (Python). If those aren't installed, CoffeeTalk downloads [Bun](https://bun.sh) or [uv](https://docs.astral.sh/uv/) into its own folder the first time, the same way Jan does.
 - Tools work best with models trained for them: Qwen 3.5, gpt-oss, Mistral Small 3.2 and Gemma 4 do well. Models that can't use tools just answer without them.
 - On the phone (when running models on the phone itself) only tool servers with a web address work. In voice chats and on the watch, only tools that run without asking are used.
 
 ## Updates
 
-Kaffeprat checks this page's [Releases](https://github.com/Kabifff/Kaffeprat/releases) every few hours.
+CoffeeTalk checks this page's [Releases](https://github.com/Kabifff/CoffeeTalk/releases) every few hours.
 
 - **Windows (installer or portable):** by default it downloads the new version, checks it against the checksum published with the release, and installs it when nobody has chatted for 10 minutes. It restarts on its own and comes back the way it was (window or tray). Your chats, accounts and models aren't touched. Change this under **Settings → Updates**: install by themselves, ask first, or don't check.
-- **Android phone:** the **Updates** card on the start screen works the same way. The first update shows Android's **Update** button (and may ask you to allow Kaffeprat to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app.
+- **Android phone:** the **Updates** card on the start screen works the same way. The first update shows Android's **Update** button (and may ask you to allow CoffeeTalk to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app.
 - **Galaxy Watch:** the watch app can't install its own updates yet. It shows a note when the phone has a newer version; install the new watch file the same way as the first time.
-- **Linux and macOS** (running the server yourself): Kaffeprat tells you when there's a new version.
+- **Linux and macOS** (running the server yourself): CoffeeTalk tells you when there's a new version.
 
 Only official releases are offered, never test builds. Android also checks that every update is signed with the same key as the app you have.
 
 ## Crash and bug reports
 
-Kaffeprat can send crash and bug reports to its developer ([kabifff@gmail.com](mailto:kabifff@gmail.com)) so problems get fixed. Nothing is ever sent without your OK:
+CoffeeTalk can send crash and bug reports to its developer ([kabifff@gmail.com](mailto:kabifff@gmail.com)) so problems get fixed. Nothing is ever sent without your OK:
 
-- **Crashes** are saved on your device. Next time, Kaffeprat asks whether to send the report: **Send**, **Don't send**, or **Always send** from now on. Admins can change this under **Settings → Crash and bug reports** (on the phone: the **Crash and bug reports** card on the start screen): ask each time (the default), send by themselves, or never.
+- **Crashes** are saved on your device. Next time, CoffeeTalk asks whether to send the report: **Send**, **Don't send**, or **Always send** from now on. Admins can change this under **Settings → Crash and bug reports** (on the phone: the **Crash and bug reports** card on the start screen): ask each time (the default), send by themselves, or never.
 - **Bug reports** are written by you (**Settings → Crash and bug reports → Report a bug**, or **Report a problem** on the phone's start screen) and shown in full before you press **Send**.
-- A report has the Kaffeprat version, the kind of device and system, what went wrong and recent log lines. Keys, passwords, email and network addresses, Tailscale and Cloudflare names, saved computer names and your user name in folder paths are taken out first. **Never your chats, questions or answers.** You can read every report before it goes.
-- Reports go over HTTPS to a tiny relay (`tools/report-relay`, a Cloudflare Worker) that emails them and keeps nothing. If it can't be reached, Kaffeprat offers an email draft you send yourself.
-- No analytics or tracking libraries are used (no Firebase, Crashlytics or Google Play services for reports). It's all Kaffeprat's own open-source code.
+- A report has the CoffeeTalk version, the kind of device and system, what went wrong and recent log lines. Keys, passwords, email and network addresses, Tailscale and Cloudflare names, saved computer names and your user name in folder paths are taken out first. **Never your chats, questions or answers.** You can read every report before it goes.
+- Reports go over HTTPS to a tiny relay (`tools/report-relay`, a Cloudflare Worker) that emails them and keeps nothing. If it can't be reached, CoffeeTalk offers an email draft you send yourself.
+- No analytics or tracking libraries are used (no Firebase, Crashlytics or Google Play services for reports). It's all CoffeeTalk's own open-source code.
 
 ## Accounts and privacy
 
 - Chats, assistants and API keys belong to one account. Nobody else can see them, including admins.
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
-- Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used Kaffeprat since it was last started, in which case nothing is lost).
+- Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used CoffeeTalk since it was last started, in which case nothing is lost).
 - Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
-- Kaffeprat only listens on the computer itself unless you turn on one of the remote options.
-- Your data lives in the `data` folder inside the program folder unless you chose another (see **Settings → Folders**; copies installed before 0.2.3 use `%LOCALAPPDATA%\Kaffeprat` and can be moved with **Move it there**): `kaffeprat.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another; uninstalling removes them but keeps your data.
+- CoffeeTalk only listens on the computer itself unless you turn on one of the remote options.
+- Your data lives in the `data` folder inside the program folder unless you chose another (see **Settings → Folders**; copies installed before 0.2.3 use `%LOCALAPPDATA%\CoffeeTalk` and can be moved with **Move it there**): `coffeetalk.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another.
+- **Uninstalling removes everything** CoffeeTalk keeps on the computer: chats, accounts, settings, downloaded models, engines, temporary files, an old copy left by moving the data folder, its registry key and its firewall rules. Only CoffeeTalk's own files are deleted: anything else you put in those folders stays, and so do model files it used from where they already were (from Ollama, or your own). Copy anything you want to keep before uninstalling.
 
 ## Connect other apps
 
@@ -224,21 +225,21 @@ Make a key under **Account → API keys**, then:
 
 - **OpenAI-style apps:** base URL `http://127.0.0.1:11500/v1`, your key, and a model ID from the Models page.
 - **Ollama-style apps:** server `http://127.0.0.1:11500` (no key needed from the same computer). Chat, generate, embeddings, JSON output (`format`), `think` and `keep_alive` work, and admins can `pull` (catalog names or `hf.co/owner/repo:QUANT`) and `delete` models.
-- **Claude Code:** run `kaffeprat launch claude` on the Kaffeprat computer.
+- **Claude Code:** run `coffeetalk launch claude` on the CoffeeTalk computer.
 
 ## Command line
 
 ```
-kaffeprat                      start (window on Windows)
-kaffeprat serve                start the server only
-kaffeprat models               list the catalog and installed models
-kaffeprat pull qwen3.5-9b      download a catalog model
-kaffeprat engine               install or update llama.cpp
-kaffeprat launch claude        run Claude Code on your local models
-kaffeprat reset-password NAME  if someone forgets their password
+coffeetalk                      start (window on Windows)
+coffeetalk serve                start the server only
+coffeetalk models               list the catalog and installed models
+coffeetalk pull qwen3.5-9b      download a catalog model
+coffeetalk engine               install or update llama.cpp
+coffeetalk launch claude        run Claude Code on your local models
+coffeetalk reset-password NAME  if someone forgets their password
 ```
 
-Options: `--data FOLDER`, `--temp FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`. The environment variables `KAFFEPRAT_HOME` and `KAFFEPRAT_TEMP` do the same as `--data` and `--temp`; folders set either way can't be changed from Settings.
+Options: `--data FOLDER`, `--temp FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`. The environment variables `COFFEETALK_HOME` and `COFFEETALK_TEMP` do the same as `--data` and `--temp`; folders set either way can't be changed from Settings.
 
 ## Building from source
 
@@ -246,19 +247,19 @@ You need [Go](https://go.dev/dl/) (the version in `go.mod`).
 
 ```
 go test ./...
-go build -o kaffeprat ./cmd/kaffeprat           # Linux/macOS
-GOOS=windows go build -ldflags "-H windowsgui" -o Kaffeprat.exe ./cmd/kaffeprat
+go build -o coffeetalk ./cmd/coffeetalk           # Linux/macOS
+GOOS=windows go build -ldflags "-H windowsgui" -o CoffeeTalk.exe ./cmd/coffeetalk
 ```
 
-The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle; see `.github/workflows/build.yml` for how the server, llama.cpp and whisper.cpp are packed in). GitHub Actions builds the Windows installer, the portable zip and both APKs on every push. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/Kaffeprat -f release=0.2.1`). Installed copies then update themselves.
+The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle; see `.github/workflows/build.yml` for how the server, llama.cpp and whisper.cpp are packed in). GitHub Actions builds the Windows installer, the portable zip and both APKs on every push. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/CoffeeTalk -f release=0.2.1`). Installed copies then update themselves.
 
-The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
+The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 
 ### Project layout
 
 | Folder | What's there |
 | --- | --- |
-| `cmd/kaffeprat` | The program and its commands |
+| `cmd/coffeetalk` | The program and its commands |
 | `internal/server` | Web API, sharing rules, OpenAI/Anthropic/Ollama-compatible APIs |
 | `internal/store` | SQLite database (accounts, chats, sharing, models) |
 | `internal/engine` | Installs and runs llama.cpp |
@@ -285,11 +286,11 @@ The “Hey Kaffeprat” wake word was trained with `tools/wakeword/train.py` (se
 - More wake words, and a wake word on the watch
 - Code signing for Windows, so it doesn't say "Windows protected your PC"
 
-Ideas and bug reports are welcome in [Issues](https://github.com/Kabifff/Kaffeprat/issues).
+Ideas and bug reports are welcome in [Issues](https://github.com/Kabifff/CoffeeTalk/issues).
 
 ## License
 
-Copyright © 2026 Kabifff and the Kaffeprat contributors.
-Kaffeprat is free software under the [GNU Affero General Public License v3.0 or later](LICENSE).
+Copyright © 2026 Kabifff and the CoffeeTalk contributors.
+CoffeeTalk is free software under the [GNU Affero General Public License v3.0 or later](LICENSE).
 Third-party parts are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 Made in Saint Paul, Minnesota.

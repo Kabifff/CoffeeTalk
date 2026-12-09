@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.wear
 
 import androidx.activity.compose.BackHandler
@@ -96,7 +96,7 @@ sealed interface Ui {
     /** One conversation; [conversation] is null while it loads. */
     data class Chat(val info: ChatInfo, val conversation: Conversation? = null, val problem: String = "") : Ui
     data class Problem(val message: String) : Ui
-    /** Kaffeprat crashed last time: send the report? */
+    /** CoffeeTalk crashed last time: send the report? */
     data class CrashAsk(val count: Int, val sending: Boolean = false) : Ui
 }
 
@@ -240,7 +240,7 @@ private fun HomeScreen(note: String, server: Server?, speakOn: Boolean, home: Ho
             )
         }
         if (home.version.isNotEmpty()) item {
-            Text("Kaffeprat ${home.version}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+            Text("CoffeeTalk ${home.version}", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }
@@ -302,7 +302,7 @@ private fun SignInScreen(u: Ui.SignIn, actions: WatchActions) {
         }
         item {
             if (u.problem.isNotEmpty()) Text(u.problem, color = Gold, fontSize = 12.sp, textAlign = TextAlign.Center)
-            else Hint("Connect the watch to your Kaffeprat computer.")
+            else Hint("Connect the watch to your CoffeeTalk computer.")
         }
         item {
             Chip(
@@ -323,7 +323,7 @@ private fun SignInScreen(u: Ui.SignIn, actions: WatchActions) {
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        item { Hint("For a link code: Kaffeprat on your computer → Account → Link a phone or watch.") }
+        item { Hint("For a link code: CoffeeTalk on your computer → Account → Link a phone or watch.") }
         if (u.canCancel) item { SmallChip("Cancel", R.drawable.ic_home, actions.home) }
     }
 }
@@ -401,7 +401,7 @@ private fun Orb(u: Ui, level: Float, size: Dp, onTap: () -> Unit) {
                 .clip(CircleShape)
                 .background(Brush.linearGradient(colors))
                 .clickable(onClick = onTap)
-                .semantics { contentDescription = if (u is Ui.Listening) "Stop listening" else "Ask Kaffeprat out loud" },
+                .semantics { contentDescription = if (u is Ui.Listening) "Stop listening" else "Ask CoffeeTalk out loud" },
             contentAlignment = Alignment.Center,
         ) {
             Icon(painterResource(R.drawable.ic_mic), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.42f))
@@ -532,7 +532,7 @@ private fun ChatScreen(u: Ui.Chat, actions: WatchActions) {
 private fun CrashScreen(u: Ui.CrashAsk, actions: WatchActions) {
     val state = rememberScalingLazyListState(initialCenterItemIndex = 0)
     Scrolling(state, PaddingValues(start = 14.dp, end = 14.dp, top = 28.dp, bottom = 32.dp)) {
-        item { Text("Kaffeprat ran into a problem", fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center) }
+        item { Text("CoffeeTalk ran into a problem", fontWeight = FontWeight.Bold, fontSize = 15.sp, textAlign = TextAlign.Center) }
         item {
             Text(
                 "Send a report to its developer? It has the version, watch model and what went wrong. Never your questions or answers.",

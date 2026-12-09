@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.app.Notification
@@ -20,7 +20,7 @@ import kotlin.concurrent.thread
 import org.kaffeprat.reports.Reports
 
 /**
- * Runs Kaffeprat's own server (and through it, the llama.cpp engine) on this phone.
+ * Runs CoffeeTalk's own server (and through it, the llama.cpp engine) on this phone.
  * The programs ship inside the app as libkaffeprat.so, libllama_server.so and libwhisper_server.so.
  * The server only listens on 127.0.0.1, so nothing outside the phone can reach it.
  */
@@ -86,7 +86,7 @@ class LocalServerService : Service() {
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
         )
         val note: Notification = Notification.Builder(this, CHANNEL)
-            .setContentTitle("Kaffeprat is running on this phone")
+            .setContentTitle("CoffeeTalk is running on this phone")
             .setContentText("Your AI models run here, privately. Stop it from the app's start screen.")
             .setSmallIcon(android.R.drawable.stat_notify_chat)
             .setContentIntent(open)
@@ -137,7 +137,7 @@ class LocalServerService : Service() {
                     // up means Android stopped it (often to free memory), which isn't a bug.
                     if (code in 1..127 && code != 2) {
                         Reports.record(applicationContext, "The on-phone server stopped by itself (code $code)",
-                            "The Kaffeprat server running on this phone stopped without being asked to.", logText())
+                            "The CoffeeTalk server running on this phone stopped without being asked to.", logText())
                     }
                     stopSelf()
                 }
@@ -149,7 +149,7 @@ class LocalServerService : Service() {
         }
         // Keep the CPU awake while a reply is being written with the screen off.
         val pm = getSystemService(PowerManager::class.java)
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Kaffeprat:server").apply {
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CoffeeTalk:server").apply {
             setReferenceCounted(false)
             acquire(6 * 60 * 60 * 1000L)
         }

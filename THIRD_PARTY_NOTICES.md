@@ -1,6 +1,6 @@
-# Third-party software in Kaffeprat
+# Third-party software in CoffeeTalk
 
-Kaffeprat itself is licensed under the GNU Affero General Public License v3.0 or later (see `LICENSE`).
+CoffeeTalk itself is licensed under the GNU Affero General Public License v3.0 or later (see `LICENSE`).
 It builds on these open-source projects, each under its own license:
 
 | Project | Used for | License |
@@ -10,10 +10,10 @@ It builds on these open-source projects, each under its own license:
 | [Whisper models](https://huggingface.co/ggerganov/whisper.cpp) (OpenAI, converted by ggerganov) | Speech recognition models, downloaded when an admin turns voice on | MIT |
 | [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (Microsoft) | Runs the wake word models in the app | MIT |
 | [openWakeWord](https://github.com/dscripka/openWakeWord) feature models (`melspectrogram.onnx`, `embedding_model.onnx`) | Turning sound into features for the wake word. The embedding model is based on Google's [speech_embedding](https://www.kaggle.com/models/google/speech-embedding) model. | Apache-2.0 |
-| “Hey Kaffeprat” wake word model (`web/static/wake/hey_kaffeprat.json`) | Made for Kaffeprat with `tools/wakeword/train.py`, from voices made with [Piper](https://github.com/OHF-Voice/piper1-gpl) and from the [LibriSpeech](https://www.openslr.org/12) recordings (CC BY 4.0, Panayotov et al.) | CC BY 4.0 |
+| “Hey CoffeeTalk” wake word model (`web/static/wake/hey_coffeetalk.json`) | Made for CoffeeTalk with `tools/wakeword/train.py`, from voices made with [Piper](https://github.com/OHF-Voice/piper1-gpl) and from the [LibriSpeech](https://www.openslr.org/12) recordings (CC BY 4.0, Panayotov et al.) | CC BY 4.0 |
 | [Bun](https://github.com/oven-sh/bun) | Runs Node.js tool servers (`npx …`) when Node.js isn't installed. Downloaded from Bun's GitHub releases only when needed. | MIT |
 | [uv](https://github.com/astral-sh/uv) | Runs Python tool servers (`uvx …`) when uv isn't installed. Downloaded from uv's GitHub releases only when needed. | Apache-2.0 or MIT |
-| Tool servers in the Tools page's ready-made list ([MCP reference servers](https://github.com/modelcontextprotocol/servers), [DuckDuckGo MCP server](https://github.com/nickclyde/duckduckgo-mcp-server)) | Downloaded from npm or PyPI when an admin adds them; not shipped with Kaffeprat | MIT |
+| Tool servers in the Tools page's ready-made list ([MCP reference servers](https://github.com/modelcontextprotocol/servers), [DuckDuckGo MCP server](https://github.com/nickclyde/duckduckgo-mcp-server)) | Downloaded from npm or PyPI when an admin adds them; not shipped with CoffeeTalk | MIT |
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | The database for accounts and chats | BSD-3-Clause |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | Argon2id password hashing | BSD-3-Clause |
 | [Tailscale](https://github.com/tailscale/tailscale) (`tsnet`) | Private remote access | BSD-3-Clause |
@@ -31,6 +31,6 @@ It builds on these open-source projects, each under its own license:
 
 ## AI models
 
-Kaffeprat doesn't include any AI model. Models you download come from their makers through
+CoffeeTalk doesn't include any AI model. Models you download come from their makers through
 [Hugging Face](https://huggingface.co), and each has its own license (for example Apache-2.0, MIT,
 or the Llama Community License). The Models page links to each model's page so you can read it.

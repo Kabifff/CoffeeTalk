@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 package org.kaffeprat.app
 
 import android.app.Notification
@@ -21,20 +21,20 @@ import java.security.MessageDigest
 import kotlin.concurrent.thread
 
 /**
- * Keeps the Kaffeprat phone app up to date from its GitHub Releases. It checks every six hours
+ * Keeps the CoffeeTalk phone app up to date from its GitHub Releases. It checks every six hours
  * while the app is used, downloads the new APK, checks its SHA-256, and installs it with Android's
  * own installer. Android itself also checks that the update is signed with the same key.
  *
  * The first update needs a tap on Android's "Update" button. After that, on Android 12 and newer,
- * updates can install by themselves while Kaffeprat is in the background.
+ * updates can install by themselves while CoffeeTalk is in the background.
  */
 object Updater {
-    private const val API = "https://api.github.com/repos/Kabifff/Kaffeprat/releases/latest"
+    private const val API = "https://api.github.com/repos/Kabifff/CoffeeTalk/releases/latest"
     private const val CHANNEL = "updates"
     private const val NOTE_ID = 7
     const val ACTION_INSTALL = "org.kaffeprat.app.INSTALL_UPDATE"
     private const val ACTION_STATUS = "org.kaffeprat.app.UPDATE_STATUS"
-    private val apkName = Regex("""^Kaffeprat-.*-android\.apk$""")
+    private val apkName = Regex("""^CoffeeTalk-.*-android\.apk$""")
 
     data class Info(val version: String, val url: String, val sha256: String, val size: Long, val page: String)
 
@@ -104,7 +104,7 @@ object Updater {
         val c = (URL(API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 30000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "Kaffeprat-Android")
+            setRequestProperty("User-Agent", "CoffeeTalk-Android")
         }
         if (c.responseCode == 404) throw IllegalStateException("No releases have been published yet.")
         if (c.responseCode != 200) throw IllegalStateException("GitHub answered ${c.responseCode}.")
@@ -125,7 +125,7 @@ object Updater {
         return null
     }
 
-    private fun apkFile(ctx: Context, info: Info) = File(File(ctx.cacheDir, "updates"), "Kaffeprat-${info.version}.apk")
+    private fun apkFile(ctx: Context, info: Info) = File(File(ctx.cacheDir, "updates"), "CoffeeTalk-${info.version}.apk")
 
     private fun download(ctx: Context, info: Info) {
         val f = apkFile(ctx, info)
@@ -137,7 +137,7 @@ object Updater {
         progress = 0f
         val c = (URL(info.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 60000; instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Kaffeprat-Android")
+            setRequestProperty("User-Agent", "CoffeeTalk-Android")
         }
         val total = if (c.contentLengthLong > 0) c.contentLengthLong else info.size
         c.inputStream.use { input ->
@@ -173,7 +173,7 @@ object Updater {
         return md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** True when Android can install the update without asking (Android 12+, and Kaffeprat installed itself last time). */
+    /** True when Android can install the update without asking (Android 12+, and CoffeeTalk installed itself last time). */
     fun canInstallQuietly(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT < 31 || !ctx.packageManager.canRequestPackageInstalls()) return false
         val installer = runCatching { ctx.packageManager.getInstallSourceInfo(ctx.packageName).installingPackageName }.getOrNull()
@@ -186,7 +186,7 @@ object Updater {
     }
 
     /**
-     * Installs the downloaded update. Returns false if Android first needs permission for Kaffeprat
+     * Installs the downloaded update. Returns false if Android first needs permission for CoffeeTalk
      * to install apps (then the settings page is opened; call again after).
      */
     fun install(ctx: Context): Boolean {
@@ -224,7 +224,7 @@ object Updater {
         val pending = PendingIntent.getActivity(ctx, 0, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val note = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Kaffeprat ${info.version} is ready")
+            .setContentTitle("CoffeeTalk ${info.version} is ready")
             .setContentText("Tap to update. Your chats and settings stay as they are.")
             .setContentIntent(pending)
             .setAutoCancel(true)

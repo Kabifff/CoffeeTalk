@@ -1,6 +1,6 @@
 {
-  "name": "Kaffeprat",
-  "short_name": "Kaffeprat",
+  "name": "CoffeeTalk",
+  "short_name": "CoffeeTalk",
   "description": "Free, private AI chat that runs on your own computer.",
   "start_url": "./",
   "display": "standalone",

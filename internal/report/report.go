@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package report collects crash reports and sends crash and bug reports to the developer.
 //
 // Nothing is sent without the person's say-so. Crash reports wait until someone chooses to send
 // them (once, always, or never), and bug reports are only ever sent by pressing Send. Reports go
-// to a small relay that emails them (tools/report-relay); if that can't be reached, Kaffeprat
+// to a small relay that emails them (tools/report-relay); if that can't be reached, CoffeeTalk
 // offers an email draft instead. Reports carry the version, the kind of computer, what went wrong
 // and recent log lines, with keys, addresses and names scrubbed out. Never chats.
 package report
@@ -31,10 +31,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
-// DefaultRelay is where reports are sent; KAFFEPRAT_REPORT_URL or the "reports.relay" setting can
+// DefaultRelay is where reports are sent; COFFEETALK_REPORT_URL or the "reports.relay" setting can
 // point a fork somewhere else.
 const DefaultRelay = "https://kaffeprat-reports.kabifff.workers.dev/"
 
@@ -99,7 +99,7 @@ func (m *Manager) SetMode(mode string) error {
 }
 
 func (m *Manager) relay() string {
-	if v := os.Getenv("KAFFEPRAT_REPORT_URL"); v != "" {
+	if v := config.Env("REPORT_URL"); v != "" {
 		return v
 	}
 	return m.st.GetSetting("reports.relay", DefaultRelay)
@@ -114,7 +114,7 @@ func (m *Manager) CaptureCrashes() {
 	_ = os.MkdirAll(m.Dir, 0o755)
 	if b, err := os.ReadFile(m.crashFile()); err == nil && len(bytes.TrimSpace(b)) > 0 {
 		text := string(b)
-		summary := "Kaffeprat stopped unexpectedly"
+		summary := "CoffeeTalk stopped unexpectedly"
 		for _, l := range strings.Split(text, "\n") {
 			if l = strings.TrimSpace(l); strings.HasPrefix(l, "panic:") || strings.HasPrefix(l, "fatal error:") {
 				summary = l
@@ -131,7 +131,7 @@ func (m *Manager) CaptureCrashes() {
 	_ = f.Close() // SetCrashOutput keeps its own copy of the file
 }
 
-// Crash records a crash that Kaffeprat survived (a page error, an engine that stopped).
+// Crash records a crash that CoffeeTalk survived (a page error, an engine that stopped).
 func (m *Manager) Crash(summary, details string) {
 	m.Add(Report{Kind: "crash", Summary: summary, Details: details})
 }
@@ -166,7 +166,7 @@ func (m *Manager) Add(r Report) Report {
 }
 
 func (m *Manager) complete(r Report) Report {
-	r.App = "Kaffeprat"
+	r.App = "CoffeeTalk"
 	if r.ID == "" {
 		b := make([]byte, 5)
 		_, _ = rand.Read(b)
@@ -288,7 +288,7 @@ func (m *Manager) post(ctx context.Context, r Report) error {
 // Text is the report as the developer will read it.
 func Text(r Report) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Kaffeprat %s report %s\n\nVersion:  %s\nPlatform: %s\nSystem:   %s\nWhen:     %s\n", r.Kind, r.ID, r.Version, r.Platform, r.OS, r.Time)
+	fmt.Fprintf(&b, "CoffeeTalk %s report %s\n\nVersion:  %s\nPlatform: %s\nSystem:   %s\nWhen:     %s\n", r.Kind, r.ID, r.Version, r.Platform, r.OS, r.Time)
 	if r.Contact != "" {
 		fmt.Fprintf(&b, "Reply to: %s\n", r.Contact)
 	}
@@ -306,7 +306,7 @@ func MailtoURL(r Report) string {
 	if len(body) > 6000 {
 		body = body[:6000] + "\n[… cut to fit in an email link]"
 	}
-	subject := fmt.Sprintf("[Kaffeprat %s] %s %s: %s", r.Kind, r.Version, r.Platform, r.Summary)
+	subject := fmt.Sprintf("[CoffeeTalk %s] %s %s: %s", r.Kind, r.Version, r.Platform, r.Summary)
 	return "mailto:" + Email + "?subject=" + url.PathEscape(subject) + "&body=" + url.PathEscape(body)
 }
 
@@ -354,7 +354,7 @@ func tailText(s string, n int) string {
 	return "[…]\n" + s[len(s)-n:]
 }
 
-// Ring keeps the last lines written to it (Kaffeprat's log).
+// Ring keeps the last lines written to it (CoffeeTalk's log).
 type Ring struct {
 	mu    sync.Mutex
 	lines []string

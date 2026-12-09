@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
 // Package engine installs llama.cpp (the same inference engine Jan uses) and runs one
 // llama-server process per loaded model, each listening only on 127.0.0.1.
@@ -25,9 +25,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Kabifff/Kaffeprat/internal/download"
-	"github.com/Kabifff/Kaffeprat/internal/proc"
-	"github.com/Kabifff/Kaffeprat/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/download"
+	"github.com/Kabifff/CoffeeTalk/internal/proc"
+	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
 // Variant is one llama.cpp build (CPU, Vulkan, CUDA...).
@@ -103,7 +103,7 @@ type Manager struct {
 	ArchiveDir  string        // where downloads wait to be unpacked (in the temporary files folder)
 	FixedBinary string        // set on Android, where the engine ships inside the app
 	MaxLoaded   int           // how many models may stay loaded at once
-	IdleTimeout time.Duration // unload a model after this long unused; 0 keeps it until Kaffeprat closes
+	IdleTimeout time.Duration // unload a model after this long unused; 0 keeps it until CoffeeTalk closes
 	// OnCrash hears about a loaded model's engine stopping by itself (for crash reports).
 	OnCrash func(model string, err error, output string)
 	st      *store.Store
@@ -123,6 +123,53 @@ type loadCall struct {
 	err     error
 	cancel  context.CancelCauseFunc
 	waiters int
+	// What the load is doing, for the screens (guarded by Manager.mu).
+	name        string
+	freeing     bool  // waiting for the models it replaces to close
+	read, total int64 // bytes read so far and the size of the model's files (total 0: not known)
+	started     time.Time
+}
+
+// Loading describes a model being loaded, for the screens.
+type Loading struct {
+	ModelID string `json:"modelId"`
+	Name    string `json:"name"`
+	Freeing bool   `json:"freeing"` // waiting for other models to close first
+	Percent int    `json:"percent"` // -1 when it isn't known
+	Seconds int    `json:"seconds"`
+}
+
+func (lc *loadCall) info(id string) Loading {
+	l := Loading{ModelID: id, Name: lc.name, Freeing: lc.freeing, Percent: -1, Seconds: int(time.Since(lc.started).Seconds())}
+	if lc.total > 0 && lc.read > 0 && !lc.freeing {
+		l.Percent = int(min(99, lc.read*100/lc.total))
+	}
+	return l
+}
+
+// Snapshot lists the loaded models and the loads in progress (cheaper than Status, which also
+// asks the engine about graphics cards).
+func (m *Manager) Snapshot() (loaded map[string]bool, loading map[string]Loading) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	loaded, loading = map[string]bool{}, map[string]Loading{}
+	for id := range m.runners {
+		loaded[id] = true
+	}
+	for id, lc := range m.loading {
+		loading[id] = lc.info(id)
+	}
+	return loaded, loading
+}
+
+// LoadState reports whether a model is loading, and how far it has got.
+func (m *Manager) LoadState(id string) (Loading, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if lc, ok := m.loading[id]; ok {
+		return lc.info(id), true
+	}
+	return Loading{}, false
 }
 
 // errSwitched and errUnloaded say why a load was given up.
@@ -133,7 +180,7 @@ var (
 
 // New makes a manager and starts the idle unloader.
 func New(dir, fixed string, st *store.Store) *Manager {
-	// A model stays loaded until Kaffeprat closes, so every question is answered straight away
+	// A model stays loaded until CoffeeTalk closes, so every question is answered straight away
 	// (Settings → Engine can unload it after a while instead, to free the graphics card).
 	m := &Manager{Dir: dir, FixedBinary: fixed, MaxLoaded: 1, st: st,
 		runners: map[string]*Runner{}, loading: map[string]*loadCall{}}
@@ -165,7 +212,7 @@ func (m *Manager) Binary() string {
 	return ""
 }
 
-// shippedEngine finds an engine folder next to the Kaffeprat program, and its version label.
+// shippedEngine finds an engine folder next to the CoffeeTalk program, and its version label.
 func shippedEngine() (path, version string) {
 	exe, err := os.Executable()
 	if err != nil {
@@ -194,6 +241,7 @@ type Status struct {
 	Variants  []Variant    `json:"variants"`
 	Install   InstallState `json:"install"`
 	Running   []Runner     `json:"running"`
+	Loading   []Loading    `json:"loading"`
 	MaxLoaded int          `json:"maxLoaded"`
 	IdleMins  int          `json:"idleMinutes"`
 	Devices   []Device     `json:"devices"` // graphics cards the engine can use
@@ -222,11 +270,15 @@ func (m *Manager) Status() Status {
 		s.Running = append(s.Running, *r)
 	}
 	sort.Slice(s.Running, func(i, j int) bool { return s.Running[i].ModelID < s.Running[j].ModelID })
+	for id, lc := range m.loading {
+		s.Loading = append(s.Loading, lc.info(id))
+	}
+	sort.Slice(s.Loading, func(i, j int) bool { return s.Loading[i].ModelID < s.Loading[j].ModelID })
 	return s
 }
 
 // SetLimits changes how many models stay loaded and the idle timeout (0: keep them loaded until
-// Kaffeprat closes; below 0: leave it as it is).
+// CoffeeTalk closes; below 0: leave it as it is).
 func (m *Manager) SetLimits(maxLoaded, idleMinutes int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -258,7 +310,7 @@ var ReleaseAPI = "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_p
 // Install downloads and unpacks the latest llama.cpp build for the chosen variant, in the background.
 func (m *Manager) Install(variantID string) error {
 	if m.FixedBinary != "" {
-		return errors.New("this version of Kaffeprat comes with its engine built in")
+		return errors.New("this version of CoffeeTalk comes with its engine built in")
 	}
 	var v *Variant
 	for _, x := range Variants() {
@@ -437,7 +489,7 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 	lc, ok := m.loading[model.ID]
 	if !ok {
 		lctx, cancel := context.WithCancelCause(context.Background())
-		lc = &loadCall{done: make(chan struct{}), cancel: cancel}
+		lc = &loadCall{done: make(chan struct{}), cancel: cancel, name: model.Name, started: time.Now()}
 		m.loading[model.ID] = lc
 		// Make room. Models still loading count too: switching models while one is loading
 		// used to start a second engine beside the first, and both crawled for want of memory.
@@ -461,6 +513,7 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 			gone = append(gone, oldest.exited)
 			m.stopLocked(oldest.ModelID)
 		}
+		lc.freeing = len(gone) > 0
 		go m.load(lctx, model, lc, gone)
 	}
 	lc.waiters++
@@ -502,9 +555,11 @@ func (m *Manager) loadingID(lc *loadCall) string {
 
 // load starts the engine for a model once the models it replaces have let go of their memory.
 func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, gone []<-chan struct{}) {
-	// Wait (briefly) for unloaded models to exit, so the new one sees the memory they free when
-	// it decides how much fits on the graphics card.
-	wait := time.After(20 * time.Second)
+	// Wait for the models it replaces to close, so the new one sees the memory they free when it
+	// decides how much fits on the graphics card. Starting it while the old one still holds its
+	// memory pushed both out to disk, and the switch crawled for many minutes. A big model can
+	// take a while to let go of its memory, especially on Windows, so this waits up to a minute.
+	wait := time.After(FreeWait)
 	for _, ch := range gone {
 		select {
 		case <-ch:
@@ -512,10 +567,13 @@ func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, go
 		case <-ctx.Done():
 		}
 	}
+	m.mu.Lock()
+	lc.freeing = false
+	m.mu.Unlock()
 	var r *Runner
 	err := context.Cause(ctx)
 	if err == nil {
-		r, err = m.start(ctx, model)
+		r, err = m.start(ctx, model, lc)
 	}
 	m.mu.Lock()
 	if m.loading[model.ID] == lc {
@@ -543,7 +601,23 @@ func freePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
-func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error) {
+// FreeWait is how long a load waits for the models it replaces to close; StallTime is how long
+// a load may go without reading anything or writing any output before it counts as stuck.
+// (Variables so tests can shorten them.)
+var (
+	FreeWait  = time.Minute
+	StallTime = 5 * time.Minute
+)
+
+// fileSize is the size of a file, or 0.
+func fileSize(p string) int64 {
+	if fi, err := os.Stat(p); err == nil {
+		return fi.Size()
+	}
+	return 0
+}
+
+func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (*Runner, error) {
 	bin := m.Binary()
 	if bin == "" {
 		return nil, errors.New("no engine installed yet: open Settings → Engine and install one")
@@ -577,10 +651,12 @@ func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error
 	if set.Embedding {
 		args = append(args, "--embeddings")
 	}
-	if set.Draft != "" && set.Draft != model.ID {
+	total := fileSize(model.Path) + fileSize(model.MMProj)
+	if set.Draft != "" && set.Draft != model.ID && m.st != nil {
 		if d, err := m.st.GetModel(set.Draft); err == nil {
 			if _, err := os.Stat(d.Path); err == nil {
 				args = append(args, "-md", d.Path, "-ngld", "99")
+				total += fileSize(d.Path)
 			}
 		}
 	}
@@ -617,7 +693,7 @@ func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("couldn't start the engine: %w", err)
 	}
-	proc.NoThrottle(cmd.Process.Pid) // full speed even with Kaffeprat minimized
+	proc.NoThrottle(cmd.Process.Pid) // full speed even with CoffeeTalk minimized
 	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), cmd: cmd, exited: make(chan struct{}), logs: logs}
 	go func() {
 		werr := cmd.Wait()
@@ -634,10 +710,13 @@ func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error
 			m.OnCrash(model.Name, werr, logs.String())
 		}
 	}()
-	// Wait until the model is loaded and the server answers /health with 200.
-	deadline := time.Now().Add(15 * time.Minute)
+	// Wait until the model is loaded and the server answers /health with 200. A big model on a
+	// slow disk can take a long time, so there's no fixed limit as long as the engine keeps
+	// reading the file or writing output; when it does neither for StallTime it's stuck.
 	client := &http.Client{Timeout: 3 * time.Second}
-	for time.Now().Before(deadline) {
+	var lastRead, lastOut int64 = -1, -1
+	lastChange := time.Now()
+	for {
 		select {
 		case <-r.exited:
 			return nil, fmt.Errorf("the engine stopped while loading %s. Last output:\n%s", model.Name, logs.String())
@@ -645,6 +724,19 @@ func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error
 			_ = cmd.Process.Kill()
 			return nil, context.Cause(ctx)
 		case <-time.After(400 * time.Millisecond):
+		}
+		read, _ := proc.ReadBytes(cmd.Process.Pid)
+		if out := logs.Written(); read != lastRead || out != lastOut {
+			lastRead, lastOut, lastChange = read, out, time.Now()
+		} else if time.Since(lastChange) > StallTime {
+			_ = cmd.Process.Kill()
+			return nil, fmt.Errorf("the engine got stuck loading %s: nothing happened for %d minutes. Last output:\n%s",
+				model.Name, int(StallTime/time.Minute), logs.String())
+		}
+		if lc != nil {
+			m.mu.Lock()
+			lc.read, lc.total = read, total
+			m.mu.Unlock()
 		}
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, r.Base()+"/health", nil)
 		resp, err := client.Do(req)
@@ -656,8 +748,6 @@ func (m *Manager) start(ctx context.Context, model *store.Model) (*Runner, error
 			}
 		}
 	}
-	_ = cmd.Process.Kill()
-	return nil, errors.New("the model took too long to load")
 }
 
 // Touch marks a model as just used.
@@ -754,10 +844,18 @@ func SplitArgs(s string) []string {
 
 // tail keeps the last n lines of output.
 type tail struct {
-	mu    sync.Mutex
-	lines []string
-	n     int
-	part  string
+	mu      sync.Mutex
+	lines   []string
+	n       int
+	part    string
+	written int64
+}
+
+// Written is how many bytes of output there have been in all.
+func (t *tail) Written() int64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.written
 }
 
 func newTail(n int) *tail { return &tail{n: n} }
@@ -765,6 +863,7 @@ func newTail(n int) *tail { return &tail{n: n} }
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.written += int64(len(p))
 	sc := bufio.NewScanner(strings.NewReader(t.part + string(p)))
 	t.part = ""
 	var lines []string
@@ -819,7 +918,11 @@ func supportsLoadMode(bin string) bool {
 	if v, ok := loadModeSeen.Load(bin); ok {
 		return v.(bool)
 	}
-	cmd := exec.Command(bin, "--help")
+	// A time limit, because this runs on the way to loading a model: an engine that hangs here
+	// (a graphics driver stuck after the last model was closed) mustn't hang the load with it.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--help")
 	cmd.Dir = filepath.Dir(bin)
 	proc.HideWindow(cmd)
 	out, _ := cmd.CombinedOutput()

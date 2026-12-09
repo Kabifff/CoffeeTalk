@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Copyright (C) 2026 Kabifff and the Kaffeprat contributors
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 
-// Package storage moves Kaffeprat's folders: the data folder (chats, accounts, models), the
+// Package storage moves CoffeeTalk's folders: the data folder (chats, accounts, models), the
 // portable program folder, and the temporary files folder. Data is copied with progress while
-// Kaffeprat keeps running, with a clean copy of the database made last; then the new place is
-// remembered and Kaffeprat restarts. The old data stays until the person deletes it, so nothing is
+// CoffeeTalk keeps running, with a clean copy of the database made last; then the new place is
+// remembered and CoffeeTalk restarts. The old data stays until the person deletes it, so nothing is
 // lost if anything goes wrong.
 package storage
 
@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Kabifff/CoffeeTalk/internal/config"
 )
 
 // Status is what the settings page shows.
@@ -86,7 +88,7 @@ func (m *Mover) Busy() bool { st := m.Status().State; return st == "copying" || 
 func skip(rel string) bool {
 	rel = filepath.ToSlash(rel)
 	switch {
-	case rel == "kaffeprat.db", rel == "kaffeprat.db-wal", rel == "kaffeprat.db-shm", rel == "kaffeprat.db-journal",
+	case strings.HasPrefix(rel, config.DBName), strings.HasPrefix(rel, config.LegacyDBName),
 		rel == "updates" || strings.HasPrefix(rel, "updates/"),
 		rel == "temp" || strings.HasPrefix(rel, "temp/"),
 		rel == "moved-from.txt",
@@ -116,20 +118,20 @@ func Size(dir string) int64 {
 }
 
 // Target checks a folder someone chose and returns where the data will actually go: the folder
-// itself if it's empty or new, otherwise a "Kaffeprat" folder inside it.
+// itself if it's empty or new, otherwise a "CoffeeTalk" folder inside it.
 func Target(from, chosen string) (string, error) {
 	chosen = strings.TrimSpace(chosen)
 	if chosen == "" || !filepath.IsAbs(chosen) {
-		return "", errors.New("choose a full folder path, like D:\\Kaffeprat")
+		return "", errors.New("choose a full folder path, like D:\\CoffeeTalk")
 	}
 	to := filepath.Clean(chosen)
 	if entries, err := os.ReadDir(to); err == nil && len(entries) > 0 {
-		if _, err := os.Stat(filepath.Join(to, "kaffeprat.db")); err == nil {
-			return "", errors.New("that folder already has Kaffeprat data in it; choose an empty folder")
+		if config.HasDB(to) {
+			return "", errors.New("that folder already has CoffeeTalk data in it; choose an empty folder")
 		}
-		to = filepath.Join(to, "Kaffeprat")
-		if _, err := os.Stat(filepath.Join(to, "kaffeprat.db")); err == nil {
-			return "", errors.New("that folder already has Kaffeprat data in it; choose an empty folder")
+		to = filepath.Join(to, "CoffeeTalk")
+		if config.HasDB(to) {
+			return "", errors.New("that folder already has CoffeeTalk data in it; choose an empty folder")
 		}
 	}
 	fromAbs, _ := filepath.Abs(from)
@@ -139,9 +141,9 @@ func Target(from, chosen string) (string, error) {
 	if err := os.MkdirAll(to, 0o755); err != nil {
 		return "", fmt.Errorf("couldn't make that folder: %w", err)
 	}
-	test := filepath.Join(to, ".kaffeprat-write-test")
+	test := filepath.Join(to, ".coffeetalk-write-test")
 	if err := os.WriteFile(test, []byte("ok"), 0o644); err != nil {
-		return "", errors.New("Kaffeprat can't write to that folder; choose one you own")
+		return "", errors.New("CoffeeTalk can't write to that folder; choose one you own")
 	}
 	_ = os.Remove(test)
 	return to, nil
@@ -176,9 +178,9 @@ func (m *Mover) CopyData(db *sql.DB, from, to string) error {
 		}
 		return nil
 	})
-	dbSize := Size(filepath.Join(from, "kaffeprat.db"))
+	dbSize := Size(filepath.Join(from, config.DBName))
 	if free, err := FreeSpace(to); err == nil && free < uint64(total+dbSize+200<<20) {
-		return fmt.Errorf("that drive has %s free, but Kaffeprat's data needs %s", human(int64(free)), human(total+dbSize+200<<20))
+		return fmt.Errorf("that drive has %s free, but CoffeeTalk's data needs %s", human(int64(free)), human(total+dbSize+200<<20))
 	}
 	m.set(func(s *Status) { s.Total = total + dbSize })
 	if err := os.MkdirAll(to, 0o755); err != nil {
@@ -253,8 +255,8 @@ func (m *Mover) CopyData(db *sql.DB, from, to string) error {
 	if err != nil {
 		return err
 	}
-	// The database last, as one consistent copy even though Kaffeprat is using it.
-	dst := filepath.Join(to, "kaffeprat.db")
+	// The database last, as one consistent copy even though CoffeeTalk is using it.
+	dst := filepath.Join(to, config.DBName)
 	_ = os.Remove(dst)
 	if _, err := db.Exec(`VACUUM INTO ?`, dst); err != nil {
 		return fmt.Errorf("couldn't copy the database: %w", err)
