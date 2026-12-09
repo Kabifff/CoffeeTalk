@@ -6,6 +6,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -225,5 +226,16 @@ func TestFailingServerDoesNotHoldUpReplies(t *testing.T) {
 	}
 	if backoff(50) != 10*time.Minute {
 		t.Fatalf("longest wait %s", backoff(50))
+	}
+}
+
+func TestFriendlyExplainsWindowsError448(t *testing.T) {
+	err := errors.New(`couldn't start: error: Failed to inspect Python interpreter from managed installations at C:\CoffeeTalk\data\mcp\runtimes\cache\python\cpython-3.12-windows-x86_64-none\python.exe: The path cannot be traversed because it contains an untrusted mount point. (os error 448)`)
+	if got := friendly(err).Error(); got != blockedLink {
+		t.Errorf("friendly(448) = %q", got)
+	}
+	other := errors.New("exit status 1: something else")
+	if friendly(other) != other {
+		t.Error("other errors should pass through unchanged")
 	}
 }

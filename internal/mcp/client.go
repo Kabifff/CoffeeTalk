@@ -201,8 +201,16 @@ func friendly(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return errors.New("it didn't answer in time (the first start can take a few minutes while it downloads; try Restart)")
 	}
+	// Windows error 448, ERROR_UNTRUSTED_MOUNT_POINT: RedirectionGuard, or OneDrive's file driver,
+	// refused a folder link (uv makes one for the Python it installs). The server's own words stay
+	// in its log; this sentence is translated on screen.
+	if strings.Contains(err.Error(), "os error 448") || strings.Contains(err.Error(), "untrusted mount point") {
+		return errors.New(blockedLink)
+	}
 	return err
 }
+
+const blockedLink = "Windows blocked a folder link this tool server needs (error 448). Quit CoffeeTalk from its tray icon and open it again from the Start menu. If it still happens and CoffeeTalk's data folder is in OneDrive, move it out of OneDrive in Settings → Folders."
 
 // expand fills in {data}, the CoffeeTalk data folder, in commands and settings.
 func (m *Manager) expand(s string) string { return strings.ReplaceAll(s, "{data}", m.Dir) }

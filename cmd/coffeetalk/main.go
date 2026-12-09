@@ -97,6 +97,11 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	// Started by the installer, CoffeeTalk has a Windows setting that breaks uv's tool servers:
+	// start again from the desktop instead (see guard.go).
+	if leaveRedirectionGuard(flag.Arg(0)) {
+		return
+	}
 	config.MigrateSaved() // folder choices saved under the old name
 	if !opts.Portable {
 		opts.Portable = config.IsPortable()
@@ -230,6 +235,7 @@ func open(opts config.Options) (*app, error) {
 	a.srv.Update = a.upd
 	a.rep = report.New(opts.DataDir, platformName(opts), st)
 	log.SetOutput(io.MultiWriter(os.Stderr, a.rep.Log))
+	logGuardNote()
 	a.srv.Reports = a.rep
 	a.eng.OnCrash = func(model string, err error, output string) {
 		why := "it stopped"
