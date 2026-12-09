@@ -478,3 +478,30 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .spinner { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: kp-spin .8s linear infinite; flex: none; }
 @keyframes kp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
+
+/* Knowledge bases: citations in replies, the list of sources, and the knowledge base pages. */
+.kb-btn .count:empty { display: none; }
+.md .cite { display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; padding: 0 .3em; margin: 0 .1em; vertical-align: .15em;
+  border: 0; border-radius: 99px; background: var(--accent-soft); color: var(--accent-deep); font: 800 .68rem/1 inherit; cursor: pointer; }
+:root[data-theme="dark"] .md .cite { color: var(--accent); }
+.md .cite:hover, .md .cite:focus-visible { background: var(--accent); color: #fff; }
+.sources { margin-top: .7em; border-top: 1px solid var(--line); padding-top: .5em; font-size: .88rem; }
+.sources summary { cursor: pointer; display: flex; align-items: center; gap: .4em; font-weight: 700; color: var(--muted); }
+.sources summary svg { width: 16px; height: 16px; }
+.sources ol { list-style: none; margin: .4em 0; padding: 0; display: grid; gap: .25em; }
+.source-item { width: 100%; display: flex; align-items: center; gap: .55em; text-align: left; border: 0; background: var(--card2); color: inherit; border-radius: 10px; padding: .45em .6em; cursor: pointer; font: inherit; min-width: 0; }
+.source-item:hover { background: var(--accent-soft); }
+.source-item .n { flex: none; display: grid; place-items: center; min-width: 1.5em; height: 1.5em; border-radius: 99px; background: var(--accent-soft); color: var(--accent-deep); font-weight: 800; font-size: .75rem; }
+.source-item .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-item small { flex: none; color: var(--muted); max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-text { margin: .8rem 0 1rem; padding: .8em 1em; border-left: 4px solid var(--accent); background: var(--card2); border-radius: 0 12px 12px 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 55vh; overflow: auto; }
+.kb-choice { display: flex; align-items: center; gap: .7em; padding: .55em .7em; border-radius: 12px; background: var(--card2); cursor: pointer; }
+.kb-choice input { width: 1.15em; height: 1.15em; flex: none; }
+.kb-drop { border-style: dashed; margin-bottom: .8rem; }
+.kb-drop.over { border-color: var(--accent); background: var(--accent-soft); }
+.kb-progress:not(:empty) { margin-top: .8rem; display: grid; gap: .3em; }
+.kb-doc .row, .kb-hit .row { flex-wrap: nowrap; min-width: 0; }
+.kb-doc .grow, .kb-hit .grow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-doc .row > svg { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.kb-hit-text { margin: .5em 0 0; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+.source-item .grow, .kb-choice .grow, .kb-doc .grow, .kb-hit .grow, .page .row > .grow { flex: 1; }

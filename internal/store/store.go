@@ -152,6 +152,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("updating the database: %w", err)
 	}
+	if err := st.setUpKnowledge(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("adding knowledge bases: %w", err)
+	}
 	return st, nil
 }
 

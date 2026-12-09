@@ -60,6 +60,7 @@
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
   };
   function icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -182,6 +183,7 @@
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
     chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
     attachments: [], docs: [], timers: [], search: '', engine: null,
+    knowledge: [], chatKnowledge: [], pendingKnowledge: [],
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
   const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
@@ -209,10 +211,12 @@
   }
 
   async function loadBasics() {
-    const [chats, models, assistants, engine] = await Promise.all([
+    const [chats, models, assistants, engine, knowledge] = await Promise.all([
       api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'),
+      api('GET', '/api/knowledge').catch(() => []),
     ]);
     state.chats = chats;
+    state.knowledge = knowledge;
     state.models = models.models;
     state.defaultModel = models.default;
     state.assistants = assistants;
@@ -371,6 +375,7 @@
     state.chat = null;
     renderChatList();
     if (hash.startsWith('#/models')) return showModels();
+    if (hash.startsWith('#/assistants/knowledge')) return showKnowledge(decodeURIComponent(hash.split('/')[3] || ''));
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/settings')) return showSettings();
@@ -404,14 +409,17 @@
   function modelPicker(current, onChange) {
     const sel = h('select', { class: 'model-picker', 'aria-label': 'Model' });
     if (!state.models.length) sel.append(h('option', { value: '' }, 'No models yet'));
-    state.models.forEach((m) => sel.append(h('option', { value: m.id }, (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : ''))));
-    sel.value = current || state.defaultModel || (state.models[0] && state.models[0].id) || '';
+    chatModels().forEach((m) => sel.append(h('option', { value: m.id }, (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : ''))));
+    sel.value = current || state.defaultModel || (chatModels()[0] && chatModels()[0].id) || '';
     sel.addEventListener('change', () => onChange(sel.value));
     return sel;
   }
 
+  // Embedding models (for knowledge bases) can't chat, so they're left out of model pickers.
+  const isEmbedding = (m) => { try { return !!JSON.parse(m.settings || '{}').embedding; } catch (_) { return false; } };
+  const chatModels = () => { const l = state.models.filter((m) => !isEmbedding(m)); return l.length ? l : state.models; };
   // Which model the message box would use right now.
-  const currentModelId = () => (state.chat ? state.chat.model : state.pendingModel) || state.defaultModel || (state.models[0] && state.models[0].id) || '';
+  const currentModelId = () => (state.chat ? state.chat.model : state.pendingModel) || state.defaultModel || (chatModels()[0] && chatModels()[0].id) || '';
 
   // The line above the message box: a reminder when no model is loaded (nothing can answer until
   // one is), how a load is going, and a way to unload the model so none is loaded.
@@ -422,9 +430,10 @@
   }
   function drawModelBar(el) {
     if (!state.models.length || !(state.engine && state.engine.installed) || replyBusy()) { el.replaceChildren(); return; }
-    const loading = state.models.find((m) => m.loading);
-    const loaded = state.models.filter((m) => m.loaded);
-    const want = state.models.find((m) => m.id === currentModelId()) || state.models[0];
+    // Embedding models load beside the chat model when a knowledge base needs one: not shown here.
+    const loading = chatModels().find((m) => m.loading);
+    const loaded = chatModels().filter((m) => m.loaded);
+    const want = state.models.find((m) => m.id === currentModelId()) || chatModels()[0];
     const unload = (m) => h('button', { class: 'btn small', onclick: safe(async (e) => {
       e.target.disabled = true;
       await api('POST', '/api/models/' + m.id + '/unload');
@@ -493,11 +502,12 @@
     body.append(inner);
     const firstRun = !state.models.length;
     const asst = state.assistants.find((a) => a.id === state.pendingAssistant);
+    const kbNames = state.knowledge.filter((k) => chatKBs().includes(k.id)).map((k) => k.name).join(', ');
     inner.append(h('div', { class: 'hero' },
       h('img', { src: 'icon.svg', alt: '' }),
       h('h1', {}, asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
       h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
-        : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : 'What are we brewing up today?'),
+        : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : kbNames ? tr('This chat looks things up in {0}.', kbNames) : 'What are we brewing up today?'),
       firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(tr(s.p), []) }, h('b', {}, s.t), s.p))),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
@@ -577,13 +587,15 @@
       drawToolsButton();
       toast(toolsOn() ? 'Tools on: the model can search, look things up and more' : 'Tools off for your messages', 'good');
     } }, icon('tool'), h('span', { class: 'count' }));
+    const kbBtn = h('button', { class: 'btn ghost icon tools-btn kb-btn', hidden: true, 'aria-label': 'Knowledge bases', onclick: knowledgeDialog }, icon('book'), h('span', { class: 'count' }));
     setTimeout(drawToolsButton, 0);
+    setTimeout(drawKnowledgeButton, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
     const wrap = h('div', { class: 'composer-wrap' }, modelBar(), attachRow,
       h('div', { class: 'composer' },
-        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, toolsBtn, micBtn, talkBtn, sendBtn),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
+        fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
     return wrap;
@@ -594,7 +606,7 @@
   // and PowerPoint files are zip archives whose text is pulled out here, in the browser.
   const TEXT_EXT = 'txt md markdown csv tsv json jsonl xml html htm css scss js mjs ts tsx jsx py go java kt swift c h cpp hpp cs rb rs php sh bash zsh ps1 bat cmd yaml yml toml ini cfg conf env log sql r m tex srt vtt rst org lua pl dart scala vue svelte gradle properties'.split(' ');
   const ZIP_EXT = ['docx', 'odt', 'ods', 'odp', 'pptx'];
-  const DOC_TYPES = TEXT_EXT.concat(ZIP_EXT).map((x) => '.' + x).join(',') + ',text/*';
+  const DOC_TYPES = TEXT_EXT.concat(ZIP_EXT, ['pdf']).map((x) => '.' + x).join(',') + ',text/*,application/pdf';
   const MAX_DOC = 400000; // characters per document
   const docBlock = (d) => '<document name="' + d.name.replace(/"/g, "'") + '">\n' + d.text + '\n</document>';
   const DOC_RE = /<document name="([^"]*)">\n([\s\S]*?)\n<\/document>\n*/g;
@@ -602,7 +614,7 @@
     if (!file) return;
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (file.type.startsWith('image/')) return addImage(file, done);
-    if (ext === 'pdf') { toast('PDFs can’t be read yet. Copy the text in, or save it as a .txt or .docx file.', 'err'); return; }
+    if (ext === 'pdf') return addPDF(file, done);
     readDocument(file, ext).then((text) => {
       text = (text || '').replace(/\r\n?/g, '\n').trim();
       if (!text) { toast(tr('No text found in {0}', file.name), 'err'); return; }
@@ -613,6 +625,7 @@
     }).catch(() => toast(tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'));
   }
   async function readDocument(file, ext) {
+    if (ext === 'pdf') return (await readPDF(file)).text;
     if (ZIP_EXT.includes(ext)) {
       const files = await unzip(await file.arrayBuffer(), (n) => n === 'word/document.xml' || n === 'content.xml' || /^ppt\/slides\/slide\d+\.xml$/.test(n));
       if (ext === 'docx') return xmlText(files['word/document.xml'] || '', 'w:p');
@@ -662,6 +675,184 @@
     }
     return out;
   }
+  // ---------- PDFs ----------
+  // PDF.js (Mozilla's PDF reader, in vendor/pdfjs) reads the text of each page here, in the
+  // browser, marking pages ("--- Page 3 ---") so answers and knowledge bases can say where things
+  // are. Scanned pages have no text: for a model that can see, they're added as pictures instead.
+  let pdfLib = null;
+  const vendorURL = (f) => new URL('vendor/pdfjs/' + f, document.baseURI).href;
+  function pdfjs() {
+    if (!pdfLib) {
+      pdfLib = import(vendorURL('pdf.min.mjs')).then((lib) => { lib.GlobalWorkerOptions.workerSrc = vendorURL('pdf.worker.min.mjs'); return lib; });
+      pdfLib.catch(() => { pdfLib = null; });
+    }
+    return pdfLib;
+  }
+  const plural = (n, one, many, ...rest) => (n === 1 ? tr(one, ...rest) : tr(many, n, ...rest));
+  const SCANNED = 20; // a page with less text than this is taken to be a picture of a page
+  // readPDF returns the text of a PDF's pages and which pages had none. With keep, the open
+  // document comes back too (for drawing pages); call close() when done.
+  async function readPDF(file, keep) {
+    const lib = await pdfjs();
+    const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: vendorURL('cmaps/'), cMapPacked: true,
+      standardFontDataUrl: vendorURL('standard_fonts/'), wasmUrl: vendorURL('wasm/'), isEvalSupported: false, enableXfa: false, useSystemFonts: false });
+    const close = () => { task.destroy().catch(() => {}); };
+    let doc;
+    try {
+      doc = await task.promise;
+    } catch (e) {
+      close();
+      if (e && e.name === 'PasswordException') throw new Error(tr('{0} is locked with a password. Open it, save a copy without the password, and use that.', file.name));
+      throw e;
+    }
+    const pages = [], empty = [];
+    try {
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i);
+        const tc = await page.getTextContent();
+        const text = tc.items.map((it) => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+        if (text.length < SCANNED) empty.push(i);
+        else pages.push('--- Page ' + i + ' ---\n' + text);
+        page.cleanup();
+      }
+    } catch (e) { close(); throw e; }
+    if (!keep) close();
+    return { text: pages.join('\n\n'), empty, numPages: doc.numPages, doc: keep ? doc : null, close };
+  }
+  // Draws pages of an open PDF as JPEG pictures, at most 1536 pixels on a side.
+  async function pdfPictures(doc, nums) {
+    const out = [];
+    for (const n of nums) {
+      const page = await doc.getPage(n);
+      const vp1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(3, 1536 / Math.max(vp1.width, vp1.height)) });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      out.push(c.toDataURL('image/jpeg', 0.85));
+      page.cleanup();
+    }
+    return out;
+  }
+  const MAX_PDF_PICTURES = 6;
+  const modelSees = () => !!(state.models.find((m) => m.id === currentModelId()) || {}).vision;
+  async function addPDF(file, done) {
+    let r;
+    try { r = await readPDF(file, true); } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); return; }
+    try {
+      let text = r.text;
+      if (text) {
+        if (text.length > MAX_DOC) { text = text.slice(0, MAX_DOC); toast(tr('{0} is long, so only the first part was added.', file.name), 'err'); }
+        else if (text.length > 60000) toast(tr('{0} is long. Give the model a big “Memory for conversation” in its settings, or it may not see all of it.', file.name), 'good');
+        state.docs.push({ name: file.name, text });
+      }
+      if (r.empty.length && modelSees()) {
+        const nums = r.empty.slice(0, MAX_PDF_PICTURES);
+        state.attachments.push(...(await pdfPictures(r.doc, nums)));
+        toast(r.empty.length > nums.length ? tr('{0}: the first {1} scanned pages were added as pictures.', file.name, nums.length)
+          : nums.length === 1 ? tr('{0}: the scanned page was added as a picture, for the model to look at.', file.name)
+            : tr('{0}: scanned pages were added as pictures, for the model to look at.', file.name), 'good');
+      } else if (r.empty.length && !text) {
+        toast(tr('{0} is scanned pages, with no text to read. Pick a model that can see pictures (🖼) and attach it again.', file.name), 'err');
+      } else if (r.empty.length) {
+        toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out. A model that can see pictures (🖼) can look at it.', file.name)
+          : tr('{0}: {1} scanned pages have no text and were left out. A model that can see pictures (🖼) can look at them.', file.name, r.empty.length), 'good');
+      }
+      if (text || (r.empty.length && modelSees())) done();
+    } finally { r.close(); }
+  }
+
+  // ---------- knowledge bases: citations ----------
+  // A reply that used a knowledge base cites passages as [1], [2]. The numbers become buttons that
+  // show the passage, and the passages are listed under the reply.
+  const whereText = (w) => { const m = /^(page|slide) (\d+)$/.exec(w || ''); return m ? tr(m[1] === 'page' ? 'page {0}' : 'slide {0}', m[2]) : (w || ''); };
+  const sourceLabel = (src) => src.doc + (src.where ? ' · ' + whereText(src.where) : '');
+  function showSource(src) {
+    const d = dialog(h('h2', { translate: 'no' }, '[' + src.n + '] ' + src.doc),
+      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      h('blockquote', { class: 'source-text', translate: 'no' }, src.text),
+      h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+  }
+  // Turns [1], [2, 3] and [1][2] in a rendered reply into buttons, outside code. Returns the
+  // numbers cited.
+  function citeSources(el, sources) {
+    const cited = new Set();
+    if (!sources || !sources.length) return cited;
+    const byN = new Map(sources.map((x) => [x.n, x]));
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('pre, code, a, .cite') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    const nodes = [];
+    while (walker.nextNode()) if (/\[\d/.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const text = node.nodeValue;
+      const re = /\[(\d{1,2}(?:\s*[,;]\s*\d{1,2})*)\]/g;
+      const frag = document.createDocumentFragment();
+      let last = 0, m, changed = false;
+      while ((m = re.exec(text))) {
+        const nums = m[1].split(/[,;]/).map((x) => Number(x.trim()));
+        if (!nums.every((n) => byN.has(n))) continue;
+        changed = true;
+        frag.append(text.slice(last, m.index));
+        nums.forEach((n) => {
+          cited.add(n);
+          const src = byN.get(n);
+          frag.append(h('button', { class: 'cite', type: 'button', title: sourceLabel(src), 'aria-label': tr('Source {0}: {1}', n, sourceLabel(src)), onclick: () => showSource(src) }, String(n)));
+        });
+        last = m.index + m[0].length;
+      }
+      if (!changed) continue;
+      frag.append(text.slice(last));
+      node.replaceWith(frag);
+    }
+    return cited;
+  }
+  // The list of passages under a reply: the ones it cited first, then the others it was given.
+  function sourcesList(sources, cited) {
+    if (!sources || !sources.length) return null;
+    const item = (src) => h('li', {}, h('button', { class: 'source-item', type: 'button', onclick: () => showSource(src) },
+      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb ? h('small', { translate: 'no' }, src.kb) : null));
+    const used = sources.filter((x) => cited.has(x.n)), other = sources.filter((x) => !cited.has(x.n));
+    return h('details', { class: 'sources' },
+      h('summary', {}, icon('book'), used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
+      used.length ? h('ol', {}, used.map(item)) : null,
+      used.length && other.length ? h('div', { class: 'tool-label' }, 'Also given to the model, not cited') : null,
+      other.length ? h('ol', {}, other.map(item)) : null);
+  }
+
+  // ---------- knowledge bases: choosing them for a chat ----------
+  const chatKBs = () => (state.chat ? state.chatKnowledge : state.pendingKnowledge).filter((id) => state.knowledge.some((k) => k.id === id));
+  function drawKnowledgeButton() {
+    document.querySelectorAll('.kb-btn').forEach((b) => {
+      const on = chatKBs();
+      b.hidden = !state.knowledge.length || (state.chat && state.chat.access < 3);
+      b.classList.toggle('on', on.length > 0);
+      b.lastChild.textContent = on.length || '';
+      const names = state.knowledge.filter((k) => on.includes(k.id)).map((k) => k.name).join(', ');
+      b.title = on.length ? tr('Looks things up in: {0}', names) : tr('Knowledge bases: look things up in your documents');
+    });
+  }
+  function knowledgeDialog() {
+    const picked = new Set(chatKBs());
+    const boxes = state.knowledge.map((k) => {
+      const cb = h('input', { type: 'checkbox', checked: picked.has(k.id), disabled: !!k.locked });
+      cb.addEventListener('change', () => { if (cb.checked) picked.add(k.id); else picked.delete(k.id); });
+      return h('label', { class: 'kb-choice' }, cb, h('span', { class: 'grow' }, h('b', { translate: 'no' }, k.name), h('div', { class: 'hint' }, plural(k.docs, '1 document', '{0} documents') + (k.embedModel ? ' · ' + tr('searches by meaning') : ''))));
+    });
+    const d = dialog(h('h2', {}, 'Knowledge for this chat'),
+      h('p', { class: 'hint' }, 'With each question, CoffeeTalk looks up the best passages in these and gives them to the model, which says where its answer came from.'),
+      h('div', { class: 'list' }, boxes),
+      h('div', { class: 'row', style: { marginTop: '1rem' } },
+        h('a', { class: 'btn ghost small', href: '#/assistants/knowledge', onclick: () => d.close() }, icon('book'), 'Manage knowledge bases'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const ids = [...picked];
+          if (state.chat) { await api('PATCH', '/api/chats/' + state.chat.id, { knowledge: ids }); state.chatKnowledge = ids; } else state.pendingKnowledge = ids;
+          d.close(); drawKnowledgeButton();
+        }) }, 'Save')));
+  }
+
   // A message's text, with attached documents shown as cards that open to show their text.
   function messageBody(text) {
     const kids = [];
@@ -729,8 +920,11 @@
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
     phoneReply(true);
     try {
-      const c = await api('POST', '/api/chats', { model: state.pendingModel || state.defaultModel || state.models[0].id, assistantId: state.pendingAssistant || '' });
+      const knowledge = chatKBs();
+      const c = await api('POST', '/api/chats', { model: state.pendingModel || state.defaultModel || chatModels()[0].id, assistantId: state.pendingAssistant || '', knowledge });
       state.pendingAssistant = '';
+      state.pendingKnowledge = [];
+      state.chatKnowledge = knowledge;
       state.chats.unshift(c);
       state.chat = c;
       state.messages = [];
@@ -754,6 +948,7 @@
   // Draws a chat as the server sent it, including a reply another device is waiting on.
   function showChatData(d) {
     state.chat = d.chat;
+    state.chatKnowledge = d.knowledge || [];
     state.messages = d.live ? d.messages.filter((m) => m.id !== d.live.messageId) : d.messages;
     watching = null;
     if (!d.live) adopted = null; // finished while this page was away: it's all in the messages
@@ -866,10 +1061,13 @@
     const body = h('div', { class: 'md' });
     const tools = (m.parts || []).filter((p) => p.type === 'tool' && p.tool).map((p) => p.tool);
     const words = writtenReply(m, body, tools);
+    const cited = citeSources(body, m.sources);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
     bubble.append(body);
+    const srcList = sourcesList(m.sources, cited);
+    if (srcList) bubble.append(srcList);
     if (tools.length) {
       const details = h('div');
       renderTools(details, tools, null, false);
@@ -953,7 +1151,7 @@
     const body = h('div', { class: 'md' });
     const details = h('div');
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
-    let content = '', reasoning = '', drawQueued = false, pendingAdded = false;
+    let content = '', reasoning = '', drawQueued = false, pendingAdded = false, liveSources = [];
     const tools = new Map();
     const addPending = () => { if (!pendingAdded) { $('#msgs')?.append(pending); pendingAdded = true; } };
     if (regenerate) addPending();
@@ -963,6 +1161,7 @@
       requestAnimationFrame(() => {
         drawQueued = false;
         renderMD(body, content);
+        citeSources(body, liveSources);
         thinkBox.textContent = reasoning; scrollDown();
       });
     };
@@ -1005,7 +1204,7 @@
           switch (ev.type) {
             case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
             case 'status': statusLine.style.display = ''; statusLine.lastChild.textContent = ev.text; break;
-            case 'start': statusLine.lastChild.textContent = 'Thinking…'; break;
+            case 'start': statusLine.lastChild.textContent = 'Thinking…'; liveSources = (ev.message && ev.message.sources) || []; break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
             // Words written just before a tool call were the model thinking out loud: they move
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
@@ -1799,8 +1998,8 @@
         }) }, 'Save')));
   }
 
-  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '' };
-  const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open' };
+  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '', embedding: 'grey' };
+  const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open', embedding: 'for knowledge bases' };
   async function freeModels() {
     const cat = await api('GET', '/api/catalog');
     const jobs = await api('GET', '/api/downloads');
@@ -1907,7 +2106,7 @@
             d.close(); showAssistants();
           }) }, 'Save')));
     };
-    page('Assistants',
+    page('Assistants', assistantTabs('assistants'),
       sectionTitle('Your assistants', h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
       h('p', { class: 'hint' }, 'Assistants are saved instructions, like a coffee-roasting coach or a Norwegian tutor. They’re private to your account.'),
       state.assistants.length ? h('div', { class: 'grid' }, state.assistants.map((a) => h('div', { class: 'card model-card' },
@@ -1915,6 +2114,156 @@
         a.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
         h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
+  }
+
+  function assistantTabs(on) {
+    return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge']].map(([id, label, href]) =>
+      h('button', { class: on === id ? 'on' : '', role: 'tab', 'aria-selected': String(on === id), onclick: () => { location.hash = href; } }, label)));
+  }
+
+  // ---------- knowledge bases ----------
+  // Collections of a person's documents. Chats that use one get the passages that best match each
+  // question, and the model says which ones its answer came from.
+  async function refreshKnowledge() { state.knowledge = await api('GET', '/api/knowledge'); drawKnowledgeButton(); }
+  async function showKnowledge(id) {
+    if (id) return showKnowledgeBase(id);
+    await refreshKnowledge();
+    const make = safe(async () => {
+      const name = await promptDialog(tr('New knowledge base'), '');
+      if (name === null || !name.trim()) return;
+      const kb = await api('POST', '/api/knowledge', { name: name.trim() });
+      location.hash = '#/assistants/knowledge/' + kb.id;
+    });
+    page('Assistants', assistantTabs('knowledge'),
+      sectionTitle('Your knowledge bases', h('button', { class: 'btn primary', onclick: make }, icon('plus'), 'New knowledge base')),
+      h('p', { class: 'hint' }, 'Put manuals, notes, papers and other documents in a knowledge base, then choose it for a chat with the book button by the message box. With each question, CoffeeTalk finds the passages that match best and the model cites them, like [1], so you can check where the answer came from. Only you can see your knowledge bases.'),
+      state.knowledge.length ? h('div', { class: 'grid' }, state.knowledge.map((k) => h('div', { class: 'card model-card' },
+        h('div', { style: { fontSize: '2rem' } }, '📚'), h('h3', { style: { margin: 0 }, translate: 'no' }, k.name),
+        k.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.')
+          : h('p', { class: 'hint' }, plural(k.docs, '1 document', '{0} documents') + ' · ' + fmtBytes(k.size) + ' · ' + (k.embedModel ? tr('searches by meaning') : tr('searches by words'))),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary small', disabled: !!k.locked, onclick: () => { state.pendingKnowledge = [k.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat'),
+          h('a', { class: 'btn small', href: '#/assistants/knowledge/' + k.id }, icon('edit'), 'Open')))))
+        : h('div', { class: 'empty' }, h('p', {}, 'No knowledge bases yet.'), h('button', { class: 'btn warm', onclick: make }, 'Make one')));
+  }
+
+  async function showKnowledgeBase(id) {
+    let d;
+    try { d = await api('GET', '/api/knowledge/' + encodeURIComponent(id)); } catch (e) { toast(e.message, 'err'); location.hash = '#/assistants/knowledge'; return; }
+    const kb = d.knowledge;
+    const embedders = state.models.filter(isEmbedding);
+    const progress = h('div', { class: 'kb-progress', 'aria-live': 'polite' });
+    const docsBox = h('div', { class: 'list' });
+    const total = d.docs.reduce((a, x) => a + x.chunks, 0), vectors = d.docs.reduce((a, x) => a + x.vectors, 0);
+    const reload = () => showKnowledgeBase(id);
+    let busy = false;
+    // Gives passages their search vectors, a batch at a time, showing how far along it is.
+    const prepare = async () => {
+      for (;;) {
+        progress.replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), ' ', tr('Getting it ready to search by meaning…'));
+        const r = await api('POST', '/api/knowledge/' + kb.id + '/embed');
+        progress.replaceChildren(h('div', { class: 'progress' }, h('i', { style: { width: (r.total ? 100 * r.done / r.total : 100) + '%' } })), h('div', { class: 'hint' }, tr('{0} of {1} passages ready', r.done, r.total)));
+        if (r.done >= r.total || !r.now) break;
+      }
+    };
+    const fileIn = h('input', { type: 'file', accept: DOC_TYPES, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
+    const addFiles = safe(async (files) => {
+      if (busy) return;
+      busy = true;
+      try {
+        for (const file of files) {
+          const ext = (file.name.split('.').pop() || '').toLowerCase();
+          progress.replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), ' ', tr('Reading {0}…', file.name));
+          let text;
+          try {
+            if (ext === 'pdf') {
+              const r = await readPDF(file);
+              text = r.text;
+              if (!text && r.empty.length) { toast(tr('{0} is scanned pages, with no text in it, so it can’t be searched. CoffeeTalk can’t read text in pictures yet.', file.name), 'err'); continue; }
+              if (r.empty.length) toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out.', file.name) : tr('{0}: {1} scanned pages have no text and were left out.', file.name, r.empty.length), 'good');
+            } else text = await readDocument(file, ext);
+          } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); continue; }
+          text = (text || '').replace(/\r\n?/g, '\n').trim();
+          if (!text) { toast(tr('No text found in {0}', file.name), 'err'); continue; }
+          await api('POST', '/api/knowledge/' + kb.id + '/docs', { name: file.name, text });
+        }
+        if (kb.embedModel) await prepare();
+      } finally { busy = false; progress.replaceChildren(); }
+      await refreshKnowledge();
+      reload();
+    });
+    fileIn.addEventListener('change', () => { const f = [...fileIn.files]; fileIn.value = ''; addFiles(f); });
+
+    const modelSel = h('select', { class: 'input', 'aria-label': 'Search by meaning with' },
+      h('option', { value: '' }, 'Words only'),
+      embedders.map((m) => h('option', { value: m.id }, m.name)));
+    modelSel.value = embedders.some((m) => m.id === kb.embedModel) ? kb.embedModel : '';
+    modelSel.addEventListener('change', safe(async () => {
+      await api('PUT', '/api/knowledge/' + kb.id, { embedModel: modelSel.value });
+      if (modelSel.value && total) await prepare().catch((e) => toast(e.message, 'err'));
+      await refreshKnowledge();
+      reload();
+    }));
+
+    d.docs.forEach((doc) => docsBox.append(h('div', { class: 'card kb-doc' },
+      h('div', { class: 'row' }, icon('file'), h('b', { class: 'grow', translate: 'no' }, doc.name),
+        h('span', { class: 'hint' }, fmtBytes(doc.size) + ' · ' + plural(doc.chunks, '1 passage', '{0} passages')),
+        h('button', { class: 'btn ghost icon small', 'aria-label': tr('Remove {0}', doc.name), title: tr('Remove {0}', doc.name), onclick: safe(async () => {
+          if (!(await confirmDialog(tr('Remove {0}?', doc.name), 'It’s taken out of this knowledge base. Replies that already cited it keep their quotes.', 'Remove', true))) return;
+          await api('DELETE', '/api/knowledge/' + kb.id + '/docs/' + doc.id);
+          await refreshKnowledge(); reload();
+        }) }, icon('trash'))))));
+
+    const q = h('input', { class: 'input', type: 'search', placeholder: tr('For example: how long does the battery last?') });
+    const results = h('div', { class: 'list' });
+    const search = safe(async () => {
+      if (!q.value.trim()) { results.replaceChildren(); return; }
+      const r = await api('GET', '/api/knowledge/' + kb.id + '/search?q=' + encodeURIComponent(q.value));
+      results.replaceChildren(...(r.results.length ? r.results.map((x, i) => h('div', { class: 'card kb-hit' },
+        h('div', { class: 'row' }, h('span', { class: 'pill' }, String(i + 1)), h('b', { class: 'grow', translate: 'no' }, sourceLabel(x)),
+          h('span', { class: 'hint' }, (x.words > 0 ? tr('words {0}', x.words.toFixed(1)) : '') + (x.meaning >= 0 ? (x.words > 0 ? ' · ' : '') + tr('meaning {0}', x.meaning.toFixed(2)) : ''))),
+        h('p', { class: 'kb-hit-text', translate: 'no' }, x.text.length > 500 ? x.text.slice(0, 500) + '…' : x.text)))
+        : [h('p', { class: 'hint' }, 'Nothing matched. Try other words, or turn on searching by meaning.')]),
+        r.meaningError ? h('p', { class: 'error-text' }, r.meaningError) : '');
+    });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+
+    const rename = safe(async () => {
+      const name = await promptDialog(tr('Rename'), kb.name);
+      if (name === null || !name.trim()) return;
+      await api('PUT', '/api/knowledge/' + kb.id, { name: name.trim() });
+      await refreshKnowledge(); reload();
+    });
+    const del = safe(async () => {
+      if (!(await confirmDialog(tr('Delete “{0}”?', kb.name), 'Its documents are deleted. Chats that used it keep their answers and quotes.', 'Delete', true))) return;
+      await api('DELETE', '/api/knowledge/' + kb.id);
+      await refreshKnowledge();
+      location.hash = '#/assistants/knowledge';
+    });
+    const dropTarget = h('div', { class: 'card kb-drop' },
+      h('p', { style: { margin: 0 } }, 'Add PDF, Word, PowerPoint, OpenDocument, text, Markdown, CSV and code files. Scanned pages need their text first: CoffeeTalk can’t read text in pictures yet.'),
+      h('div', { class: 'row', style: { marginTop: '.8rem' } }, h('button', { class: 'btn primary', onclick: () => fileIn.click() }, icon('plus'), 'Add files'), fileIn),
+      progress);
+    dropTarget.addEventListener('dragover', (e) => { e.preventDefault(); dropTarget.classList.add('over'); });
+    dropTarget.addEventListener('dragleave', () => dropTarget.classList.remove('over'));
+    dropTarget.addEventListener('drop', (e) => { e.preventDefault(); dropTarget.classList.remove('over'); addFiles([...e.dataTransfer.files]); });
+
+    page('Assistants', assistantTabs('knowledge'),
+      h('div', { class: 'row', style: { marginBottom: '.6rem' } },
+        h('a', { class: 'btn ghost small', href: '#/assistants/knowledge' }, '← ', 'Knowledge bases'), h('span', { class: 'spacer' }),
+        h('button', { class: 'btn primary small', onclick: () => { state.pendingKnowledge = [kb.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat with it')),
+      sectionTitle(h('span', { translate: 'no' }, '📚 ' + kb.name),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Rename', title: tr('Rename'), onclick: rename }, icon('edit')),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Delete', title: tr('Delete'), onclick: del }, icon('trash'))),
+      h('div', { class: 'card' },
+        h('h3', { style: { marginTop: 0 } }, 'How it searches'),
+        h('p', { class: 'hint' }, 'By words, it finds passages that use the words of the question. With an embedding model it also finds passages that mean the same thing in other words, in any language.'),
+        field('Search by meaning with', modelSel, embedders.length ? null
+          : h('span', {}, 'No embedding model yet. ', h('a', { href: '#/models/free' }, 'Download EmbeddingGemma'), ' (300 MB) from Free models, or turn on “Embedding model” in a model’s settings.')),
+        kb.embedModel && total && vectors < total ? h('div', { class: 'row' }, h('span', { class: 'hint grow' }, tr('{0} of {1} passages ready', vectors, total)),
+          h('button', { class: 'btn small', onclick: safe(async () => { await prepare(); reload(); }) }, 'Get them ready')) : null),
+      sectionTitle(tr('Documents ({0})', d.docs.length)), dropTarget, docsBox,
+      d.docs.length ? [sectionTitle('Try a search'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), h('button', { class: 'btn', onclick: search }, icon('search'), 'Search')), results] : null);
   }
 
   // ---------- tools (MCP servers) ----------
@@ -2103,6 +2452,8 @@
           ['The first question after opening CoffeeTalk or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
           [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
           [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
+          ['Attach PDFs like any document. Scanned pages go to the model as pictures when it can see (🖼).'],
+          [link('#/assistants/knowledge', 'Knowledge bases'), ' hold your own documents. Choose one for a chat with the book button by the message box: answers cite the passages they used, like [1], and tapping a number shows the passage.'],
           ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
       { id: 'models', title: 'Models', body: [
         ul(['Download free models in ', link('#/models/free', 'Models → Free models'), ', or search all of Hugging Face for any GGUF model.'],

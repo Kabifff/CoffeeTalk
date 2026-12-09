@@ -89,9 +89,12 @@ type Runner struct {
 	Port     int       `json:"port"`
 	Started  time.Time `json:"started"`
 	LastUsed time.Time `json:"lastUsed"`
-	cmd      *exec.Cmd
-	exited   chan struct{}
-	logs     *tail
+	// An embedding model (for knowledge bases and search) doesn't take a chat model's place:
+	// one can stay loaded beside the chat models.
+	Embedding bool `json:"embedding,omitempty"`
+	cmd       *exec.Cmd
+	exited    chan struct{}
+	logs      *tail
 }
 
 // Base is the runner's local URL.
@@ -123,6 +126,7 @@ type loadCall struct {
 	err     error
 	cancel  context.CancelCauseFunc
 	waiters int
+	embed   bool // an embedding model, which has its own place (see Runner.Embedding)
 	// What the load is doing, for the screens (guarded by Manager.mu).
 	name        string
 	freeing     bool  // waiting for the models it replaces to close
@@ -489,13 +493,20 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 	lc, ok := m.loading[model.ID]
 	if !ok {
 		lctx, cancel := context.WithCancelCause(context.Background())
-		lc = &loadCall{done: make(chan struct{}), cancel: cancel, name: model.Name, started: time.Now()}
+		embed := ParseSettings(model.Settings).Embedding
+		lc = &loadCall{done: make(chan struct{}), cancel: cancel, name: model.Name, started: time.Now(), embed: embed}
 		m.loading[model.ID] = lc
 		// Make room. Models still loading count too: switching models while one is loading
 		// used to start a second engine beside the first, and both crawled for want of memory.
+		// Chat models and embedding models each have their own places: looking something up in
+		// a knowledge base mustn't push the chat model out (it would reload for every question).
+		limit := m.MaxLoaded
+		if embed {
+			limit = 1
+		}
 		var gone []<-chan struct{}
-		for len(m.runners)+len(m.loading) > m.MaxLoaded {
-			if other := m.otherLoad(model.ID); other != nil {
+		for m.countLoaded(embed) > limit {
+			if other := m.otherLoad(model.ID, embed); other != nil {
 				other.cancel(errSwitched)
 				gone = append(gone, other.done)
 				delete(m.loading, m.loadingID(other))
@@ -503,7 +514,7 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 			}
 			var oldest *Runner
 			for _, r := range m.runners {
-				if oldest == nil || r.LastUsed.Before(oldest.LastUsed) {
+				if r.Embedding == embed && (oldest == nil || r.LastUsed.Before(oldest.LastUsed)) {
 					oldest = r
 				}
 			}
@@ -533,10 +544,28 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 	}
 }
 
-// otherLoad is a load in progress for a model other than id, or nil. Call with m.mu held.
-func (m *Manager) otherLoad(id string) *loadCall {
+// countLoaded is how many chat models (or embedding models) are loaded or loading. Call with
+// m.mu held.
+func (m *Manager) countLoaded(embed bool) int {
+	n := 0
+	for _, r := range m.runners {
+		if r.Embedding == embed {
+			n++
+		}
+	}
+	for _, lc := range m.loading {
+		if lc.embed == embed {
+			n++
+		}
+	}
+	return n
+}
+
+// otherLoad is a load in progress for a model other than id of the same kind (chat or
+// embedding), or nil. Call with m.mu held.
+func (m *Manager) otherLoad(id string, embed bool) *loadCall {
 	for oid, lc := range m.loading {
-		if oid != id {
+		if oid != id && lc.embed == embed {
 			return lc
 		}
 	}
@@ -640,6 +669,10 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 	}
 	if set.GPULayers != "" {
 		args = append(args, "-ngl", set.GPULayers)
+	} else if set.Embedding && m.FixedBinary == "" {
+		// Embedding models are small and quick on the processor, and kept off the graphics card
+		// they never crowd out the chat model loaded beside them.
+		args = append(args, "-ngl", "0")
 	}
 	if set.Parallel > 0 {
 		args = append(args, "-np", strconv.Itoa(set.Parallel))
@@ -651,6 +684,12 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 	if set.Embedding {
 		args = append(args, "--embeddings")
 	}
+	extra := SplitArgs(set.ExtraArgs)
+	if set.Embedding && !hasFlag(extra, "-ub", "--ubatch-size") {
+		// A passage has to fit in one batch to be embedded; the usual 512 tokens is too few for
+		// a long paragraph in some languages.
+		args = append(args, "-b", "2048", "-ub", "2048")
+	}
 	total := fileSize(model.Path) + fileSize(model.MMProj)
 	if set.Draft != "" && set.Draft != model.ID && m.st != nil {
 		if d, err := m.st.GetModel(set.Draft); err == nil {
@@ -660,7 +699,6 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 			}
 		}
 	}
-	extra := SplitArgs(set.ExtraArgs)
 	args = append(args, extra...)
 	if m.FixedBinary == "" && !hasDevice(extra) {
 		if dev := pickDevices(m.Devices()); dev != "" {
@@ -694,7 +732,7 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 		return nil, fmt.Errorf("couldn't start the engine: %w", err)
 	}
 	proc.NoThrottle(cmd.Process.Pid) // full speed even with CoffeeTalk minimized
-	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), cmd: cmd, exited: make(chan struct{}), logs: logs}
+	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), Embedding: set.Embedding, cmd: cmd, exited: make(chan struct{}), logs: logs}
 	go func() {
 		werr := cmd.Wait()
 		close(r.exited)
@@ -929,4 +967,17 @@ func supportsLoadMode(bin string) bool {
 	ok := strings.Contains(string(out), "--load-mode")
 	loadModeSeen.Store(bin, ok)
 	return ok
+}
+
+// hasFlag reports whether args set any of the given flags.
+func hasFlag(args []string, names ...string) bool {
+	for _, a := range args {
+		f := strings.SplitN(a, "=", 2)[0]
+		for _, n := range names {
+			if f == n {
+				return true
+			}
+		}
+	}
+	return false
 }
