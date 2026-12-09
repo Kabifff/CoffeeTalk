@@ -35,6 +35,7 @@ object Updater {
     const val ACTION_INSTALL = "org.kaffeprat.app.INSTALL_UPDATE"
     private const val ACTION_STATUS = "org.kaffeprat.app.UPDATE_STATUS"
     private val apkName = Regex("""^CoffeeTalk-.*-android\.apk$""")
+    private val wearApkName = Regex("""^CoffeeTalk-.*-wear-os\.apk$""")
 
     data class Info(val version: String, val url: String, val sha256: String, val size: Long, val page: String)
 
@@ -44,6 +45,10 @@ object Updater {
         private set
     @Volatile var latest: Info? = null
         private set
+    /** The watch app in the newest release, which the phone passes on to the watch. */
+    @Volatile var latestWear: Info? = null
+        private set
+    @Volatile private var checkedAt = 0L
     @Volatile var progress = 0f
         private set
 
@@ -100,6 +105,15 @@ object Updater {
         }
     }
 
+    /** The newest watch app, checked again if the last look was over an hour ago. Runs off the main thread. */
+    fun wearInfo(ctx: Context): Info? {
+        if (latestWear == null || System.currentTimeMillis() - checkedAt > 3600_000L) {
+            latest = fetch()
+            prefs(ctx.applicationContext).edit().putLong("update.lastCheck", System.currentTimeMillis()).apply()
+        }
+        return latestWear
+    }
+
     private fun fetch(): Info? {
         val c = (URL(API).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 30000
@@ -110,31 +124,34 @@ object Updater {
         if (c.responseCode != 200) throw IllegalStateException("GitHub answered ${c.responseCode}.")
         val r = JSONObject(c.inputStream.use { it.readBytes().toString(Charsets.UTF_8) })
         val assets = r.optJSONArray("assets") ?: return null
+        fun info(a: JSONObject) = Info(
+            version = r.optString("tag_name").removePrefix("v"),
+            url = a.optString("browser_download_url"),
+            sha256 = a.optString("digest").removePrefix("sha256:"),
+            size = a.optLong("size"),
+            page = r.optString("html_url"),
+        )
+        var phone: Info? = null
+        var wear: Info? = null
         for (i in 0 until assets.length()) {
             val a = assets.getJSONObject(i)
             val name = a.optString("name")
-            if (!apkName.matches(name)) continue
-            return Info(
-                version = r.optString("tag_name").removePrefix("v"),
-                url = a.optString("browser_download_url"),
-                sha256 = a.optString("digest").removePrefix("sha256:"),
-                size = a.optLong("size"),
-                page = r.optString("html_url"),
-            )
+            if (apkName.matches(name)) phone = info(a)
+            if (wearApkName.matches(name)) wear = info(a)
         }
-        return null
+        latestWear = wear
+        checkedAt = System.currentTimeMillis()
+        return phone
     }
 
-    private fun apkFile(ctx: Context, info: Info) = File(File(ctx.cacheDir, "updates"), "CoffeeTalk-${info.version}.apk")
-
-    private fun download(ctx: Context, info: Info) {
-        val f = apkFile(ctx, info)
-        if (f.exists() && sha256(f) == info.sha256) { state = "ready"; return }
+    /**
+     * Downloads a release file into [f] and checks its SHA-256 (keeping a copy that already
+     * matches). Throws if it doesn't match.
+     */
+    fun downloadChecked(info: Info, f: File, onProgress: (Float) -> Unit = {}) {
+        if (f.exists() && sha256(f) == info.sha256) return
         if (info.sha256.length != 64) throw IllegalStateException("The new version has no checksum, so it wasn't downloaded.")
-        f.parentFile?.listFiles()?.forEach { it.delete() }
         f.parentFile?.mkdirs()
-        state = "downloading"
-        progress = 0f
         val c = (URL(info.url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000; readTimeout = 60000; instanceFollowRedirects = true
             setRequestProperty("User-Agent", "CoffeeTalk-Android")
@@ -149,7 +166,7 @@ object Updater {
                     if (n < 0) break
                     out.write(buf, 0, n)
                     done += n
-                    if (total > 0) progress = done.toFloat() / total
+                    if (total > 0) onProgress(done.toFloat() / total)
                 }
             }
         }
@@ -157,10 +174,21 @@ object Updater {
             f.delete()
             throw IllegalStateException("The download didn't match its checksum, so it was thrown away.")
         }
+    }
+
+    private fun apkFile(ctx: Context, info: Info) = File(File(ctx.cacheDir, "updates"), "CoffeeTalk-${info.version}.apk")
+
+    private fun download(ctx: Context, info: Info) {
+        val f = apkFile(ctx, info)
+        if (f.exists() && sha256(f) == info.sha256) { state = "ready"; return }
+        f.parentFile?.listFiles()?.forEach { it.delete() }
+        state = "downloading"
+        progress = 0f
+        downloadChecked(info, f) { progress = it }
         state = "ready"
     }
 
-    private fun sha256(f: File): String {
+    fun sha256(f: File): String {
         val md = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { input ->
             val buf = ByteArray(1 shl 16)

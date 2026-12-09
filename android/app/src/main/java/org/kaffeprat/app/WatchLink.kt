@@ -14,6 +14,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
 import java.io.InputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -34,6 +36,7 @@ object WatchLink {
     const val CONFIG_PATH = "/kaffeprat/config"
     const val ASK_PATH = "/kaffeprat/ask"
     const val SETUP_PATH = "/kaffeprat/setup"
+    const val UPDATE_PATH = "/kaffeprat/watch-update"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("kaffeprat", Context.MODE_PRIVATE)
 
@@ -280,12 +283,61 @@ object WatchLink {
     }
 }
 
-/** Wakes up when the watch opens a channel to ask something through the phone, or to be set up. */
+/**
+ * Watch updates: installing the watch app the first time takes a computer or a sideloading app,
+ * but after that the watch gets new versions through the phone. The watch asks, saying its version;
+ * the phone gets the watch app from the same GitHub release it updates itself from, checks its
+ * SHA-256, and sends it over: a JSON header, then the APK. The watch installs it with Android's
+ * own installer, which checks it's signed with the same key.
+ */
+object WatchUpdates {
+    fun send(ctx: Context, channel: ChannelClient.Channel) {
+        val cc = Wearable.getChannelClient(ctx)
+        thread(name = "kaffeprat-watch-update", isDaemon = true) {
+            try {
+                val input = DataInputStream(Tasks.await(cc.getInputStream(channel), 15, TimeUnit.SECONDS))
+                val len = input.readInt()
+                if (len !in 1..4096) throw IllegalArgumentException("bad request")
+                val watchVersion = JSONObject(String(ByteArray(len).also { input.readFully(it) }, Charsets.UTF_8)).optString("version")
+                var apk: File? = null
+                val header = try {
+                    val info = Updater.wearInfo(ctx)
+                    when {
+                        info == null -> JSONObject().put("ok", false).put("error", "The newest CoffeeTalk release has no watch app.")
+                        !Updater.newer(info.version, watchVersion) -> JSONObject().put("ok", false).put("current", true).put("version", info.version)
+                        else -> {
+                            val f = File(File(ctx.cacheDir, "watch-updates"), "CoffeeTalk-${info.version}-wear-os.apk")
+                            f.parentFile?.listFiles()?.filter { it != f }?.forEach { it.delete() }
+                            Updater.downloadChecked(info, f)
+                            apk = f
+                            JSONObject().put("ok", true).put("version", info.version).put("sha256", info.sha256).put("size", f.length())
+                        }
+                    }
+                } catch (e: Exception) {
+                    JSONObject().put("ok", false).put("error", "The phone couldn't get the watch app: ${e.message}")
+                }
+                val out = DataOutputStream(Tasks.await(cc.getOutputStream(channel), 15, TimeUnit.SECONDS))
+                out.use { o ->
+                    val h = header.toString().toByteArray(Charsets.UTF_8)
+                    o.writeInt(h.size)
+                    o.write(h)
+                    apk?.inputStream()?.use { it.copyTo(o, 1 shl 16) }
+                }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { cc.close(channel) }
+            }
+        }
+    }
+}
+
+/** Wakes up when the watch opens a channel to ask something through the phone, to be set up, or for an update. */
 class WatchRelayService : WearableListenerService() {
     override fun onChannelOpened(channel: ChannelClient.Channel) {
         when (channel.path) {
             WatchLink.ASK_PATH -> WatchLink.relay(this, channel)
             WatchLink.SETUP_PATH -> WatchLink.setupFromWatch(this, channel)
+            WatchLink.UPDATE_PATH -> WatchUpdates.send(this, channel)
         }
     }
 }

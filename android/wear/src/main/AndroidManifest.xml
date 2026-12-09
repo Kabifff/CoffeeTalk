@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Updates of this app, handed over by the phone (see WatchUpdate). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -42,6 +44,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Hears how installing an update from the phone went. -->
+        <receiver android:name=".WatchUpdateReceiver" android:exported="false" />
 
         <!-- Receives the computer's address and key from the phone, even when the app isn't open. -->
         <service android:name=".ConfigListener" android:exported="true">
