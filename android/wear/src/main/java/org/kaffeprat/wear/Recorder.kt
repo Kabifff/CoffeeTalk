@@ -7,6 +7,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -56,15 +57,34 @@ class Recorder {
             fun write(s: ShortArray) {
                 for (v in s) { out.write(v.toInt() and 0xff); out.write((v.toInt() shr 8) and 0xff) }
             }
+            // Fills [buf] with the next frame. Reads without waiting on the microphone, so stopping,
+            // leaving the app and the time limits always work, even when it stops sending sound
+            // (which would otherwise leave the watch stuck on "Listening…"). False: stopped first.
+            suspend fun nextFrame(): Boolean {
+                var got = 0
+                var lastData = System.nanoTime()
+                while (got < frame) {
+                    ensureActive()
+                    if (finishNow) return false
+                    val n = rec.read(buf, got, frame - got, AudioRecord.READ_NON_BLOCKING)
+                    when {
+                        n > 0 -> { got += n; lastData = System.nanoTime() }
+                        n < 0 -> throw IllegalStateException("The microphone stopped working.")
+                        System.nanoTime() - lastData > SILENT_MIC_NANOS -> throw IllegalStateException(MIC_SILENT)
+                        else -> delay(8)
+                    }
+                }
+                return true
+            }
             try {
                 rec.startRecording()
+                if (rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("The microphone is busy. Try again in a moment.")
+                }
                 while (true) {
-                    ensureActive()
-                    var got = 0
-                    while (got < frame) {
-                        val n = rec.read(buf, got, frame - got)
-                        if (n <= 0) throw IllegalStateException("The microphone stopped working.")
-                        got += n
+                    if (!nextFrame()) {
+                        if (!speaking) return@withContext null
+                        break // send what was said so far
                     }
                     frames++
                     var sum = 0.0
@@ -111,6 +131,12 @@ class Recorder {
             }
             wav(out.toByteArray(), rate)
         }
+
+    companion object {
+        /** No sound at all from the microphone for this long means it isn't working. */
+        const val SILENT_MIC_NANOS = 3_000_000_000L
+        const val MIC_SILENT = "The microphone isn't sending any sound. Try again, or restart the watch if it keeps happening."
+    }
 
     private fun wav(raw: ByteArray, rate: Int): ByteArray {
         val pcm = louder(raw)

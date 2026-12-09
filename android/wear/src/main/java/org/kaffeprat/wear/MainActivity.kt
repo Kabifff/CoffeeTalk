@@ -22,7 +22,9 @@ import androidx.wear.input.RemoteInputIntentHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.kaffeprat.reports.Reports
@@ -146,6 +148,8 @@ class MainActivity : ComponentActivity() {
         when (val u = ui) {
             is Ui.Ready -> if (System.currentTimeMillis() - listLoadedAt > 20_000) loadChats()
             is Ui.Chat -> loadChat(u.info, quiet = true)
+            // Leaving the app stops listening, so coming back never opens on the microphone.
+            is Ui.Listening -> goHome()
             else -> {}
         }
     }
@@ -359,18 +363,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** Back to the home screen (swipe, the back button, or "Home"). */
+    /** Back to the home screen (swipe, the back button, or "Home"), from anywhere, even while listening or thinking. */
     private fun goHome() {
+        val wasAsking = job?.isActive == true
         stopAsking()
         chatJob?.cancel()
         pollJob?.cancel()
         ui = Ui.Ready()
-        loadChats(force = System.currentTimeMillis() - listLoadedAt > 5_000)
+        // A question you just left is still being answered on the computer: show it in the list.
+        loadChats(force = wasAsking || System.currentTimeMillis() - listLoadedAt > 5_000)
     }
 
-    /** Stops listening and talking. An answer being written still arrives on the phone and computer. */
+    /**
+     * Stops listening, waiting and talking. An answer being written still finishes on the computer
+     * and shows up in your conversations (and on the phone).
+     */
     private fun stopAsking() {
-        if (ui is Ui.Thinking) return
         userStopped = true
         recorder.finish()
         speaker.stop()
@@ -437,16 +445,24 @@ class MainActivity : ComponentActivity() {
                     followUp = true
                 }
             } catch (e: CancellationException) {
-                if (ui is Ui.Listening) ui = lastAnswer ?: Ui.Ready()
+                if (current() && ui is Ui.Listening) ui = lastAnswer ?: Ui.Ready()
                 throw e
             } catch (e: Exception) {
                 ui = Ui.Problem(e.message ?: "Something went wrong.")
             } finally {
-                level = 0f
-                keepScreenOn(false)
+                if (current()) {
+                    level = 0f
+                    keepScreenOn(false)
+                }
             }
         }
     }
+
+    /**
+     * Whether the question this coroutine is asking is still the latest one. One you left can take a
+     * moment to wind down (a slow connection), and mustn't change the screen of the next one.
+     */
+    private suspend fun current() = job === currentCoroutineContext().job
 
     /** Opens the keyboard; what you type goes to [target] (a conversation, or "" for a new one). */
     private fun type(target: String) {
@@ -491,7 +507,7 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 ui = Ui.Problem(e.message ?: "Something went wrong.")
             } finally {
-                keepScreenOn(false)
+                if (current()) keepScreenOn(false)
             }
         }
     }

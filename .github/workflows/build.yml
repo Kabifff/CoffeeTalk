@@ -246,7 +246,7 @@ jobs:
         run: |
           chmod +x gradlew
           mkdir -p ../dist
-          ./gradlew --no-daemon :reports:testDebugUnitTest
+          ./gradlew --no-daemon :reports:testDebugUnitTest :wear:testDebugUnitTest
           # The phone and watch apps are built together so they share a signing key, which Wear OS needs to link them.
           if [ -n "${KP_KEYSTORE:-}" ]; then
             ./gradlew --no-daemon assembleRelease
