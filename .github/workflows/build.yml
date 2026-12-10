@@ -44,6 +44,7 @@ jobs:
             node --check "$f"
           done
           python3 -c "import json; m = json.load(open('web/static/wake/hey_coffeetalk.json')); assert m['layers']"
+          node web/tests/math.test.js
 
   version:
     runs-on: ubuntu-latest

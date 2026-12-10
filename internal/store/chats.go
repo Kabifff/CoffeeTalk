@@ -29,6 +29,8 @@ type Chat struct {
 	SystemPrompt string `json:"systemPrompt"`
 	Params       string `json:"params"`
 	Pinned       bool   `json:"pinned"`
+	ProjectID    string `json:"projectId"` // the owner's project it's in, or ""
+	Temporary    bool   `json:"temporary"` // not listed or searched; deleted once left
 	CreatedAt    int64  `json:"createdAt"`
 	UpdatedAt    int64  `json:"updatedAt"`
 	Access       int    `json:"access"`
@@ -47,8 +49,9 @@ type Message struct {
 	Model     string   `json:"model"`
 	Tokens    int      `json:"tokens"`
 	TPS       float64  `json:"tps"`
-	Images    []string `json:"images"` // data: URLs of attached pictures
-	Parts     []Part   `json:"parts"`  // a reply that used tools: its text and tool calls in order
+	Images    []string `json:"images"`            // data: URLs of attached pictures
+	Parts     []Part   `json:"parts"`             // a reply that used tools: its text and tool calls in order
+	Sources   []Source `json:"sources,omitempty"` // knowledge base passages the reply could cite as [N]
 	CreatedAt int64    `json:"createdAt"`
 }
 
@@ -76,14 +79,14 @@ const accessExpr = `CASE WHEN c.owner_id=:uid THEN 3
   WHEN cs.can_write=1 THEN 2
   WHEN cs.user_id IS NOT NULL OR hs.viewer_id IS NOT NULL THEN 1 ELSE 0 END`
 
-const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
+const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.project_id,c.temporary,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
 FROM chats c JOIN users u ON u.id=c.owner_id
 LEFT JOIN chat_shares cs ON cs.chat_id=c.id AND cs.user_id=:uid
 LEFT JOIN history_shares hs ON hs.owner_id=c.owner_id AND hs.viewer_id=:uid `
 
 func scanChat(r interface{ Scan(...any) error }) (*Chat, error) {
 	c := &Chat{}
-	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.CreatedAt, &c.UpdatedAt, &c.Access)
+	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.ProjectID, &c.Temporary, &c.CreatedAt, &c.UpdatedAt, &c.Access)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -138,9 +141,10 @@ func (s *Store) GetChat(userID int64, id string) (*Chat, error) {
 	return c, nil
 }
 
-// ListChats returns every chat the user owns or can see, newest first.
+// ListChats returns every chat the user owns or can see, newest first. Temporary chats aren't
+// listed.
 func (s *Store) ListChats(userID int64) ([]Chat, error) {
-	rows, err := s.DB.Query(`SELECT * FROM (`+chatSelect+`) WHERE lvl>0 ORDER BY pinned DESC, updated_at DESC LIMIT 2000`, sql.Named("uid", userID))
+	rows, err := s.DB.Query(`SELECT * FROM (`+chatSelect+` WHERE c.temporary=0) WHERE lvl>0 ORDER BY pinned DESC, updated_at DESC LIMIT 2000`, sql.Named("uid", userID))
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +220,8 @@ func (s *Store) AddMessage(m *Message) error {
 	imgs, _ := json.Marshal(m.Images)
 	parts, _ := json.Marshal(m.Parts)
 	c, r, i, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, string(imgs), string(parts))
-	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ChatID, m.UserID, m.Role, c, r, m.Model, m.Tokens, m.TPS, i, p, m.CreatedAt)
+	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,sources,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ChatID, m.UserID, m.Role, c, r, m.Model, m.Tokens, m.TPS, i, p, sourcesText(key, m), m.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -237,13 +241,22 @@ func (s *Store) UpdateMessage(m *Message) error {
 	}
 	parts, _ := json.Marshal(m.Parts)
 	c, r, _, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, "", string(parts))
-	_, err = s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=? WHERE id=? AND chat_id=?`, c, r, m.Tokens, m.TPS, p, m.ID, m.ChatID)
+	_, err = s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=?,sources=? WHERE id=? AND chat_id=?`, c, r, m.Tokens, m.TPS, p, sourcesText(key, m), m.ID, m.ChatID)
 	return err
+}
+
+// sourcesText is a message's sources as stored: JSON, encrypted with the chat's key.
+func sourcesText(key []byte, m *Message) string {
+	if len(m.Sources) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(m.Sources)
+	return encryptText(key, string(b), m.ChatID+"/sources")
 }
 
 // Messages lists a chat's messages in order. Caller checks read access.
 func (s *Store) Messages(chatID string) ([]Message, error) {
-	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.parts,m.created_at
+	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.parts,m.sources,m.created_at
 FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m.id`, chatID)
 	if err != nil {
 		return nil, err
@@ -253,8 +266,8 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		var imgs, parts string
-		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &parts, &m.CreatedAt); err != nil {
+		var imgs, parts, sources string
+		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &parts, &sources, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		ok := true
@@ -269,8 +282,12 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 		dec(&m.Reasoning, "reasoning")
 		dec(&imgs, "images")
 		dec(&parts, "parts")
+		dec(&sources, "sources")
 		if !ok {
-			m.Content, imgs, parts = LockedText, "", ""
+			m.Content, imgs, parts, sources = LockedText, "", "", ""
+		}
+		if sources != "" {
+			_ = json.Unmarshal([]byte(sources), &m.Sources)
 		}
 		_ = json.Unmarshal([]byte(parts), &m.Parts)
 		if m.Parts == nil {

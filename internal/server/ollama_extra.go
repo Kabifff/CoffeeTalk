@@ -5,6 +5,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -255,12 +256,16 @@ func (s *Server) handleOllamaEmbed(legacy bool) http.HandlerFunc {
 }
 
 func (s *Server) embed(r *http.Request, mod *store.Model, input any) ([][]float64, error) {
-	runner, err := s.Eng.Ensure(r.Context(), mod)
+	return s.embedCtx(r.Context(), mod, input)
+}
+
+func (s *Server) embedCtx(ctx context.Context, mod *store.Model, input any) ([][]float64, error) {
+	runner, err := s.Eng.Ensure(ctx, mod)
 	if err != nil {
 		return nil, err
 	}
 	b, _ := json.Marshal(map[string]any{"model": mod.ID, "input": input})
-	req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, runner.Base()+"/v1/embeddings", bytes.NewReader(b))
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, runner.Base()+"/v1/embeddings", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

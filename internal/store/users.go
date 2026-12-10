@@ -19,14 +19,15 @@ type User struct {
 	Disabled    bool   `json:"disabled"`
 	Color       string `json:"color"`
 	CreatedAt   int64  `json:"createdAt"`
+	TwoStep     bool   `json:"twoStep"` // signs in with a code from an authenticator app too
 	PwHash      string `json:"-"`
 }
 
-const userCols = `id,username,display_name,is_admin,disabled,color,created_at,pw_hash`
+const userCols = `id,username,display_name,is_admin,disabled,color,created_at,totp_on,pw_hash`
 
 func scanUser(r interface{ Scan(...any) error }) (*User, error) {
 	u := &User{}
-	err := r.Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled, &u.Color, &u.CreatedAt, &u.PwHash)
+	err := r.Scan(&u.ID, &u.Username, &u.DisplayName, &u.IsAdmin, &u.Disabled, &u.Color, &u.CreatedAt, &u.TwoStep, &u.PwHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

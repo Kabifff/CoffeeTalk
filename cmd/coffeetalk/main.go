@@ -54,6 +54,7 @@ Usage:
   coffeetalk engine [type]      Install or update the llama.cpp engine
   coffeetalk launch claude      Run Claude Code using your CoffeeTalk models
   coffeetalk reset-password <username>
+  coffeetalk reset-two-step <username>  (turn off two-step sign-in, for a lost phone)
   coffeetalk version
 
 Options (put them before the command):
@@ -185,6 +186,8 @@ func main() {
 		a.installEngine(flag.Arg(1))
 	case "reset-password":
 		a.resetPassword(flag.Arg(1))
+	case "reset-two-step":
+		a.resetTwoStep(flag.Arg(1))
 	case "launch":
 		a.launch(flag.Arg(1), flag.Args()[min(2, len(flag.Args())):])
 	default:
@@ -219,6 +222,7 @@ func open(opts config.Options) (*app, error) {
 	a.mods = models.NewManager(opts.ModelsDir(), st)
 	a.mods.RepairPaths() // after the data folder moved, models find their files in the new one
 	a.srv = server.New(opts, st, a.eng, a.mods, web.Static())
+	go a.srv.SweepTemporaryChats() // temporary chats left behind by a closed browser
 	a.voice = voice.New(opts.DataDir, opts.WhisperServer, opts.Mobile, st)
 	a.voice.ArchiveDir = opts.ArchivesDir()
 	a.srv.Voice = a.voice
@@ -508,6 +512,26 @@ func (a *app) resetPassword(username string) {
 	}
 	a.st.DeleteUserSessions(u.ID, "")
 	fmt.Printf("New password for %s: %s\nSign in and change it under Account.\n", u.Username, pw)
+}
+
+// resetTwoStep turns off two-step sign-in for someone who lost their phone and recovery codes.
+// It's on the command line so it works even when the only admin is the one locked out.
+func (a *app) resetTwoStep(username string) {
+	u, err := a.st.UserByName(username)
+	if err != nil {
+		fatal(errors.New("no account called " + username))
+	}
+	if !u.TwoStep {
+		fmt.Printf("%s doesn't use two-step sign-in.\n", u.Username)
+		return
+	}
+	if err := a.st.TurnOffTwoStep(u.ID); err != nil {
+		fatal(err)
+	}
+	fmt.Printf("Two-step sign-in is off for %s. They can sign in with their password and turn it on again under Account.\n", u.Username)
+	if v := a.st.GetSetting("accounts.twoStep", ""); v == "all" || (v == "admins" && u.IsAdmin) {
+		fmt.Println("It's required for their account, so they'll set it up again as they sign in.")
+	}
 }
 
 // platformName says which kind of CoffeeTalk this is, for crash and bug reports.
