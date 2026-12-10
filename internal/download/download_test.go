@@ -6,8 +6,10 @@ package download
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,5 +60,19 @@ func TestMove(t *testing.T) {
 	}
 	if _, err := os.Stat(src); err == nil {
 		t.Fatal("original still there")
+	}
+}
+
+func TestReasonLeavesOutTheAddress(t *testing.T) {
+	refused := &url.Error{Op: "Get", URL: "https://api.github.com/repos/Kabifff/CoffeeTalk/releases/latest", Err: errors.New("dial tcp: connection refused")}
+	if got := Reason(refused).Error(); got != "dial tcp: connection refused" {
+		t.Errorf("got %q", got)
+	}
+	slow := &url.Error{Op: "Get", URL: "https://api.github.com/x", Err: context.DeadlineExceeded}
+	if got := Reason(slow).Error(); got != "it took too long to answer" {
+		t.Errorf("got %q", got)
+	}
+	if got := Reason(errors.New("plain")).Error(); got != "plain" {
+		t.Errorf("got %q", got)
 	}
 }

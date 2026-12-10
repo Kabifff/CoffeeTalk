@@ -50,6 +50,7 @@
     folder: 'M3 6h6l2 2h10v11H3z',
     ghost: 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3 4M6.6 6.6C4.4 8 2.8 10 2 12c1 2.5 5 7 10 7 1.7 0 3.2-.4 4.5-1.1',
     clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+    lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
     key: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 12l-7 7 2 2M7 16l2 2',
     phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
     bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
@@ -145,14 +146,133 @@
       if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
     });
   }
-  function renderMD(el, text) {
-    const html = window.marked ? marked.parse(text || '') : (text || '');
+  // Math ($…$, $$…$$, \(…\), \[…\]) is taken out before Markdown sees it (Markdown would eat its
+  // backslashes and underscores) and drawn with KaTeX afterwards. Code is left alone. "$5 and $10"
+  // stays money: an inline $…$ can't start or end with a space, or end right before a digit.
+  const MATH_OPEN = '', MATH_CLOSE = '', CODE_OPEN = '', CODE_CLOSE = '';
+  function takeMath(text) {
+    const maths = [];
+    const keep = (tex, display) => { maths.push({ tex: tex.trim(), display }); return MATH_OPEN + (maths.length - 1) + MATH_CLOSE; };
+    const out = [];
+    // Fenced code blocks stay as they are.
+    const parts = text.split(/(^[ \t]{0,3}(?:```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}(?:```|~~~)[ \t]*(?=\n|$)|$))/m);
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) { out.push(parts[i]); continue; }
+      const codes = [];
+      let prose = parts[i].replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (m) => { codes.push(m); return CODE_OPEN + (codes.length - 1) + CODE_CLOSE; });
+      prose = prose
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => keep(t, true))
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => keep(t, true))
+        .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => keep(t, false))
+        .replace(/(^|[^\\$\w])\$(?=[^\s$])((?:\\\$|[^$\n])+?)(?<=[^\s\\])\$(?![\d\w])/g, (_, pre, t) => pre + keep(t, false));
+      out.push(prose.replace(new RegExp(CODE_OPEN + '(\\d+)' + CODE_CLOSE, 'g'), (_, n) => codes[+n]));
+    }
+    return { text: out.join(''), maths };
+  }
+  function putMath(el, maths) {
+    if (!maths.length) return;
+    const re = new RegExp(MATH_OPEN + '(\\d+)' + MATH_CLOSE);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (walker.currentNode.nodeValue.includes(MATH_OPEN)) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const frag = document.createDocumentFragment();
+      let rest = node.nodeValue, m;
+      while ((m = re.exec(rest))) {
+        if (m.index) frag.append(rest.slice(0, m.index));
+        const { tex, display } = maths[+m[1]] || { tex: '', display: false };
+        const span = h('span', { class: display ? 'math display' : 'math' });
+        try { window.katex.render(tex, span, { displayMode: display, throwOnError: false, output: 'htmlAndMathml' }); } catch (_) { span.textContent = tex; }
+        frag.append(span);
+        rest = rest.slice(m.index + m[0].length);
+      }
+      if (rest) frag.append(rest);
+      node.replaceWith(frag);
+    }
+  }
+  if (window.hljs) hljs.configure({ ignoreUnescapedHTML: true });
+  const codeLang = (code) => (/\blanguage-([\w+#.-]+)/.exec(code.className) || [])[1]?.toLowerCase() || '';
+  // renderMD draws a reply. live: it's still being written, so the heavier parts (diagrams,
+  // pictures, previews) wait until it's done.
+  function renderMD(el, text, live) {
+    const { text: md, maths } = window.katex ? takeMath(text || '') : { text: text || '', maths: [] };
+    const html = window.marked ? marked.parse(md) : md;
     el.innerHTML = window.DOMPurify ? DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] }) : '';
+    putMath(el, maths);
     el.querySelectorAll('pre').forEach((pre) => {
+      const code = pre.querySelector('code');
+      const src = code ? code.textContent : pre.textContent;
+      let lang = code ? codeLang(code) : '';
+      if ((lang === 'xml' || lang === 'html' || !lang) && /^\s*<svg[\s>]/i.test(src)) lang = 'svg';
+      if (code && window.hljs && src.length < (live ? 20000 : 200000)) {
+        if (lang && lang !== 'mermaid' && hljs.getLanguage(lang)) hljs.highlightElement(code);
+        else if (!lang && !live && src.length < 3000) { const r = hljs.highlightAuto(src); if (r.relevance > 5) { code.innerHTML = r.value; code.classList.add('hljs'); } }
+      }
+      const tools = h('div', { class: 'code-tools' });
+      if (lang && lang !== 'plaintext' && lang !== 'text') tools.append(h('span', { class: 'code-lang' }, lang));
+      if (!live && lang === 'html') tools.append(h('button', { class: 'copy', type: 'button', onclick: () => previewPage(src) }, 'Preview'));
       const b = h('button', { class: 'copy', type: 'button' }, 'Copy');
-      b.addEventListener('click', () => { clip(pre.querySelector('code')?.innerText || pre.innerText).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); }); });
-      pre.append(b);
+      b.addEventListener('click', () => { clip(src).then(() => { b.textContent = tr('Copied'); setTimeout(() => (b.textContent = tr('Copy')), 1500); }); });
+      tools.append(b);
+      pre.append(tools);
+      if (!live && lang === 'svg') showPicture(pre, src);
+      if (!live && lang === 'mermaid') showDiagram(pre, src);
     });
+  }
+  // A picture or diagram shown in place of its code, with a button to see the code.
+  function swapForCode(pre, view) {
+    const toggle = h('button', { class: 'btn small ghost code-toggle', type: 'button' }, 'Show code');
+    toggle.addEventListener('click', () => { const hide = pre.hidden; pre.hidden = !hide; toggle.textContent = tr(hide ? 'Hide code' : 'Show code'); });
+    pre.hidden = true;
+    pre.before(h('div', { class: 'rendered' }, view, toggle));
+  }
+  // An SVG drawn as a picture: pictures can't run scripts, so this is safe whatever it holds.
+  function showPicture(pre, src) {
+    const img = h('img', { class: 'svg-pic', alt: tr('Picture drawn by the model'), src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src) });
+    img.addEventListener('error', () => { img.closest('.rendered')?.remove(); pre.hidden = false; });
+    swapForCode(pre, img);
+  }
+  let mermaidLoad = null, mermaidN = 0;
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    mermaidLoad ||= new Promise((resolve, reject) => {
+      const sc = h('script', { src: 'vendor/mermaid.min.js' });
+      sc.onload = () => resolve(window.mermaid);
+      sc.onerror = () => { mermaidLoad = null; reject(new Error('Mermaid didn’t load')); };
+      document.head.append(sc);
+    });
+    return mermaidLoad;
+  }
+  async function showDiagram(pre, src) {
+    const box = h('div', { class: 'diagram' });
+    swapForCode(pre, box);
+    try {
+      const m = await loadMermaid();
+      const dark = document.documentElement.dataset.theme === 'dark';
+      // Labels as SVG text (not HTML inside the picture), so the drawing can be cleaned like any picture.
+      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', htmlLabels: false, flowchart: { htmlLabels: false } });
+      const { svg } = await m.render('kp-diagram-' + (++mermaidN), src);
+      box.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+    } catch (e) {
+      box.closest('.rendered')?.remove();
+      pre.hidden = false;
+      pre.after(h('p', { class: 'hint' }, tr('This diagram has a mistake in it, so here’s its code.')));
+      document.getElementById('dkp-diagram-' + mermaidN)?.remove(); // Mermaid leaves a broken copy behind
+    }
+  }
+  // A web page a model wrote, run in a sandbox of its own (preview.html): it can't reach
+  // CoffeeTalk, your chats or your sign-in.
+  function previewPage(html) {
+    const frame = h('iframe', { class: 'preview-frame', src: 'preview.html', sandbox: 'allow-scripts allow-modals allow-popups', title: tr('Preview') });
+    const onMsg = (e) => { if (e.source === frame.contentWindow && e.data?.previewReady) frame.contentWindow.postMessage({ html }, '*'); };
+    addEventListener('message', onMsg);
+    const d = dialog(h('div', { class: 'row' }, h('h2', { style: { margin: 0, flex: 1 } }, 'Preview'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { frame.src = 'preview.html'; } }, icon('refresh'), 'Reload'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => d.close() }, icon('x'), 'Close')),
+      h('p', { class: 'hint', style: { margin: '.3em 0 .6em' } }, 'Runs on its own, away from your chats. It may load files from the internet.'),
+      frame);
+    d.classList.add('wide');
+    d.addEventListener('close', () => removeEventListener('message', onMsg));
   }
 
   // ---------- theme ----------
@@ -291,9 +411,143 @@
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(!signup); } }, signup ? 'I already have an account' : 'New here? Make an account')) : null);
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() }); boot(); } catch (x) { err.textContent = x.message; }
+      try {
+        const r = await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() });
+        if (r && r.twoStep) { renderTwoStep(r); return; }
+        boot();
+      } catch (x) { err.textContent = x.message; }
     });
     $('#app').replaceChildren(welcome(f));
+  }
+
+  // ---------- two-step sign-in ----------
+  // The second step of signing in: the code from an authenticator app, or a recovery code. When
+  // the admin requires two-step sign-in and this account hasn't set it up, it's set up here.
+  function renderTwoStep(r) {
+    const err = h('div', { class: 'error-text' });
+    let recovery = false;
+    const input = h('input', { class: 'input', name: 'code', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', autocapitalize: 'none', spellcheck: 'false', autofocus: true, style: { fontSize: '1.4rem', letterSpacing: '.2em', textAlign: 'center' } });
+    const label = h('span', {}, r.setup ? 'The 6-digit code the app shows' : 'Code from your authenticator app');
+    const switchLink = r.setup ? null : h('a', { href: '#', onclick: (e) => {
+      e.preventDefault(); recovery = !recovery; input.value = '';
+      input.setAttribute('inputmode', recovery ? 'text' : 'numeric');
+      input.placeholder = recovery ? 'xxxx-xxxx' : '';
+      label.textContent = tr(recovery ? 'Recovery code' : 'Code from your authenticator app');
+      switchLink.textContent = tr(recovery ? 'Use the code from my app' : 'Use a recovery code instead');
+      input.focus();
+    } }, 'Use a recovery code instead');
+    const f = h('form', {},
+      h('h2', {}, r.setup ? 'Set up two-step sign-in' : 'Two-step sign-in'),
+      r.setup ? [
+        h('p', { class: 'hint' }, 'This CoffeeTalk asks for a code from an authenticator app as well as your password, so a stolen password isn’t enough to get in. Any authenticator app works, like Google Authenticator, Microsoft Authenticator, 2FAS or 1Password.'),
+        h('p', {}, h('b', {}, '1. '), 'In the app, add an account and scan this code.'),
+        twoStepSecret(r.uri, r.secret),
+        h('p', {}, h('b', {}, '2. '), 'Type the code the app shows for CoffeeTalk.'),
+      ] : h('p', { class: 'hint' }, 'Open your authenticator app and type the code it shows for CoffeeTalk.'),
+      h('label', { class: 'field' }, label, input),
+      err, h('button', { class: 'btn primary', style: { width: '100%' } }, r.setup ? 'Turn on and sign in' : 'Sign in'),
+      h('p', { class: 'hint', style: { textAlign: 'center' } }, switchLink, switchLink ? ' · ' : null,
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(); } }, 'Start again')));
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const done = await api('POST', '/api/login/code', { ticket: r.ticket, code: input.value });
+        if (done.recoveryCodes) { $('#app').replaceChildren(welcome(recoveryView(done.recoveryCodes, boot))); return; }
+        boot();
+      } catch (x) { err.textContent = x.message; input.select(); if (/start again/i.test(x.message)) setTimeout(() => renderLogin(), 2500); }
+    });
+    $('#app').replaceChildren(welcome(f));
+    input.focus();
+  }
+  // The QR code to scan, and the key to type for an app that can't scan.
+  function twoStepSecret(uri, secret) {
+    const grouped = secret.replace(/(.{4})/g, '$1 ').trim();
+    return h('div', { class: 'row', style: { alignItems: 'flex-start', marginBottom: '1rem' } }, qrImg(uri),
+      h('div', { style: { flex: 1, minWidth: '12em' } },
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Can’t scan it? Choose to type a key in the app, and type this:'),
+        h('div', { class: 'code-box mono' }, grouped),
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(secret) }, icon('copy'), 'Copy key')));
+  }
+  // Recovery codes are shown once: each one signs in once if the phone is lost.
+  function recoveryView(codes, done) {
+    const text = codes.join('\n');
+    const saveFile = () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([tr('CoffeeTalk recovery codes') + '\n\n' + text + '\n'], { type: 'text/plain' })), download: 'CoffeeTalk recovery codes.txt' });
+      document.body.append(a); a.click(); a.remove();
+    };
+    return h('div', {},
+      h('h2', {}, 'Save your recovery codes'),
+      h('p', {}, 'If you lose your phone, each of these codes signs you in once instead of a code from the app. Keep them somewhere safe, like a password manager or on paper. They won’t be shown again.'),
+      h('div', { class: 'code-box mono', style: { columns: 2, whiteSpace: 'pre' } }, text),
+      h('div', { class: 'row', style: { marginTop: '.8rem' } },
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(text) }, icon('copy'), 'Copy'),
+        h('button', { class: 'btn small', type: 'button', onclick: saveFile }, icon('down'), 'Save as a file'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn primary', type: 'button', onclick: done }, 'I’ve saved them')));
+  }
+  function passwordDialog(title, text, yes) {
+    return new Promise((resolve) => {
+      const pw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+      let result = null;
+      const f = h('form', {}, h('h2', {}, title), text ? h('p', {}, text) : null, field('Your password', pw),
+        h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, yes)));
+      f.addEventListener('submit', (e) => { e.preventDefault(); result = pw.value; d.close(); });
+      const d = dialog(f);
+      d.addEventListener('close', () => resolve(result));
+      pw.focus();
+    });
+  }
+  async function turnOnTwoStep(after) {
+    const pw = await passwordDialog('Turn on two-step sign-in', 'You’ll scan a code with an authenticator app on your phone, then type the code it shows each time you sign in on a new device.', 'Next');
+    if (pw === null) return;
+    const s = await api('POST', '/api/me/two-step/start', { password: pw });
+    const code = h('input', { class: 'input', autocomplete: 'one-time-code', inputmode: 'numeric', required: true, style: { fontSize: '1.3rem', letterSpacing: '.2em', textAlign: 'center' } });
+    const err = h('div', { class: 'error-text' });
+    const f = h('form', {}, h('h2', {}, 'Scan with your authenticator app'),
+      h('p', { class: 'hint' }, 'Any authenticator app works, like Google Authenticator, Microsoft Authenticator, 2FAS or 1Password.'),
+      twoStepSecret(s.uri, s.secret), field('The 6-digit code it shows', code), err,
+      h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Turn on')));
+    const d = dialog(f);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('POST', '/api/me/two-step/confirm', { code: code.value });
+        f.replaceWith(recoveryView(r.recoveryCodes, () => d.close()));
+        d.addEventListener('close', after);
+      } catch (x) { err.textContent = x.message; code.select(); }
+    });
+    code.focus();
+  }
+  async function twoStepCard() {
+    const [t, events] = await Promise.all([api('GET', '/api/me/two-step'), api('GET', '/api/me/sign-ins')]);
+    state.user.twoStep = t.on;
+    let box = null;
+    const redraw = async () => box.replaceWith(await twoStepCard());
+    const WHAT = { password: 'password', code: 'app code', recovery: 'recovery code', blocked: 'too many tries' };
+    box = h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (t.on ? 'on' : 'warn') }), h('b', { style: { flex: 1 } }, t.on ? 'Two-step sign-in is on' : 'Two-step sign-in is off')),
+      h('p', { class: 'hint' }, t.on
+        ? tr('Signing in on a new device asks for the code from your authenticator app. Recovery codes left: {0}.', t.recoveryLeft)
+        : 'Ask for a code from an authenticator app on your phone as well as your password, so a stolen password isn’t enough. Worth turning on if CoffeeTalk can be reached from the internet.'),
+      t.required ? h('p', { class: 'hint' }, 'Your admin requires it for your account.') : null,
+      h('div', { class: 'row' }, t.on ? [
+        h('button', { class: 'btn small', onclick: safe(async () => {
+          const pw = await passwordDialog('New recovery codes', 'Your old recovery codes stop working.', 'Make new codes');
+          if (pw === null) return;
+          const r = await api('POST', '/api/me/two-step/recovery', { password: pw });
+          const d = dialog(recoveryView(r.recoveryCodes, () => d.close()));
+          d.addEventListener('close', redraw);
+        }) }, icon('key'), 'New recovery codes'),
+        t.required ? null : h('button', { class: 'btn small danger', onclick: safe(async () => {
+          const pw = await passwordDialog('Turn off two-step sign-in?', 'Signing in will only need your password again.', 'Turn off');
+          if (pw === null) return;
+          await api('POST', '/api/me/two-step/off', { password: pw }); toast('Two-step sign-in is off', 'good'); redraw();
+        }) }, 'Turn off')]
+        : h('button', { class: 'btn primary', onclick: safe(() => turnOnTwoStep(redraw)) }, icon('lock'), 'Turn on')),
+      events.length ? h('details', { style: { marginTop: '1rem' } }, h('summary', {}, 'Recent sign-in attempts'),
+        h('div', { class: 'list' }, events.map((e) => h('div', { class: 'list-row' }, h('span', { class: 'dot ' + (e.ok ? 'on' : 'bad') }),
+          h('div', { class: 'grow' }, h('b', {}, tr(e.ok ? 'Signed in' : 'Didn’t get in')), ' · ', tr(WHAT[e.what] || e.what), h('div', { class: 'sub' }, ago(e.at) + ' · ' + e.ip)))))) : null);
+    return box;
   }
   function field(label, input, hint) {
     return h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
@@ -1159,7 +1413,7 @@
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
-        renderMD(body, content);
+        renderMD(body, content, true);
         thinkBox.textContent = reasoning; scrollDown();
       });
     };
@@ -1389,7 +1643,7 @@
         renderTools(w.details, w.tools.map((t) => t.tool), w.chatId, true);
         w.toolsDirty = false;
       }
-      renderMD(w.body, w.content);
+      renderMD(w.body, w.content, true);
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
@@ -2425,7 +2679,7 @@
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
     const mode = h('select', { class: 'input' },
-      h('option', { value: 'auto' }, u.canInstall ? 'Install updates by themselves (when nobody is chatting)' : 'Check for updates and tell me'),
+      h('option', { value: 'auto' }, u.canInstall ? 'Install them when nobody is chatting' : 'Check for updates and tell me'),
       h('option', { value: 'ask' }, 'Download, but ask me before installing'),
       h('option', { value: 'off' }, 'Don’t check'));
     mode.value = u.mode;
@@ -2441,7 +2695,7 @@
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
     box.replaceChildren(h('div', { class: 'card' },
-      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1 } }, line),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1, minWidth: 0 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
@@ -2879,11 +3133,12 @@
     return h('div', { class: 'qr' }, h('img', { src: q.createDataURL(6, 2), alt: 'QR code for ' + text }));
   }
   let remoteSig = '';
+  let twoStepRule = null; // the admin's two-step sign-in rule, once the Accounts card has read it
   async function drawRemote() {
     const box = $('#remote-box');
     if (!box) return;
     const r = await api('GET', '/api/remote');
-    const sig = JSON.stringify(r) + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
+    const sig = JSON.stringify(r) + twoStepRule + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
     if (sig === remoteSig || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON')) return;
     remoteSig = sig;
     const ts = r.tailscale, cf = r.cloudflare;
@@ -2937,6 +3192,9 @@
     const cfCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🌐 Cloudflare Tunnel (web address)'), h('label', { class: 'switch' }, cfOn, cf.enabled ? 'On' : 'Off')),
       h('p', { class: 'hint' }, 'Gives CoffeeTalk an https address that works from any phone or browser with no VPN. Anyone can reach the sign-in page, so use strong passwords.'),
+      cf.enabled && twoStepRule !== null && twoStepRule !== 'all' ? h('div', { class: 'callout', style: { margin: '.6rem 0' } }, state.user.twoStep
+        ? 'Anyone on the internet can reach the sign-in page. Consider requiring two-step sign-in for everyone, under Accounts below.'
+        : 'Anyone on the internet can reach the sign-in page. Turn on two-step sign-in under Account, or require it for everyone under Accounts below.') : null,
       cf.enabled ? h('div', { class: 'row' }, h('span', { class: 'dot ' + (cf.state === 'Running' ? 'on' : cf.error ? 'bad' : 'warn') }), h('b', {}, cf.state || 'Starting…')) : null,
       cf.error ? h('p', { class: 'error-text' }, cf.error) : null,
       cf.enabled && cf.publicUrl ? urlBlock(cf.publicUrl) : null,
@@ -2948,8 +3206,17 @@
   async function drawUsers() {
     const box = $('#users-box');
     if (!box) return;
-    const [users, settings] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings')]);
+    const [users, settings, signIns] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings'), api('GET', '/api/admin/sign-ins')]);
     const signup = h('input', { type: 'checkbox', checked: settings['accounts.signup'] === '1' });
+    const require2 = h('select', { class: 'input' }, h('option', { value: '' }, 'Each person chooses'), h('option', { value: 'admins' }, 'Required for admins'), h('option', { value: 'all' }, 'Required for everyone'));
+    require2.value = settings['accounts.twoStep'] || '';
+    twoStepRule = require2.value;
+    require2.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.twoStep': require2.value }); toast('Saved', 'good'); drawUsers(); }));
+    const WHAT = { password: 'password', code: 'app code', recovery: 'recovery code', blocked: 'too many tries' };
+    const activity = h('details', { style: { marginTop: '1rem' }, open: signIns.failedToday >= 5 }, h('summary', {}, tr('Recent sign-in attempts') + (signIns.failedToday ? ' · ' + tr('{0} failed in the last day', signIns.failedToday) : '')),
+      h('p', { class: 'hint' }, 'After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes.'),
+      h('div', { class: 'list' }, signIns.events.slice(0, 30).map((e) => h('div', { class: 'list-row' }, h('span', { class: 'dot ' + (e.ok ? 'on' : 'bad') }),
+        h('div', { class: 'grow' }, h('b', {}, '@' + e.username), ' · ', tr(e.ok ? 'Signed in' : 'Didn’t get in'), ' · ', tr(WHAT[e.what] || e.what), h('div', { class: 'sub' }, ago(e.at) + ' · ' + e.ip))))));
     signup.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.signup': signup.checked ? '1' : '0' }); toast('Saved', 'good'); }));
     const add = () => {
       const f = h('form', {}, h('h2', {}, 'Add an account'),
@@ -2965,13 +3232,16 @@
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Each account has its own private chats and assistants. Admins can’t read anyone’s chats either; people choose what to share.'),
       h('div', { class: 'list' }, users.map((x) => h('div', { class: 'list-row' },
         h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
-        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, h('div', { class: 'sub' }, '@' + x.username)),
+        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, ' ', x.twoStep ? h('span', { class: 'pill' }, 'two-step') : null, h('div', { class: 'sub' }, '@' + x.username)),
         x.id !== state.user.id ? [
+          x.twoStep ? h('button', { class: 'btn small', title: tr('Turn off two-step sign-in (for a lost phone)'), onclick: safe(async () => { if (!await confirmDialog(tr('Turn off two-step sign-in for {0}?', x.displayName), 'For a lost phone. They can sign in with just their password and turn it on again under Account (or set it up as they sign in, if it’s required).', 'Turn off', true)) return; await api('PATCH', '/api/admin/users/' + x.id, { twoStep: false }); toast(tr('Two-step sign-in is off for {0}', x.displayName), 'good'); drawUsers(); }) }, icon('lock'), 'Reset two-step') : null,
           h('button', { class: 'btn small', onclick: safe(async () => { if (!await confirmDialog('New password for ' + x.displayName + '?', 'Chats are encrypted with each person’s own password. If ' + x.displayName + ' hasn’t used CoffeeTalk since it was last started, their chats that nobody else can open will be lost for good. If they still remember their password, they can change it themselves under Account instead.', 'Set a new password', true)) return; const pw = await promptDialog('New password for ' + x.displayName, ''); if (pw) { await api('PATCH', '/api/admin/users/' + x.id, { password: pw }); toast('Password changed', 'good'); } }) }, icon('key')),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { isAdmin: !x.isAdmin }); drawUsers(); }) }, x.isAdmin ? 'Make regular' : 'Make admin'),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { disabled: !x.disabled }); drawUsers(); }) }, x.disabled ? 'Turn on' : 'Turn off'),
           h('button', { class: 'btn small danger', 'aria-label': 'Delete account', onclick: safe(async () => { if (await confirmDialog('Delete ' + x.displayName + '’s account?', 'Their chats and assistants are deleted too. This can’t be undone.', 'Delete', true)) { await api('DELETE', '/api/admin/users/' + x.id); drawUsers(); } }) }, icon('trash'))] : h('span', { class: 'pill grey' }, 'you')))),
-      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts'))));
+      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts')),
+      h('div', { style: { marginTop: '1rem' } }, field('Two-step sign-in', require2, 'When it’s required, people without it set it up the next time they sign in. Someone who loses their phone and recovery codes can be reset here, or with coffeetalk reset-two-step NAME on this computer.')),
+      activity));
   }
 
   async function drawGeneral() {
@@ -3082,6 +3352,8 @@
       sectionTitle('Password'),
       h('div', { class: 'card' }, field('Current password', oldPw), field('New password', newPw, 'At least 10 characters. Other devices get signed out. Your chats are encrypted with your password, so keep it somewhere safe: if it’s lost, an admin can set a new one, but chats only you could open can’t be recovered.'), h('div', { class: 'row end' },
         h('button', { class: 'btn primary', onclick: safe(async () => { await api('POST', '/api/me/password', { old: oldPw.value, new: newPw.value }); oldPw.value = newPw.value = ''; toast('Password changed', 'good'); }) }, 'Change password'))),
+      sectionTitle('Two-step sign-in'),
+      await twoStepCard(),
       sectionTitle('Share all my chats'),
       h('div', { class: 'card' }, h('p', { class: 'hint', style: { marginTop: 0 } }, 'People you tick here can read every chat you have, now and later (they can’t add to them or delete them). To share just one chat, use the share button inside it.'),
         people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),

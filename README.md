@@ -21,6 +21,7 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
 - **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
 - **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
+- **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
 - **Branch a chat** from any message to try a different direction without losing the original.
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
 - **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download.
@@ -217,7 +218,8 @@ CoffeeTalk can send crash and bug reports to its developer ([kabifff@gmail.com](
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
 - Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used CoffeeTalk since it was last started, in which case nothing is lost).
-- Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
+- Passwords are stored as Argon2id hashes. After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes. Each signed-in device can be signed out from **Account**, which also lists recent sign-in attempts; admins see everyone's under **Settings → Accounts**.
+- **Two-step sign-in:** under **Account → Two-step sign-in**, scan a QR code with any authenticator app (Google Authenticator, Microsoft Authenticator, 2FAS, 1Password…). Signing in then asks for the 6-digit code it shows, or one of ten one-time recovery codes if the phone is lost. Admins can require it for admins or for everyone under **Settings → Accounts**; people without it set it up as they next sign in. It's well worth it with a Cloudflare Tunnel, which puts the sign-in page on the internet. Phones and watches connected with a link code, and API keys, don't need the code. If someone loses both their phone and recovery codes, an admin can reset it under **Settings → Accounts**, or run `coffeetalk reset-two-step NAME` on the computer.
 - CoffeeTalk only listens on the computer itself unless you turn on one of the remote options.
 - Your data lives in the `data` folder inside the program folder unless you chose another (see **Settings → Folders**; copies installed before 0.2.3 use `%LOCALAPPDATA%\CoffeeTalk` and can be moved with **Move it there**): `coffeetalk.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another.
 - **Uninstalling removes everything** CoffeeTalk keeps on the computer: chats, accounts, settings, downloaded models, engines, temporary files, an old copy left by moving the data folder, its registry key and its firewall rules. Only CoffeeTalk's own files are deleted: anything else you put in those folders stays, and so do model files it used from where they already were (from Ollama, or your own). Copy anything you want to keep before uninstalling.
@@ -240,6 +242,7 @@ coffeetalk pull qwen3.5-9b      download a catalog model
 coffeetalk engine               install or update llama.cpp
 coffeetalk launch claude        run Claude Code on your local models
 coffeetalk reset-password NAME  if someone forgets their password
+coffeetalk reset-two-step NAME  if someone loses their phone and recovery codes
 ```
 
 Options: `--data FOLDER`, `--temp FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`. The environment variables `COFFEETALK_HOME` and `COFFEETALK_TEMP` do the same as `--data` and `--temp`; folders set either way can't be changed from Settings.

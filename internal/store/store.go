@@ -134,6 +134,22 @@ CREATE TABLE IF NOT EXISTS projects(
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS recovery_codes(
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash TEXT NOT NULL,
+  used_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY(user_id, code_hash)
+);
+CREATE TABLE IF NOT EXISTS signin_events(
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL,
+  user_id INTEGER NOT NULL DEFAULT 0,
+  username TEXT NOT NULL,
+  ip TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  what TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS signin_events_at ON signin_events(at);
 CREATE TABLE IF NOT EXISTS chat_keys(
   chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -179,6 +195,10 @@ func (s *Store) migrate() error {
 		// Projects and temporary chats (projects.go).
 		{"chats", "project_id", "TEXT NOT NULL DEFAULT ''"},
 		{"chats", "temporary", "INTEGER NOT NULL DEFAULT 0"},
+		// Two-step sign-in (twostep.go).
+		{"users", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
+		{"users", "totp_on", "INTEGER NOT NULL DEFAULT 0"},
+		{"users", "totp_step", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, a := range add {
 		var n int

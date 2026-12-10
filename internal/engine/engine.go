@@ -359,7 +359,7 @@ func (m *Manager) doInstall(v Variant) error {
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := download.Client.Do(req)
 	if err != nil {
-		return fmt.Errorf("couldn't reach GitHub: %w", err)
+		return fmt.Errorf("couldn't reach GitHub: %w", download.Reason(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
