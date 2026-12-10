@@ -143,14 +143,133 @@
       if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
     });
   }
-  function renderMD(el, text) {
-    const html = window.marked ? marked.parse(text || '') : (text || '');
+  // Math ($…$, $$…$$, \(…\), \[…\]) is taken out before Markdown sees it (Markdown would eat its
+  // backslashes and underscores) and drawn with KaTeX afterwards. Code is left alone. "$5 and $10"
+  // stays money: an inline $…$ can't start or end with a space, or end right before a digit.
+  const MATH_OPEN = '', MATH_CLOSE = '', CODE_OPEN = '', CODE_CLOSE = '';
+  function takeMath(text) {
+    const maths = [];
+    const keep = (tex, display) => { maths.push({ tex: tex.trim(), display }); return MATH_OPEN + (maths.length - 1) + MATH_CLOSE; };
+    const out = [];
+    // Fenced code blocks stay as they are.
+    const parts = text.split(/(^[ \t]{0,3}(?:```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}(?:```|~~~)[ \t]*(?=\n|$)|$))/m);
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) { out.push(parts[i]); continue; }
+      const codes = [];
+      let prose = parts[i].replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (m) => { codes.push(m); return CODE_OPEN + (codes.length - 1) + CODE_CLOSE; });
+      prose = prose
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => keep(t, true))
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => keep(t, true))
+        .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => keep(t, false))
+        .replace(/(^|[^\\$\w])\$(?=[^\s$])((?:\\\$|[^$\n])+?)(?<=[^\s\\])\$(?![\d\w])/g, (_, pre, t) => pre + keep(t, false));
+      out.push(prose.replace(new RegExp(CODE_OPEN + '(\\d+)' + CODE_CLOSE, 'g'), (_, n) => codes[+n]));
+    }
+    return { text: out.join(''), maths };
+  }
+  function putMath(el, maths) {
+    if (!maths.length) return;
+    const re = new RegExp(MATH_OPEN + '(\\d+)' + MATH_CLOSE);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (walker.currentNode.nodeValue.includes(MATH_OPEN)) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const frag = document.createDocumentFragment();
+      let rest = node.nodeValue, m;
+      while ((m = re.exec(rest))) {
+        if (m.index) frag.append(rest.slice(0, m.index));
+        const { tex, display } = maths[+m[1]] || { tex: '', display: false };
+        const span = h('span', { class: display ? 'math display' : 'math' });
+        try { window.katex.render(tex, span, { displayMode: display, throwOnError: false, output: 'htmlAndMathml' }); } catch (_) { span.textContent = tex; }
+        frag.append(span);
+        rest = rest.slice(m.index + m[0].length);
+      }
+      if (rest) frag.append(rest);
+      node.replaceWith(frag);
+    }
+  }
+  if (window.hljs) hljs.configure({ ignoreUnescapedHTML: true });
+  const codeLang = (code) => (/\blanguage-([\w+#.-]+)/.exec(code.className) || [])[1]?.toLowerCase() || '';
+  // renderMD draws a reply. live: it's still being written, so the heavier parts (diagrams,
+  // pictures, previews) wait until it's done.
+  function renderMD(el, text, live) {
+    const { text: md, maths } = window.katex ? takeMath(text || '') : { text: text || '', maths: [] };
+    const html = window.marked ? marked.parse(md) : md;
     el.innerHTML = window.DOMPurify ? DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] }) : '';
+    putMath(el, maths);
     el.querySelectorAll('pre').forEach((pre) => {
+      const code = pre.querySelector('code');
+      const src = code ? code.textContent : pre.textContent;
+      let lang = code ? codeLang(code) : '';
+      if ((lang === 'xml' || lang === 'html' || !lang) && /^\s*<svg[\s>]/i.test(src)) lang = 'svg';
+      if (code && window.hljs && src.length < (live ? 20000 : 200000)) {
+        if (lang && lang !== 'mermaid' && hljs.getLanguage(lang)) hljs.highlightElement(code);
+        else if (!lang && !live && src.length < 3000) { const r = hljs.highlightAuto(src); if (r.relevance > 5) { code.innerHTML = r.value; code.classList.add('hljs'); } }
+      }
+      const tools = h('div', { class: 'code-tools' });
+      if (lang && lang !== 'plaintext' && lang !== 'text') tools.append(h('span', { class: 'code-lang' }, lang));
+      if (!live && lang === 'html') tools.append(h('button', { class: 'copy', type: 'button', onclick: () => previewPage(src) }, 'Preview'));
       const b = h('button', { class: 'copy', type: 'button' }, 'Copy');
-      b.addEventListener('click', () => { clip(pre.querySelector('code')?.innerText || pre.innerText).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); }); });
-      pre.append(b);
+      b.addEventListener('click', () => { clip(src).then(() => { b.textContent = tr('Copied'); setTimeout(() => (b.textContent = tr('Copy')), 1500); }); });
+      tools.append(b);
+      pre.append(tools);
+      if (!live && lang === 'svg') showPicture(pre, src);
+      if (!live && lang === 'mermaid') showDiagram(pre, src);
     });
+  }
+  // A picture or diagram shown in place of its code, with a button to see the code.
+  function swapForCode(pre, view) {
+    const toggle = h('button', { class: 'btn small ghost code-toggle', type: 'button' }, 'Show code');
+    toggle.addEventListener('click', () => { const hide = pre.hidden; pre.hidden = !hide; toggle.textContent = tr(hide ? 'Hide code' : 'Show code'); });
+    pre.hidden = true;
+    pre.before(h('div', { class: 'rendered' }, view, toggle));
+  }
+  // An SVG drawn as a picture: pictures can't run scripts, so this is safe whatever it holds.
+  function showPicture(pre, src) {
+    const img = h('img', { class: 'svg-pic', alt: tr('Picture drawn by the model'), src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src) });
+    img.addEventListener('error', () => { img.closest('.rendered')?.remove(); pre.hidden = false; });
+    swapForCode(pre, img);
+  }
+  let mermaidLoad = null, mermaidN = 0;
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    mermaidLoad ||= new Promise((resolve, reject) => {
+      const sc = h('script', { src: 'vendor/mermaid.min.js' });
+      sc.onload = () => resolve(window.mermaid);
+      sc.onerror = () => { mermaidLoad = null; reject(new Error('Mermaid didn’t load')); };
+      document.head.append(sc);
+    });
+    return mermaidLoad;
+  }
+  async function showDiagram(pre, src) {
+    const box = h('div', { class: 'diagram' });
+    swapForCode(pre, box);
+    try {
+      const m = await loadMermaid();
+      const dark = document.documentElement.dataset.theme === 'dark';
+      // Labels as SVG text (not HTML inside the picture), so the drawing can be cleaned like any picture.
+      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', htmlLabels: false, flowchart: { htmlLabels: false } });
+      const { svg } = await m.render('kp-diagram-' + (++mermaidN), src);
+      box.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+    } catch (e) {
+      box.closest('.rendered')?.remove();
+      pre.hidden = false;
+      pre.after(h('p', { class: 'hint' }, tr('This diagram has a mistake in it, so here’s its code.')));
+      document.getElementById('dkp-diagram-' + mermaidN)?.remove(); // Mermaid leaves a broken copy behind
+    }
+  }
+  // A web page a model wrote, run in a sandbox of its own (preview.html): it can't reach
+  // CoffeeTalk, your chats or your sign-in.
+  function previewPage(html) {
+    const frame = h('iframe', { class: 'preview-frame', src: 'preview.html', sandbox: 'allow-scripts allow-modals allow-popups', title: tr('Preview') });
+    const onMsg = (e) => { if (e.source === frame.contentWindow && e.data?.previewReady) frame.contentWindow.postMessage({ html }, '*'); };
+    addEventListener('message', onMsg);
+    const d = dialog(h('div', { class: 'row' }, h('h2', { style: { margin: 0, flex: 1 } }, 'Preview'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { frame.src = 'preview.html'; } }, icon('refresh'), 'Reload'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => d.close() }, icon('x'), 'Close')),
+      h('p', { class: 'hint', style: { margin: '.3em 0 .6em' } }, 'Runs on its own, away from your chats. It may load files from the internet.'),
+      frame);
+    d.classList.add('wide');
+    d.addEventListener('close', () => removeEventListener('message', onMsg));
   }
 
   // ---------- theme ----------
@@ -1097,7 +1216,7 @@
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
-        renderMD(body, content);
+        renderMD(body, content, true);
         thinkBox.textContent = reasoning; scrollDown();
       });
     };
@@ -1327,7 +1446,7 @@
         renderTools(w.details, w.tools.map((t) => t.tool), w.chatId, true);
         w.toolsDirty = false;
       }
-      renderMD(w.body, w.content);
+      renderMD(w.body, w.content, true);
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
