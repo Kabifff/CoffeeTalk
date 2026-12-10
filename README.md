@@ -159,6 +159,8 @@ The watch app asks your CoffeeTalk computer questions, by voice or typed, and sh
    (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
 4. Turn **Wireless debugging** back off on the watch when you're done.
 
+You only do this once: after that, the watch updates through your phone (see [Updates](#updates)).
+
 **Set it up:** linking the phone sets up a paired watch by itself. On a watch that isn't set up, CoffeeTalk opens on **Sign in** with two choices:
 
 - **With my phone:** the watch asks the phone, and the phone sends it a sign-in for every computer it's connected to.
@@ -199,7 +201,7 @@ CoffeeTalk checks this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 
 - **Windows (installer or portable):** by default it downloads the new version, checks it against the checksum published with the release, and installs it when nobody has chatted for 10 minutes. It restarts on its own and comes back the way it was (window or tray). Your chats, accounts and models aren't touched. Change this under **Settings → Updates**: install by themselves, ask first, or don't check.
 - **Android phone:** the **Updates** card on the start screen works the same way. The first update shows Android's **Update** button (and may ask you to allow CoffeeTalk to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app.
-- **Galaxy Watch:** the watch app can't install its own updates yet. It shows a note when the phone has a newer version; install the new watch file the same way as the first time.
+- **Galaxy Watch:** when the phone has a newer version, the watch shows **Update to …** at the bottom of its home screen. Tap it: the phone gets the watch app from the same release, checks its checksum and sends it over, and the watch installs it after you confirm. The first time, the watch asks you to allow CoffeeTalk to install apps. No computer or Wi-Fi debugging is needed. Some watches hide that setting; on those, install the new watch file the same way as the first time.
 - **Linux and macOS** (running the server yourself): CoffeeTalk tells you when there's a new version.
 
 Only official releases are offered, never test builds. Android also checks that every update is signed with the same key as the app you have.

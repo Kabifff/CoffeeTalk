@@ -125,7 +125,10 @@ class MainActivity : ComponentActivity() {
                 Reports.discardAll(this)
                 ui = if (server == null) signInScreen() else Ui.Ready()
             },
+            updateWatch = ::updateWatch,
         )
+        WatchUpdate.listener = { runOnUiThread { home = home.copy(updateStatus = WatchUpdate.status) } }
+        home = home.copy(updateStatus = WatchUpdate.status)
         val crashes = Reports.pending(this).size
         val askFirst = savedInstanceState == null && crashes > 0 && Reports.mode(this) == Reports.ASK
         if (askFirst) ui = Ui.CrashAsk(crashes)
@@ -172,6 +175,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         job?.cancel()
         speaker.shutdown()
+        WatchUpdate.listener = null
         super.onDestroy()
     }
 
@@ -188,6 +192,23 @@ class MainActivity : ComponentActivity() {
                 else -> Ui.Ready("Couldn't send it now. I'll ask again later.")
             }
             loadChats()
+        }
+    }
+
+    /** Gets the newest watch app from the phone and installs it (after a tap to confirm). */
+    private fun updateWatch() {
+        if (!WatchUpdate.canInstall(this)) return
+        home = home.copy(updating = true)
+        lifecycleScope.launch {
+            try {
+                WatchUpdate.fromPhone(this@MainActivity)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                WatchUpdate.setStatus(e.message ?: "The update didn't work.")
+            } finally {
+                home = home.copy(updating = false)
+            }
         }
     }
 

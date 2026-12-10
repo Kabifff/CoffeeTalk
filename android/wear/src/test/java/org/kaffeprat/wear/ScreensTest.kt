@@ -70,6 +70,10 @@ abstract class WatchShots(private val prefix: String) {
     @Test fun homeSettings() = shot("1c-home-settings", Ui.Ready(), full, scroll = 3)
     @Test fun homeLoading() = shot("1d-home-loading", Ui.Ready(), Home(loading = true))
     @Test fun homeEmpty() = shot("1e-home-empty", Ui.Ready("I didn't hear anything."), Home())
+    @Test fun homeUpdate() = shot(
+        "1f-home-update", Ui.Ready(),
+        full.copy(update = "0.4.0", updateStatus = "Getting the update from your phone… 40%", updating = true), scroll = 4,
+    )
     @Test fun listening() = shot("2-listening", Ui.Listening(false), level = 0.6f)
     @Test fun thinking() = shot("3-thinking", Ui.Thinking(viaPhone = true, question = "What should I plant in the shade?"))
     @Test fun answer() = shot(

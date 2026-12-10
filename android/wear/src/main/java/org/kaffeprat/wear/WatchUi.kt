@@ -108,6 +108,9 @@ data class Home(
     val computers: Int = 1,
     val version: String = "",
     val update: String = "",
+    /** How updating from the phone is going, or "". */
+    val updateStatus: String = "",
+    val updating: Boolean = false,
 )
 
 /** What taps on the watch screen do. */
@@ -127,6 +130,7 @@ class WatchActions(
     val reload: () -> Unit = {},
     val sendCrash: (always: Boolean) -> Unit = {},
     val skipCrash: () -> Unit = {},
+    val updateWatch: () -> Unit = {},
 )
 
 @Composable
@@ -236,8 +240,18 @@ private fun HomeScreen(note: String, server: Server?, speakOn: Boolean, home: Ho
         }
         item { SmallChip("Sign in to a computer", R.drawable.ic_computer, actions.addComputer) }
         if (home.update.isNotEmpty()) item {
+            Chip(
+                label = { Text("Update to ${home.update}", maxLines = 1) },
+                secondaryLabel = { Text(if (home.updating) "Updating…" else "From your phone", maxLines = 1) },
+                onClick = { if (!home.updating) actions.updateWatch() },
+                icon = { Icon(painterResource(R.drawable.ic_refresh), contentDescription = null, modifier = Modifier.size(ChipDefaults.IconSize)) },
+                colors = ChipDefaults.primaryChipColors(backgroundColor = Gold, contentColor = Color.Black),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (home.updateStatus.isNotEmpty()) item {
             Text(
-                "Watch app ${home.update} is out. Install it the same way as the first time.",
+                home.updateStatus,
                 color = Gold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp, start = 8.dp, end = 8.dp),
             )
         }

@@ -57,6 +57,14 @@ class WatchUiTest {
         assertEquals(listOf("type", "open b2", "voice", "computer", "add"), did)
     }
 
+    @Test fun updateFromPhone() {
+        var updates = 0
+        compose.setContent { WatchApp(Ui.Ready(), 0f, pc, true, WatchActions(updateWatch = { updates++ }), Home(update = "0.4.0")) }
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText("Update to 0.4.0"))
+        compose.onNodeWithText("Update to 0.4.0").performClick()
+        assertEquals(1, updates)
+    }
+
     @Test fun signInBothWays() {
         compose.setContent { WatchApp(Ui.SignIn(), 0f, null, true, actions, Home()) }
         compose.onNodeWithText("With my phone").performClick()
