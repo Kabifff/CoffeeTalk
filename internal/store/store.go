@@ -123,6 +123,17 @@ CREATE TABLE IF NOT EXISTS models(
   added_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS projects(
+  id TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL DEFAULT '',
+  instructions TEXT NOT NULL DEFAULT '',
+  files TEXT NOT NULL DEFAULT '',
+  model TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS recovery_codes(
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   code_hash TEXT NOT NULL,
@@ -181,6 +192,9 @@ func (s *Store) migrate() error {
 		{"users", "priv_key", "TEXT NOT NULL DEFAULT ''"},
 		{"sessions", "vault", "TEXT NOT NULL DEFAULT ''"},
 		{"api_keys", "vault", "TEXT NOT NULL DEFAULT ''"},
+		// Projects and temporary chats (projects.go).
+		{"chats", "project_id", "TEXT NOT NULL DEFAULT ''"},
+		{"chats", "temporary", "INTEGER NOT NULL DEFAULT 0"},
 		// Two-step sign-in (twostep.go).
 		{"users", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp_on", "INTEGER NOT NULL DEFAULT 0"},

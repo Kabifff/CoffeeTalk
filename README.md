@@ -18,6 +18,9 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **In your language:** English, Español, Français, Norsk and Deutsch. CoffeeTalk follows your device's language, or pick one in **Settings → Look and feel**.
 - **Chat about documents:** attach or drop in text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them.
+- **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
+- **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
+- **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
 - **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
 - **Branch a chat** from any message to try a different direction without losing the original.
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.

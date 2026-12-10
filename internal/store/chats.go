@@ -29,6 +29,8 @@ type Chat struct {
 	SystemPrompt string `json:"systemPrompt"`
 	Params       string `json:"params"`
 	Pinned       bool   `json:"pinned"`
+	ProjectID    string `json:"projectId"` // the owner's project it's in, or ""
+	Temporary    bool   `json:"temporary"` // not listed or searched; deleted once left
 	CreatedAt    int64  `json:"createdAt"`
 	UpdatedAt    int64  `json:"updatedAt"`
 	Access       int    `json:"access"`
@@ -76,14 +78,14 @@ const accessExpr = `CASE WHEN c.owner_id=:uid THEN 3
   WHEN cs.can_write=1 THEN 2
   WHEN cs.user_id IS NOT NULL OR hs.viewer_id IS NOT NULL THEN 1 ELSE 0 END`
 
-const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
+const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.project_id,c.temporary,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
 FROM chats c JOIN users u ON u.id=c.owner_id
 LEFT JOIN chat_shares cs ON cs.chat_id=c.id AND cs.user_id=:uid
 LEFT JOIN history_shares hs ON hs.owner_id=c.owner_id AND hs.viewer_id=:uid `
 
 func scanChat(r interface{ Scan(...any) error }) (*Chat, error) {
 	c := &Chat{}
-	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.CreatedAt, &c.UpdatedAt, &c.Access)
+	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.ProjectID, &c.Temporary, &c.CreatedAt, &c.UpdatedAt, &c.Access)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -138,9 +140,10 @@ func (s *Store) GetChat(userID int64, id string) (*Chat, error) {
 	return c, nil
 }
 
-// ListChats returns every chat the user owns or can see, newest first.
+// ListChats returns every chat the user owns or can see, newest first. Temporary chats aren't
+// listed.
 func (s *Store) ListChats(userID int64) ([]Chat, error) {
-	rows, err := s.DB.Query(`SELECT * FROM (`+chatSelect+`) WHERE lvl>0 ORDER BY pinned DESC, updated_at DESC LIMIT 2000`, sql.Named("uid", userID))
+	rows, err := s.DB.Query(`SELECT * FROM (`+chatSelect+` WHERE c.temporary=0) WHERE lvl>0 ORDER BY pinned DESC, updated_at DESC LIMIT 2000`, sql.Named("uid", userID))
 	if err != nil {
 		return nil, err
 	}

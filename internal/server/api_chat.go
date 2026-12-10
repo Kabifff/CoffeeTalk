@@ -40,6 +40,8 @@ type chatInput struct {
 	SystemPrompt *string         `json:"systemPrompt"`
 	Params       json.RawMessage `json:"params"`
 	Pinned       *bool           `json:"pinned"`
+	ProjectID    *string         `json:"projectId"` // owner only; "" takes it out of its project
+	Temporary    *bool           `json:"temporary"` // on create: not listed, deleted once left; false keeps it
 }
 
 func (s *Server) handleCreateChat(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -79,12 +81,39 @@ func (s *Server) handleCreateChat(w http.ResponseWriter, r *http.Request, u *sto
 			}
 		}
 	}
+	project := ""
+	if in.ProjectID != nil && *in.ProjectID != "" {
+		p, err := s.St.GetProject(u.ID, *in.ProjectID)
+		if err != nil {
+			projectErr(w, err)
+			return
+		}
+		project = p.ID
+		if model == "" {
+			model = p.Model
+		}
+	}
+	temporary := in.Temporary != nil && *in.Temporary
+	if temporary && title == "" {
+		title = "Temporary chat"
+	}
 	c, err := s.St.CreateChat(u.ID, title, model, aid, prompt, params)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.syncChat(c.ID, originOf(r), false, nil)
+	if project != "" || temporary {
+		if project != "" {
+			_ = s.St.SetChatProject(u.ID, c.ID, project)
+		}
+		if temporary {
+			_ = s.St.SetChatTemporary(u.ID, c.ID, true)
+		}
+		c, _ = s.St.GetChat(u.ID, c.ID)
+	}
+	if !c.Temporary {
+		s.syncChat(c.ID, originOf(r), false, nil)
+	}
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -151,9 +180,24 @@ func (s *Server) handleUpdateChat(w http.ResponseWriter, r *http.Request, u *sto
 	if in.Pinned != nil && c.Access == store.IsOwner {
 		c.Pinned = *in.Pinned
 	}
+	if (in.ProjectID != nil || in.Temporary != nil) && c.Access != store.IsOwner {
+		writeErr(w, http.StatusForbidden, "only the person who started this chat can do that")
+		return
+	}
 	if err := s.St.UpdateChat(c); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if in.ProjectID != nil && *in.ProjectID != c.ProjectID {
+		if err := s.St.SetChatProject(u.ID, c.ID, *in.ProjectID); err != nil {
+			projectErr(w, err)
+			return
+		}
+		c.ProjectID = *in.ProjectID
+	}
+	if in.Temporary != nil && !*in.Temporary && c.Temporary {
+		_ = s.St.SetChatTemporary(u.ID, c.ID, false) // "Keep it"
+		c.Temporary = false
 	}
 	s.syncChat(c.ID, originOf(r), false, nil)
 	writeJSON(w, http.StatusOK, c)
@@ -666,6 +710,9 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 	if prompt == "" {
 		prompt = s.St.GetSetting("chat.systemPrompt", "")
 	}
+	if pp := s.projectPrompt(c); pp != "" {
+		prompt = strings.TrimSpace(prompt + "\n\n" + pp)
+	}
 	if voiceMode {
 		prompt = strings.TrimSpace(prompt + "\n\n" + voicePrompt)
 	}
@@ -955,6 +1002,9 @@ func (s *Server) handleBranch(w http.ResponseWriter, r *http.Request, u *store.U
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if c.OwnerID == u.ID && c.ProjectID != "" {
+		_ = s.St.SetChatProject(u.ID, nc.ID, c.ProjectID)
 	}
 	for _, m := range msgs {
 		if in.UpToID > 0 && m.ID > in.UpToID {
