@@ -6,13 +6,19 @@
 package server
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net"
 	"net/http"
+	"path"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +53,7 @@ type Server struct {
 	// RestartFrom quits and starts the CoffeeTalk program at exe (after the portable program moves).
 	RestartFrom func(exe string)
 	limiter     *auth.Limiter
+	tickets     loginTickets // sign-ins waiting for a two-step code
 	mover       storage.Mover
 	started     int64 // when this run began, so pages can tell CoffeeTalk has restarted
 	hub         syncHub
@@ -91,6 +98,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/status", s.handleStatus)
 	m.HandleFunc("POST /api/setup", s.handleSetup)
 	m.HandleFunc("POST /api/login", s.handleLogin)
+	m.HandleFunc("POST /api/login/code", s.handleLoginCode)
 	m.HandleFunc("POST /api/signup", s.handleSignup)
 	m.HandleFunc("POST /api/logout", s.handleLogout)
 	m.HandleFunc("GET /api/me", s.user(s.handleMe))
@@ -102,6 +110,12 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/me", s.user(s.handleUpdateMe))
 	m.HandleFunc("POST /api/me/password", s.user(s.handleChangePassword))
 	m.HandleFunc("GET /api/me/sessions", s.user(s.handleSessions))
+	m.HandleFunc("GET /api/me/two-step", s.user(s.handleTwoStepStatus))
+	m.HandleFunc("POST /api/me/two-step/start", s.user(s.handleTwoStepStart))
+	m.HandleFunc("POST /api/me/two-step/confirm", s.user(s.handleTwoStepConfirm))
+	m.HandleFunc("POST /api/me/two-step/off", s.user(s.handleTwoStepOff))
+	m.HandleFunc("POST /api/me/two-step/recovery", s.user(s.handleNewRecoveryCodes))
+	m.HandleFunc("GET /api/me/sign-ins", s.user(s.handleMySignIns))
 	m.HandleFunc("DELETE /api/me/sessions/{id}", s.user(s.handleDeleteSession))
 	m.HandleFunc("GET /api/me/keys", s.user(s.handleKeys))
 	m.HandleFunc("POST /api/me/keys", s.user(s.handleCreateKey))
@@ -115,6 +129,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/chats/{id}", s.user(s.handleGetChat))
 	m.HandleFunc("PATCH /api/chats/{id}", s.user(s.handleUpdateChat))
 	m.HandleFunc("DELETE /api/chats/{id}", s.user(s.handleDeleteChat))
+	m.HandleFunc("GET /api/projects", s.user(s.handleListProjects))
+	m.HandleFunc("POST /api/projects", s.user(s.handleSaveProject))
+	m.HandleFunc("GET /api/projects/{id}", s.user(s.handleGetProject))
+	m.HandleFunc("PUT /api/projects/{id}", s.user(s.handleSaveProject))
+	m.HandleFunc("DELETE /api/projects/{id}", s.user(s.handleDeleteProject))
 	m.HandleFunc("POST /api/chats/{id}/messages", s.user(s.handleSend))
 	m.HandleFunc("POST /api/chats/{id}/truncate", s.user(s.handleTruncate))
 	m.HandleFunc("POST /api/chats/{id}/branch", s.user(s.handleBranch))
@@ -159,6 +178,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/admin/settings", s.admin(s.handleGetSettings))
 	m.HandleFunc("PUT /api/admin/settings", s.admin(s.handlePutSettings))
 	m.HandleFunc("GET /api/admin/users", s.admin(s.handleListUsers))
+	m.HandleFunc("GET /api/admin/sign-ins", s.admin(s.handleSignIns))
 	m.HandleFunc("POST /api/admin/users", s.admin(s.handleCreateUser))
 	m.HandleFunc("PATCH /api/admin/users/{id}", s.admin(s.handleUpdateUser))
 	m.HandleFunc("DELETE /api/admin/users/{id}", s.admin(s.handleDeleteUser))
@@ -257,11 +277,17 @@ func IsLocal(r *http.Request) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+// clientIP is the address a request came from. Behind a Cloudflare Tunnel every request reaches
+// CoffeeTalk from this computer (cloudflared runs here), carrying the real address in
+// Cf-Connecting-Ip. That header is only believed then: from anywhere else it could be made up to
+// get around the limit on wrong passwords.
 func clientIP(r *http.Request) string {
-	if v := r.Header.Get("Cf-Connecting-Ip"); v != "" {
-		return v
-	}
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if v := strings.TrimSpace(r.Header.Get("Cf-Connecting-Ip")); v != "" {
+		if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+			return v
+		}
+	}
 	return host
 }
 
@@ -413,12 +439,56 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		p = "index.html"
 	}
 	if _, err := fs.Stat(s.static, p); err != nil {
+		// Big libraries (Mermaid) are kept compressed and sent as they are.
+		if gz, err := fs.ReadFile(s.static, p+".gz"); err == nil {
+			serveGzipped(w, r, p, gz)
+			return
+		}
 		p = "index.html" // the app handles its own pages
 	}
 	if p == "index.html" || strings.HasSuffix(p, ".webmanifest") {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
+	if p == "preview.html" {
+		previewHeaders(w.Header())
+	}
 	http.ServeFileFS(w, r, s.static, p)
+}
+
+// previewHeaders sandbox the page that shows web pages a model wrote. Whatever it holds runs as
+// a page of nowhere (no allow-same-origin), so it can't see CoffeeTalk's cookies or ask
+// CoffeeTalk for anything as you, and it can't take over the window. It may load scripts,
+// styles and pictures from the internet (a chart library, say), as such pages often do.
+func previewHeaders(h http.Header) {
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:; "+
+		"style-src 'unsafe-inline' https: data:; img-src https: data: blob:; font-src https: data:; media-src https: data: blob:; "+
+		"connect-src https:; frame-src https: data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'; "+
+		"sandbox allow-scripts allow-modals allow-popups")
+	h.Set("X-Frame-Options", "SAMEORIGIN")
+	h.Set("Cache-Control", "no-cache")
+}
+
+// serveGzipped sends a file kept gzip-compressed, unpacking it for the rare browser that can't.
+func serveGzipped(w http.ResponseWriter, r *http.Request, name string, gz []byte) {
+	h := w.Header()
+	if ct := mime.TypeByExtension(path.Ext(name)); ct != "" {
+		h.Set("Content-Type", ct)
+	}
+	h.Set("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		h.Set("Content-Length", strconv.Itoa(len(gz)))
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(gz)
+		}
+		return
+	}
+	zr, err := gzip.NewReader(bytes.NewReader(gz))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = io.Copy(w, zr)
 }
 
 // Logf prints a log line.

@@ -23,6 +23,9 @@ It builds on these open-source projects, each under its own license:
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Keeping formatted replies safe | Apache-2.0 or MPL-2.0 |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Pairing QR codes | MIT |
 | [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla), with its character maps (Adobe), JBIG2 decoder (from PDFium) and OpenJPEG decoder | Reading PDF files, in `web/static/vendor/pdfjs` with their license files | Apache-2.0; character maps BSD-3-Clause; JBIG2 BSD-3-Clause; OpenJPEG BSD-2-Clause |
+| [KaTeX](https://github.com/KaTeX/KaTeX) (Khan Academy) | Drawing math in replies, with its fonts | MIT |
+| [highlight.js](https://github.com/highlightjs/highlight.js) | Coloring code in replies | BSD-3-Clause |
+| [Mermaid](https://github.com/mermaid-js/mermaid) | Drawing diagrams in replies | MIT |
 | [AndroidX](https://developer.android.com/jetpack/androidx) (core, activity, webkit, Compose for Wear OS, Wear Tiles) | The Android phone and watch apps | Apache-2.0 |
 | [Google Play services Wearable](https://developers.google.com/android/guides/overview) | Linking the phone and watch apps | Android SDK License (not open source; part of Android's standard watch support) |
 | [Kotlin coroutines](https://github.com/Kotlin/kotlinx.coroutines) | The watch app | Apache-2.0 |
