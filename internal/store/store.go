@@ -196,6 +196,12 @@ func (s *Store) migrate() error {
 		{"users", "priv_key", "TEXT NOT NULL DEFAULT ''"},
 		{"sessions", "vault", "TEXT NOT NULL DEFAULT ''"},
 		{"api_keys", "vault", "TEXT NOT NULL DEFAULT ''"},
+		// API key permissions and use (users.go).
+		{"api_keys", "scope", "TEXT NOT NULL DEFAULT 'full'"},
+		{"api_keys", "expires_at", "INTEGER NOT NULL DEFAULT 0"},
+		{"api_keys", "last_ip", "TEXT NOT NULL DEFAULT ''"},
+		{"api_keys", "last_client", "TEXT NOT NULL DEFAULT ''"},
+		{"api_keys", "uses", "INTEGER NOT NULL DEFAULT 0"},
 		// Projects and temporary chats (projects.go).
 		{"chats", "project_id", "TEXT NOT NULL DEFAULT ''"},
 		{"chats", "temporary", "INTEGER NOT NULL DEFAULT 0"},

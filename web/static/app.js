@@ -660,6 +660,7 @@
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/settings')) return showSettings();
+    if (hash.startsWith('#/account/api')) return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
     if (hash.startsWith('#/help')) return showHelp(hash.slice(7));
     return showHome();
@@ -2822,7 +2823,7 @@
           h('h3', { style: { margin: 0, flex: 1 } }, c.name),
           h('span', { class: 'row', style: { gap: '.4em', fontWeight: 700, fontSize: '.88rem' } }, h('span', { class: 'dot ' + dot }), label),
           h('label', { class: 'switch' }, on, '')),
-        h('div', { class: 'hint mono' }, c.transport === 'http' ? c.url : [c.command, ...(c.args || [])].join(' ')),
+        c.transport === 'builtin' ? h('div', { class: 'hint' }, 'Built into CoffeeTalk') : h('div', { class: 'hint mono' }, c.transport === 'http' ? c.url : [c.command, ...(c.args || [])].join(' ')),
         st.error ? h('div', { class: 'callout', style: { marginTop: '.5em' } }, st.error,
           st.retryIn ? h('div', { class: 'hint' }, st.retryIn < 90 ? tr('CoffeeTalk will try again by itself in {0} seconds. Replies don’t wait for it.', st.retryIn) : tr('CoffeeTalk will try again by itself in {0} minutes. Replies don’t wait for it.', Math.round(st.retryIn / 60))) : null) : null,
         st.tools.length ? h('details', {}, h('summary', {}, 'Tools: ' + st.tools.map((t) => t.name).join(', ')), h('ul', { class: 'tool-list' }, st.tools.map((t) => h('li', {}, h('b', {}, t.name), h('div', { class: 'hint' }, t.description))))) : null,
@@ -2842,33 +2843,72 @@
     if (!mcpState) return;
     const have = new Set(mcpState.servers.map((c) => c.preset).filter(Boolean));
     const addPreset = (p) => safe(async () => {
-      const values = {};
-      for (const inp of p.inputs || []) {
-        const v = await promptDialog(inp.label, '');
-        if (v === null || !v.trim()) return;
-        values[inp.key] = v.trim();
-      }
-      const fill = (x) => x.replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
-      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).map(fill), env: Object.fromEntries(Object.entries(p.env || {}).map(([k, v]) => [k, fill(v)])), url: p.url, enabled: true, everyone: false, autoApprove: p.autoApprove, preset: p.id };
+      const values = (p.inputs || []).length ? await presetInputs(p) : {};
+      if (!values) return;
+      const fill = (x) => (x || '').replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
+      const usesEmpty = (x) => (p.inputs || []).some((inp) => inp.optional && !values[inp.key] && x.includes('{' + inp.key + '}'));
+      const headers = Object.fromEntries(Object.entries(p.headers || {}).filter(([, v]) => !usesEmpty(v)).map(([k, v]) => [k, fill(v)]));
+      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).map(fill), env: Object.fromEntries(Object.entries(p.env || {}).map(([k, v]) => [k, fill(v)])), url: fill(p.url), headers, enabled: true, everyone: p.transport === 'builtin', autoApprove: p.autoApprove, preset: p.id };
       mcpState = await api('PUT', '/api/mcp', { servers: [...mcpState.servers, c] });
       d.close();
-      toast('Added ' + p.name + '. The first start downloads it, which can take a minute.', 'good');
-      drawMCP(); setTimeout(loadTools, 3000);
+      toast(p.transport === 'stdio' ? tr('Added {0}. The first start downloads it, which can take a minute.', p.name) : tr('Added {0}.', p.name), 'good');
+      drawMCP(); setTimeout(loadTools, p.transport === 'stdio' ? 3000 : 800);
     });
+    const needsComputer = (p) => mcpState.mobile && p.transport === 'stdio';
     const d = dialog(h('h2', {}, 'Add tools'),
-      h('p', { class: 'hint' }, 'Free, open-source tool servers. Each downloads the first time it starts (CoffeeTalk fetches Node or Python helpers itself if needed).'),
+      h('p', { class: 'hint' }, 'One click adds them. Built-in tools work right away; tools for your accounts ask for a token; programs download the first time they start (CoffeeTalk fetches Node or Python helpers itself if needed).'),
       h('div', { class: 'preset-grid' }, mcpState.presets.map((p) => h('div', { class: 'card preset' },
         h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
         h('p', { class: 'hint' }, p.about),
         h('div', { class: 'row' },
           h('a', { href: p.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, p.license),
           h('span', { class: 'spacer' }),
-          have.has(p.id) ? h('span', { class: 'pill' }, 'Added') : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add'))))),
+          have.has(p.id) ? h('span', { class: 'pill' }, 'Added')
+            : needsComputer(p) ? h('span', { class: 'pill grey' }, 'Needs the computer')
+              : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add'))))),
       h('div', { class: 'row', style: { marginTop: '1rem', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: () => { d.close(); editToolServer(null, (n) => api('PUT', '/api/mcp', { servers: [...mcpState.servers, n] }).then((st) => { mcpState = st; drawMCP(); setTimeout(loadTools, 3000); })); } }, icon('plug'), 'Your own server'),
         h('button', { class: 'btn', onclick: () => { d.close(); importToolServers(); } }, 'Paste a config (Claude, Jan, Cursor)'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn ghost', onclick: () => d.close() }, 'Close')));
+  }
+
+  // Asks for everything a preset needs (an address, a token, a file) in one form. Resolves to the
+  // answers, or null if cancelled.
+  function presetInputs(p) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; resolve(v); } };
+      const boxes = p.inputs.map((inp) => {
+        const el = h('input', { class: 'input' + (inp.secret ? '' : ' mono'), type: inp.secret ? 'password' : 'text', value: inp.default || '', placeholder: inp.placeholder || '', autocomplete: 'off', spellcheck: 'false' });
+        const help = [inp.help ? tr(inp.help) : null, inp.helpUrl ? h('a', { href: inp.helpUrl, target: '_blank', rel: 'noopener' }, tr('Open the page where it’s made')) : null].filter(Boolean);
+        return { inp, el, f: field(inp.label, el, help.length ? h('span', {}, ...help.flatMap((x, i) => (i ? [' ', x] : [x]))) : undefined) };
+      });
+      const err = h('div', { class: 'callout', hidden: true });
+      const ok = () => {
+        const values = {};
+        for (const { inp, el } of boxes) {
+          let v = el.value.trim();
+          if (inp.kind === 'url') {
+            v = v.replace(/\/+$/, '');
+            if (v && !/^https?:\/\//i.test(v)) v = 'http://' + v;
+          }
+          if (!v && !inp.optional) { err.textContent = tr('{0} is needed.', tr(inp.label)); err.hidden = false; el.focus(); return; }
+          values[inp.key] = v;
+        }
+        finish(values); d.close();
+      };
+      const d = dialog(h('h2', {}, p.emoji + ' ' + tr(p.name)),
+        h('p', { class: 'hint' }, tr(p.about)),
+        ...boxes.map((b) => b.f), err,
+        p.inputs.some((i) => i.secret) ? h('p', { class: 'hint' }, 'Tokens are kept on the CoffeeTalk computer and only sent to that service.') : null,
+        h('div', { class: 'row end' },
+          h('button', { class: 'btn', onclick: () => { finish(null); d.close(); } }, 'Cancel'),
+          h('button', { class: 'btn primary', onclick: ok }, icon('plus'), 'Add')));
+      boxes.forEach(({ el }) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ok(); } }));
+      d.addEventListener('close', () => finish(null));
+      setTimeout(() => boxes[0] && boxes[0].el.focus(), 50);
+    });
   }
 
   // Splits a command line into words, keeping "quoted parts" together.
@@ -2888,7 +2928,9 @@
     c = c || { name: '', transport: 'stdio', command: '', args: [], env: {}, url: '', headers: {}, enabled: true, everyone: false, autoApprove: false };
     const name = h('input', { class: 'input', value: c.name, placeholder: 'Weather' });
     const kind = h('select', { class: 'input' }, h('option', { value: 'stdio' }, 'A program on this computer (npx, uvx, …)'), h('option', { value: 'http' }, 'A web address (Streamable HTTP or SSE)'));
+    if (c.transport === 'builtin') kind.append(h('option', { value: 'builtin' }, 'Built into CoffeeTalk'));
     kind.value = c.transport || 'stdio';
+    kind.disabled = c.transport === 'builtin';
     const cmd = h('input', { class: 'input mono', value: [c.command, ...(c.args || [])].filter(Boolean).map((a) => (/\s/.test(a) ? '"' + a + '"' : a)).join(' '), placeholder: 'npx -y @modelcontextprotocol/server-everything' });
     const env = h('textarea', { class: 'input mono', rows: 3, placeholder: 'API_KEY=…' });
     env.value = kvText(c.env, '=');
@@ -2899,7 +2941,7 @@
     const auto = h('input', { type: 'checkbox', checked: !!c.autoApprove });
     const progBox = h('div', {}, field('Command', cmd, 'The program and its options, as in its instructions.'), field('Environment variables (one per line)', env, 'For API keys and settings. {data} means CoffeeTalk’s data folder.'));
     const webBox = h('div', {}, field('Address', url), field('Headers (one per line)', headers, 'For example an API key the service gave you.'));
-    const sync = () => { progBox.hidden = kind.value !== 'stdio'; webBox.hidden = kind.value === 'stdio'; };
+    const sync = () => { progBox.hidden = kind.value !== 'stdio'; webBox.hidden = kind.value !== 'http'; };
     kind.addEventListener('change', sync); sync();
     const d = dialog(h('h2', {}, c.id ? 'Edit ' + c.name : 'Add a tool server'),
       field('Name', name), field('Connection', kind), progBox, webBox,
@@ -3744,6 +3786,52 @@
   }
 
   // ---------- account ----------
+  const KEY_SCOPES = { models: 'Models only', read: 'Read only', full: 'Everything' };
+  // Making or changing an API key: its name, what it may do, and when it stops working.
+  function keyDialog(k) {
+    const base = location.origin;
+    const name = h('input', { class: 'input', value: k ? k.name : '', placeholder: tr('For example: Home Assistant') });
+    const scope = h('select', { class: 'input' },
+      h('option', { value: 'models' }, tr('Models only') + ' · ' + tr('chat with your models, nothing else')),
+      h('option', { value: 'read' }, tr('Read only') + ' · ' + tr('also read chats, knowledge bases and settings')),
+      h('option', { value: 'full' }, tr('Everything') + ' · ' + tr('anything your account can do')));
+    scope.value = k ? k.scope : 'models';
+    const expiry = h('select', { class: 'input' },
+      h('option', { value: '0' }, 'Never'), h('option', { value: '7' }, tr('In {0} days', 7)), h('option', { value: '30' }, tr('In {0} days', 30)),
+      h('option', { value: '90' }, tr('In {0} days', 90)), h('option', { value: '365' }, 'In a year'));
+    if (k && k.expiresAt) expiry.prepend(h('option', { value: 'keep' }, tr('Keep: {0}', new Date(k.expiresAt * 1000).toLocaleDateString())));
+    expiry.value = k && k.expiresAt ? 'keep' : '0';
+    const d = dialog(h('h2', {}, k ? 'Change API key' : 'New API key'),
+      field('Name', name, 'So you know which program uses it.'),
+      field('Permission', scope, 'No key can manage keys, passwords, two-step sign-in or accounts.'),
+      field('Stops working', expiry),
+      h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const body = { name: name.value.trim() || tr('My key'), scope: scope.value };
+          if (expiry.value !== 'keep') body.expiresAt = expiry.value === '0' ? 0 : Math.floor(Date.now() / 1000) + Number(expiry.value) * 86400;
+          if (k) { await api('PATCH', '/api/me/keys/' + k.id, body); d.close(); showAccount(); return; }
+          const r = await api('POST', '/api/me/keys', body);
+          d.close();
+          dialog(h('h2', {}, tr('Your new key: {0}', r.key.name)), h('p', {}, 'Copy it now. For your safety it won’t be shown again.'), h('div', { class: 'code-box' }, r.secret),
+            h('p', { class: 'hint' }, 'Try it:'),
+            h('div', { class: 'code-box' }, r.key.scope === 'models'
+              ? 'curl ' + base + '/v1/models -H "Authorization: Bearer ' + r.secret + '"'
+              : 'curl ' + base + '/api/voice/ask -H "Authorization: Bearer ' + r.secret + '" -H "Content-Type: application/json" -d \'{"text":"Hello!"}\''),
+            h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: () => copyText(r.secret) }, icon('copy'), 'Copy the key')));
+          showAccount();
+        }) }, k ? 'Save' : 'Make key')));
+    name.focus();
+  }
+  // The API reference, from api-docs.md.
+  async function showAPIDocs() {
+    const body = h('div', { class: 'md api-docs', translate: 'no' }, h('p', { class: 'hint' }, 'Loading…'));
+    page('API reference', h('div', { class: 'row', style: { marginBottom: '.6rem' } }, h('a', { class: 'btn ghost small', href: '#/account' }, '← ', 'Account')), h('div', { class: 'card' }, body));
+    try {
+      const text = await (await fetch('api-docs.md', { credentials: 'same-origin' })).text();
+      renderMD(body, text.replace(/http:\/\/192\.168\.1\.20:11500/g, location.origin));
+    } catch (e) { body.textContent = e.message; }
+  }
   async function showAccount() {
     const u = state.user;
     const [sessions, keys, sharing, people] = await Promise.all([api('GET', '/api/me/sessions'), api('GET', '/api/me/keys'), api('GET', '/api/me/history-sharing'), api('GET', '/api/people')]);
@@ -3776,24 +3864,32 @@
       sectionTitle('Signed-in devices'),
       h('div', { class: 'list' }, sessions.map((s) => h('div', { class: 'list-row' }, icon(/Android|phone/i.test(s.label) ? 'phone' : 'globe'), h('div', { class: 'grow' }, h('b', {}, s.label || 'Device'), s.current ? h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'this one') : null, h('div', { class: 'sub' }, 'Last used ' + ago(s.lastSeen))),
         s.current ? null : h('button', { class: 'btn small', onclick: safe(async () => { await api('DELETE', '/api/me/sessions/' + s.id); showAccount(); }) }, 'Sign out')))),
-      sectionTitle('API keys for other apps'),
+      sectionTitle('API keys', h('a', { class: 'btn ghost small', href: '#/account/api' }, icon('file'), 'API reference')),
       h('div', { class: 'card' },
-        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Let other programs use your models: OpenAI-style apps, editor plugins, scripts, and coding tools like Claude Code or OpenCode.'),
-        h('div', { class: 'list' }, keys.map((k) => h('div', { class: 'list-row' }, icon('key'), h('div', { class: 'grow' }, h('b', {}, k.name), h('div', { class: 'sub' }, k.prefix + ' · ' + (k.lastUsed ? 'last used ' + ago(k.lastUsed) : 'never used'))),
-          h('button', { class: 'btn small danger', onclick: safe(async () => { await api('DELETE', '/api/me/keys/' + k.id); showAccount(); }) }, icon('trash'))))),
-        h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
-          const nm = await promptDialog('Name this key', 'My laptop');
-          if (nm === null) return;
-          const r = await api('POST', '/api/me/keys', { name: nm });
-          dialog(h('h2', {}, 'Your new key'), h('p', {}, 'Copy it now. For your safety it won’t be shown again.'), h('div', { class: 'code-box' }, r.secret),
-            h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: () => copyText(r.secret) }, icon('copy'), 'Copy')));
-          showAccount();
-        }) }, icon('plus'), 'New key')),
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Let other programs use CoffeeTalk: OpenAI-style apps, editor plugins, scripts, home automation, and coding tools like Claude Code or OpenCode. Each key has a name and a permission, and can expire.'),
+        h('div', { class: 'list' }, keys.map((k) => {
+          const expired = k.expiresAt && k.expiresAt * 1000 < Date.now();
+          return h('div', { class: 'list-row key-row' }, icon('key'),
+            h('div', { class: 'grow' },
+              h('b', { translate: 'no' }, k.name), ' ', h('span', { class: 'pill' + (k.scope === 'full' ? ' warn' : '') }, KEY_SCOPES[k.scope] || k.scope),
+              expired ? h('span', { class: 'pill bad' }, 'Expired') : null,
+              h('div', { class: 'sub' }, k.prefix + ' · ' + (k.lastUsed ? tr('last used {0}', ago(k.lastUsed)) + (k.lastIP ? ' · ' + k.lastIP : '') : tr('never used'))
+                + (k.uses ? ' · ' + tr('{0} requests', k.uses.toLocaleString()) : '')
+                + (k.expiresAt && !expired ? ' · ' + tr('expires {0}', new Date(k.expiresAt * 1000).toLocaleDateString()) : '')),
+              k.lastClient ? h('div', { class: 'sub', translate: 'no', title: k.lastClient }, k.lastClient.length > 70 ? k.lastClient.slice(0, 70) + '…' : k.lastClient) : null),
+            h('button', { class: 'btn small ghost', 'aria-label': tr('Edit {0}', k.name), onclick: () => keyDialog(k) }, icon('edit')),
+            h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', k.name), onclick: safe(async () => {
+              if (!(await confirmDialog(tr('Delete “{0}”?', k.name), 'Programs using it stop working straight away.', 'Delete', true))) return;
+              await api('DELETE', '/api/me/keys/' + k.id); showAccount();
+            }) }, icon('trash')));
+        })),
+        h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: () => keyDialog(null) }, icon('plus'), 'New key')),
         h('details', { style: { marginTop: '1rem' } }, h('summary', {}, 'How to connect other apps'),
           h('p', {}, h('b', {}, 'OpenAI-style apps: '), 'base URL ', h('code', {}, base + '/v1'), ', API key = your key, model = a model ID from the Models page.'),
           h('p', {}, h('b', {}, 'Ollama-style apps: '), 'server ', h('code', {}, base), '.'),
           h('p', {}, h('b', {}, 'Claude Code (on the CoffeeTalk computer): '), 'run ', h('code', {}, 'coffeetalk launch claude'), ', or set these first:'),
-          h('div', { class: 'code-box' }, 'ANTHROPIC_BASE_URL=' + base + '\nANTHROPIC_AUTH_TOKEN=<your key>\nANTHROPIC_MODEL=<model id>'))),
+          h('div', { class: 'code-box' }, 'ANTHROPIC_BASE_URL=' + base + '\nANTHROPIC_AUTH_TOKEN=<your key>\nANTHROPIC_MODEL=<model id>'),
+          h('p', {}, h('b', {}, 'Scripts and home automation: '), 'everything the app does, with a key: see the ', h('a', { href: '#/account/api' }, 'API reference'), '.'))),
       h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
   }
 

@@ -568,3 +568,9 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .queue-item .q-text { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .q-hint { padding: 0 .4em .3em; font-size: .78rem; }
 .send.queue { background: var(--accent); color: #fff; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 40%, transparent); }
+
+/* API keys */
+.pill.warn { background: #FFF1C2; color: #7A4A00; }
+.pill.bad { background: #FFE0DC; color: #9B1C10; margin-left: .3em; }
+.key-row .sub { overflow-wrap: anywhere; }
+.api-docs table { font-size: .9rem; }

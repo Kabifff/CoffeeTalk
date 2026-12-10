@@ -77,6 +77,7 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	sessKey
+	keyKey // the API key a request was made with, if any
 )
 
 const sessionCookie = "kp_session"
@@ -121,6 +122,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/me/keys", s.user(s.handleKeys))
 	m.HandleFunc("POST /api/me/keys", s.user(s.handleCreateKey))
 	m.HandleFunc("DELETE /api/me/keys/{id}", s.user(s.handleDeleteKey))
+	m.HandleFunc("PATCH /api/me/keys/{id}", s.user(s.handleUpdateKey))
 	m.HandleFunc("GET /api/people", s.user(s.handlePeople))
 	m.HandleFunc("GET /api/me/history-sharing", s.user(s.handleHistorySharing))
 	m.HandleFunc("PUT /api/me/history-sharing", s.user(s.handleSetHistorySharing))
@@ -304,6 +306,7 @@ func (s *Server) identify(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var u *store.User
 		var sess string
+		var apiKey *store.APIKey
 		viaCookie := false
 		if tok := bearer(r); tok != "" {
 			h := auth.HashToken(tok)
@@ -313,10 +316,16 @@ func (s *Server) identify(next http.Handler) http.Handler {
 				if u != nil && !u.Disabled {
 					s.St.UnlockWithSession(u.ID, h, tok)
 				}
-			} else {
-				u, _ = s.St.APIKeyUser(h)
+			} else if k, err := s.St.APIKeyByHash(h); err == nil {
+				u, _ = s.St.UserByID(k.UserID)
 				if u != nil && !u.Disabled {
+					if msg := keyRefusal(k.Scope, r); msg != "" {
+						writeErr(w, http.StatusForbidden, msg)
+						return
+					}
+					s.St.TouchAPIKey(k.ID, clientIP(r), r.UserAgent())
 					s.St.UnlockWithAPIKey(u.ID, h, tok)
+					apiKey = k
 				}
 			}
 		} else if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
@@ -338,6 +347,7 @@ func (s *Server) identify(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), userKey, u)
 		ctx = context.WithValue(ctx, sessKey, sess)
+		ctx = context.WithValue(ctx, keyKey, apiKey)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

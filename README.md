@@ -186,10 +186,16 @@ Swipe right or press Back to go back to the start. For quicker access:
 Tools let a model do more than talk. CoffeeTalk speaks the [Model Context Protocol](https://modelcontextprotocol.io), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work with it.
 
 1. Open **Tools** (the wrench at the bottom of the sidebar) → **Add**.
-2. Pick a ready-made one: **Web search** (DuckDuckGo, no account), **Read web pages**, **Time and time zones**, **Files in a folder**, **Memory** or **Step-by-step thinking**. Or add your own (a program like `npx …`/`uvx …`, or a web address), or paste the `mcpServers` JSON from Claude Desktop, Jan, Cursor or a tool's instructions.
+2. Pick a ready-made one. One click adds it; ones for your accounts ask for an address or token first, with a link to the page where it's made:
+   - **Built in** (nothing to download, works on phones too): **Weather** from the National Weather Service (forecasts, hour by hour, current conditions and alerts for U.S. places, no account) and **Calculator and unit converter** (exact math, plus lengths, weights, cooking measures, temperatures, speeds, pressure, energy, data sizes and more).
+   - **Your accounts and devices** (web addresses, work on phones too): **Home Assistant** (turn on its *Model Context Protocol Server* integration, then give CoffeeTalk its address and a long-lived access token), **GitHub** (a fine-grained personal access token: repositories, files, issues, pull requests, Actions and releases), **Cloudflare** (an API token: the whole Cloudflare API, including DNS, Workers, Pages, R2, D1, KV, rules and analytics), **Programming docs** (Context7) and **Ask about GitHub projects** (DeepWiki).
+   - **Programs on the computer:** **Web search** (DuckDuckGo, no account), **Read web pages**, **Time and time zones**, **Files in a folder**, **SQLite database**, **Git repository**, **Web browser** (Playwright), **Wikipedia**, **Memory** and **Step-by-step thinking**.
+
+   Or add your own (a program like `npx …`/`uvx …`, or a web address), or paste the `mcpServers` JSON from Claude Desktop, Jan, Cursor or a tool's instructions.
 3. Chat as usual. The wrench in the message box turns tools on or off. When a model wants to use a tool, CoffeeTalk shows what it's asking for and waits for **Allow once**, **Always allow** or **Don't allow** (unless the server is set to run without asking, which suits read-only tools like search).
 
 Notes:
+- Tools that can change things (GitHub, Cloudflare, Home Assistant, SQLite, Git) ask before each use unless you change that. A token only gives the model what you allowed the token to do, so make GitHub and Cloudflare tokens with just the permissions you want. Tokens are kept on the CoffeeTalk computer and only sent to that service.
 - Tool servers are set up by admins. Each one is **admins only** unless you tick **Everyone with an account can use it**. Think about what a tool can reach (files, accounts) before sharing it.
 - Most tool servers start with `npx` (Node.js) or `uvx` (Python). If those aren't installed, CoffeeTalk downloads [Bun](https://bun.sh) or [uv](https://docs.astral.sh/uv/) into its own folder the first time, the same way Jan does.
 - Tools work best with models trained for them: Qwen 3.5, gpt-oss, Mistral Small 3.2 and Gemma 4 do well. Models that can't use tools just answer without them.
@@ -230,7 +236,15 @@ CoffeeTalk can send crash and bug reports to its developer ([kabifff@gmail.com](
 
 ## Connect other apps
 
-Make a key under **Account → API keys**, then:
+Make a key under **Account → API keys**. Give it a name (so you know which program uses it), a permission and, if you like, an end date:
+
+- **Models only:** chat with your models through the OpenAI- and Ollama-style APIs, nothing else. The safe choice for most apps.
+- **Read only:** also read chats, knowledge bases and settings.
+- **Everything:** anything your account can do in the app: chats, knowledge bases, projects, assistants, voice, models and (for admins) settings and tools.
+
+No key can manage keys, passwords, two-step sign-in, devices or accounts. Each key shows when and from where it was last used, by which program, and how many requests it has made; you can rename it, change its permission or end date, or delete it at any time. The full reference is in the app under **Account → API keys → API reference**.
+
+Then:
 
 - **OpenAI-style apps:** base URL `http://127.0.0.1:11500/v1`, your key, and a model ID from the Models page.
 - **Ollama-style apps:** server `http://127.0.0.1:11500` (no key needed from the same computer). Chat, generate, embeddings, JSON output (`format`), `think` and `keep_alive` work, and admins can `pull` (catalog names or `hf.co/owner/repo:QUANT`) and `delete` models.

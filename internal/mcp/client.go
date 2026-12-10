@@ -66,6 +66,12 @@ func (m *Manager) connect(ctx context.Context, cfg Config) (*client, error) {
 	case "http":
 		stream = newStreamable(cfg.URL, cfg.Headers, r)
 		cl.closeFn = stream.close
+	case "builtin":
+		closeFn, err := startBuiltin(cfg.Command, r)
+		if err != nil {
+			return nil, err
+		}
+		cl.closeFn = closeFn
 	default:
 		if m.Mobile {
 			return nil, errors.New("programs can't run as tool servers on a phone; use a server address (http) instead")
