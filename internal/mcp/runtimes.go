@@ -122,6 +122,13 @@ func findFile(dir, name string) string {
 	return found
 }
 
+// Resolve finds a program the way tool servers' commands are found, downloading uv or Bun the
+// first time they're needed (natural voices run Piper with uv). It returns the program, its
+// arguments and the environment that keeps their caches in CoffeeTalk's folder.
+func (m *Manager) Resolve(ctx context.Context, command string, args []string) (string, []string, []string, error) {
+	return m.resolve(ctx, command, args)
+}
+
 // resolve finds the program to run, swapping in Bun for npx/node and uv for uvx when needed.
 func (m *Manager) resolve(ctx context.Context, command string, args []string) (string, []string, []string, error) {
 	if command == "" {

@@ -27,7 +27,8 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
 - **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download.
 - **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, and embedding models.
-- **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
+- **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp), the wake word and natural voices (Piper) all run on your own devices.
+- **Natural voices:** replies can be read in voices recorded from real people instead of the robot voices most devices have, in English, Spanish, French, Norwegian and German, on the computer, phone and watch. A reply in another language gets a voice for that language. An admin downloads them in Settings → Voice (about 60 MB each, plus Piper itself the first time).
 - **Galaxy Watch app** (Wear OS 3 and newer): talk or type a question and hear the answer, and read and carry on your conversations. Works straight over Wi-Fi or LTE, or through your phone.
 - **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. CoffeeTalk asks before each tool runs unless you say it's fine.
 - **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing CoffeeTalk down in the background.
@@ -128,7 +129,7 @@ The phone app can also **run small models on the phone** instead, with no comput
 
 How well it hears you: in tests with voices it had never heard, it woke on about 7 out of 10 first tries, and woke by mistake about once every 3½ hours of non-stop audiobook talk. It was trained only on computer-made voices, so it may need a nudge of the sensitivity slider for yours.
 
-Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey CoffeeTalk”. Your question then goes only to your own CoffeeTalk computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud with the voices built into Windows, Android or the watch.
+Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey CoffeeTalk”. Your question then goes only to your own CoffeeTalk computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud by [Piper](https://github.com/OHF-Voice/piper1-gpl) on your CoffeeTalk computer when it has a natural voice, and otherwise with the voices built into Windows, Android or the watch. Piper runs with uv, which CoffeeTalk downloads into its own folder the way it does for tool servers. Natural voices need CoffeeTalk on a Windows, Linux or Mac computer; a phone running models by itself uses its own voice. The watch gets natural voices when it reaches the computer directly (home Wi-Fi or a Cloudflare address), and uses its own voice when it goes through the phone.
 
 The first time, an admin picks a speech model under **Settings → Voice** (it downloads once):
 
@@ -272,7 +273,7 @@ The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (s
 | `internal/engine` | Installs and runs llama.cpp |
 | `internal/models` | Free model catalog, Hugging Face search and downloads, Ollama import |
 | `internal/remote` | Home Wi-Fi, Tailscale and Cloudflare Tunnel access |
-| `internal/voice` | Speech recognition with whisper.cpp |
+| `internal/voice` | Speech recognition with whisper.cpp, and natural voices with Piper |
 | `internal/mcp` | MCP tool servers (programs and web addresses) |
 | `internal/update` | Checking for, downloading and installing updates |
 | `internal/report` | Crash and bug reports |

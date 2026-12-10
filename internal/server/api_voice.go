@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/store"
+	"github.com/Kabifff/CoffeeTalk/internal/voice"
 )
 
 func (s *Server) handleVoiceStatus(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -187,4 +188,75 @@ func (s *Server) voiceAsk(r *http.Request, u *store.User, audio []byte, fields m
 		return fail(http.StatusBadGateway, err.Error())
 	}
 	return http.StatusOK, map[string]any{"chatId": c.ID, "title": c.Title, "question": text, "answer": am.Content, "model": mod.Name}
+}
+
+// ---------- natural voices ----------
+
+func (s *Server) handleSpeechStatus(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if s.Speech == nil {
+		writeJSON(w, http.StatusOK, voice.SpeechStatus{})
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Speech.Status())
+}
+
+func (s *Server) handleSpeechSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Download string `json:"download"`
+		Remove   string `json:"remove"`
+		Default  string `json:"default"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.Speech == nil {
+		writeErr(w, http.StatusNotFound, "natural voices aren't available here")
+		return
+	}
+	var err error
+	switch {
+	case in.Download != "":
+		err = s.Speech.Download(in.Download)
+	case in.Remove != "":
+		err = s.Speech.Remove(in.Remove)
+	case in.Default != "":
+		err = s.Speech.SetDefault(in.Default)
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Speech.Status())
+}
+
+// handleSpeak reads text aloud with a natural voice: JSON {text, voice, rate} in, a WAV file out.
+// The voice used is in the X-Voice header (it follows the text's language when it can).
+func (s *Server) handleSpeak(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		Text  string  `json:"text"`
+		Voice string  `json:"voice"`
+		Rate  float64 `json:"rate"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if s.Speech == nil {
+		writeErr(w, http.StatusNotFound, "natural voices aren't available here")
+		return
+	}
+	if len(in.Text) > 20000 {
+		writeErr(w, http.StatusRequestEntityTooLarge, "that's too much to read aloud at once")
+		return
+	}
+	wav, id, err := s.Speech.Speak(r.Context(), in.Text, in.Voice, in.Rate)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "audio/wav")
+	w.Header().Set("X-Voice", id)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(wav)
 }

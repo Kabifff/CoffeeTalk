@@ -113,7 +113,9 @@ jobs:
           echo "Using llama.cpp $tag: $url"
           mkdir -p dl dist/win/engine
           curl -fsSL -o dl/engine.zip "$url"
-          unzip -q dl/engine.zip -d dist/win/engine
+          # Some Windows runner images have no unzip in Git Bash; PowerShell can always unpack.
+          if command -v unzip >/dev/null; then unzip -q dl/engine.zip -d dist/win/engine
+          else powershell -NoProfile -Command "Expand-Archive -Path dl/engine.zip -DestinationPath dist/win/engine -Force"; fi
           echo "$tag vulkan" > dist/win/engine/version.txt
           test -f dist/win/engine/llama-server.exe || find dist/win/engine -name llama-server.exe | grep -q .
       - name: Build whisper.cpp (speech recognition that runs on your own computer)

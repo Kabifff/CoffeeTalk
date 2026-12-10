@@ -347,6 +347,14 @@
     state.assistants = assistants;
     state.engine = engine;
     loadTools();
+    loadSpeech();
+  }
+  // Natural voices: replies are read on the CoffeeTalk computer when it has a voice, unless this
+  // device was set to use its own.
+  async function loadSpeech() {
+    try { state.speech = await api('GET', '/api/voice/speech'); } catch (_) { state.speech = null; }
+    const sp = state.speech;
+    KPVoice.setNatural(!!(sp && sp.ready) && localStorage.getItem('kp_natural') !== '0', localStorage.getItem('kp_naturalVoice') || '');
   }
   // The MCP tools this person may use (for the chat box's tools button).
   async function loadTools() {
@@ -2152,6 +2160,22 @@
       fill();
       if (window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
       voiceSel.addEventListener('change', () => setVoicePref('voice', voiceSel.value));
+      // Natural voices, read on the CoffeeTalk computer.
+      await loadSpeech();
+      const sp = state.speech || {};
+      const mine = (sp.voices || []).filter((v) => v.installed);
+      let naturalPicker = null;
+      if (sp.ready && mine.length) {
+        const useNatural = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_natural') !== '0' });
+        useNatural.addEventListener('change', () => { setVoicePref('natural', useNatural.checked ? '1' : '0'); loadSpeech().then(draw); });
+        const pick = h('select', { class: 'input' }, h('option', { value: '' }, tr('The computer’s usual voice')),
+          mine.map((v) => h('option', { value: v.id }, v.name + ' · ' + tr(v.accent))));
+        pick.value = localStorage.getItem('kp_naturalVoice') || '';
+        pick.addEventListener('change', () => { setVoicePref('naturalVoice', pick.value); loadSpeech(); });
+        naturalPicker = h('div', {},
+          h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, useNatural, 'Natural voice for replies'),
+          useNatural.checked ? field('Natural voice', pick, 'Read on the CoffeeTalk computer. A reply in another language gets a voice for that language when one is downloaded.') : null);
+      }
       const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while CoffeeTalk runs, even with the window closed to the tray.' : 'Listens while the CoffeeTalk app is open on screen.';
       kids.push(h('div', { class: 'card' },
         h('h3', {}, 'On this device'),
@@ -2161,9 +2185,10 @@
         field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
         KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey CoffeeTalk”)', meter) : null,
         field('Speaking speed', rate),
-        KPVoice.canSpeak() && window.speechSynthesis ? field('Voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).'),
+        naturalPicker,
+        !KPVoice.naturalOn() ? (window.speechSynthesis && !window.KaffepratApp ? field('Device voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).')) : null,
         h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: () => KPVoice.speak('Hei! This is how CoffeeTalk sounds. God morgen, Saint Paul.', { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
+          h('button', { class: 'btn', onclick: () => KPVoice.speak(tr('Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.'), { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
           h('button', { class: 'btn primary', onclick: () => voiceMode() }, icon('wave'), 'Start a voice chat'))));
       if (KPVoice.wakeState.listening) {
         clearInterval(box._meter);
@@ -2196,11 +2221,46 @@
             !chosen().installed ? h('button', { class: 'btn primary', disabled: p.active, onclick: safe(async () => { await api('PUT', '/api/voice', { model: model.value, download: true }); await api('PUT', '/api/voice', { language: lang.value }); toast('Downloading the speech model…', 'good'); draw(); }) }, icon('down'), 'Download') : null)));
         if (p.active) setTimeout(() => { if ($('#voice-box')) draw(); }, 1500);
       }
+      if (state.user.isAdmin && sp.supported) kids.push(naturalVoicesCard(sp, draw));
       box.replaceChildren(...kids);
     };
     box.id = 'voice-box';
     draw();
     return box;
+  }
+
+  // Settings → Voice: the natural voices an admin can download for this computer.
+  const SAMPLES = { en: 'Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.', es: '¡Hola! Así suena CoffeeTalk. Buenos días, Saint Paul.',
+    fr: 'Bonjour ! Voici la voix de CoffeeTalk. Bonne journée à Saint Paul.', no: 'Hei! Slik høres CoffeeTalk ut. God morgen, Saint Paul.', de: 'Hallo! So klingt CoffeeTalk. Guten Morgen, Saint Paul.' };
+  function naturalVoicesCard(sp, redraw) {
+    const p = sp.progress || {};
+    const put = (body, msg) => safe(async () => { await api('PUT', '/api/voice/speech', body); if (msg) toast(msg, 'good'); await loadSpeech(); redraw(); });
+    const listen = (v) => async () => {
+      const prev = localStorage.getItem('kp_naturalVoice') || '';
+      KPVoice.setNatural(true, v.id);
+      try { await KPVoice.speak(SAMPLES[v.lang] || SAMPLES.en); } finally { KPVoice.setNatural(true, prev); loadSpeech(); }
+    };
+    const langs = [['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['no', 'Norwegian'], ['de', 'German']];
+    const row = (v) => h('div', { class: 'voice-row' },
+      h('div', { class: 'grow' }, h('b', { translate: 'no' }, v.name), ' ', h('span', { class: 'hint' }, tr(v.accent) + ' · ' + v.sizeMB + ' MB · ' + v.license),
+        v.id === sp.default && v.installed ? h('span', { class: 'pill' }, 'Usual voice') : null),
+      v.installed ? [
+        h('button', { class: 'btn small', onclick: listen(v) }, '🔊 ', 'Listen'),
+        v.id !== sp.default ? h('button', { class: 'btn ghost small', onclick: put({ default: v.id }) }, 'Make usual') : null,
+        h('button', { class: 'btn ghost icon small', 'aria-label': tr('Remove {0}', v.name), title: tr('Remove {0}', v.name), onclick: put({ remove: v.id }) }, icon('trash'))]
+        : h('button', { class: 'btn small', disabled: p.active, onclick: put({ download: v.id }, 'Downloading the voice…') }, icon('down'), 'Download'));
+    if (p.active) setTimeout(() => { if ($('#voice-box')) redraw(); }, 1500);
+    return h('div', { class: 'card' },
+      h('h3', {}, 'Natural voices on this computer'),
+      h('p', { class: 'hint' }, 'Piper reads replies aloud here, in voices recorded from real people, and sends the sound to your phone and watch too. It all stays on your devices. The first download also sets up Piper itself (about 100 MB, one time only).'),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (sp.ready ? 'on' : 'warn') }), h('b', {}, sp.ready ? (sp.running ? 'Ready and running' : 'Ready') : 'Download a voice to start')),
+      p.active ? h('div', {}, h('div', { class: 'hint' }, tr('Downloading {0}', p.what) + (p.total ? ' · ' + fmtBytes(p.done) + ' / ' + fmtBytes(p.total) : '…')),
+        h('div', { class: 'progress' }, h('i', { style: { width: (p.total ? 100 * p.done / p.total : 3) + '%' } }))) : null,
+      p.error ? h('p', { class: 'error-text' }, p.error) : null,
+      langs.map(([code, label]) => {
+        const vs = sp.voices.filter((v) => v.lang === code);
+        return vs.length ? h('div', { class: 'voice-lang' }, h('div', { class: 'tool-label' }, label), vs.map(row)) : null;
+      }));
   }
 
   // ---------- dialogs ----------
@@ -2921,7 +2981,8 @@
       { id: 'voice', title: 'Talking to CoffeeTalk', body: [
         ul([b('🎤 Dictate: '), 'tap the microphone in the message box, talk, and your words appear.'],
           [b('〰️ Talk mode: '), 'tap the wave button for a spoken back-and-forth. Say “goodbye” to finish.'],
-          [b('👂 “Hey CoffeeTalk”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever CoffeeTalk is running, even in the tray.']),
+          [b('👂 “Hey CoffeeTalk”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever CoffeeTalk is running, even in the tray.'],
+          [b('🗣️ Natural voices: '), 'an admin downloads them under ', link('#/settings/voice', 'Settings → Voice'), '. Replies on this computer, your phone and your watch are then read in a voice recorded from a real person.']),
         p('Speech is turned into text on this computer. Nothing you say leaves the device until it hears “Hey CoffeeTalk”, and then only goes to this computer.')] },
       { id: 'tools', title: 'Tools', body: [
         p('Tools let a model search the web, read pages, check the time, work with files and more.'),

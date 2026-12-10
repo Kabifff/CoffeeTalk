@@ -508,6 +508,11 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 @keyframes kp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }
 
+/* Settings → Voice: natural voices */
+.voice-lang { margin-top: .9rem; }
+.voice-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; padding: .45rem 0; border-top: 1px solid var(--line); }
+.voice-row .grow { flex: 1; min-width: 12rem; }
+.voice-row .pill { margin-left: .4rem; }
 /* Knowledge bases: citations in replies, the list of sources, and the knowledge base pages. */
 .kb-btn .count:empty { display: none; }
 .md .cite { display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; padding: 0 .3em; margin: 0 .1em; vertical-align: .15em;
