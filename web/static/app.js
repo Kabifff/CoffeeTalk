@@ -47,6 +47,7 @@
     x: 'M6 6l12 12M18 6L6 18',
     sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
     moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z',
+    lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
     key: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 12l-7 7 2 2M7 16l2 2',
     phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
     bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
@@ -402,9 +403,143 @@
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(!signup); } }, signup ? 'I already have an account' : 'New here? Make an account')) : null);
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() }); boot(); } catch (x) { err.textContent = x.message; }
+      try {
+        const r = await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() });
+        if (r && r.twoStep) { renderTwoStep(r); return; }
+        boot();
+      } catch (x) { err.textContent = x.message; }
     });
     $('#app').replaceChildren(welcome(f));
+  }
+
+  // ---------- two-step sign-in ----------
+  // The second step of signing in: the code from an authenticator app, or a recovery code. When
+  // the admin requires two-step sign-in and this account hasn't set it up, it's set up here.
+  function renderTwoStep(r) {
+    const err = h('div', { class: 'error-text' });
+    let recovery = false;
+    const input = h('input', { class: 'input', name: 'code', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', autocapitalize: 'none', spellcheck: 'false', autofocus: true, style: { fontSize: '1.4rem', letterSpacing: '.2em', textAlign: 'center' } });
+    const label = h('span', {}, r.setup ? 'The 6-digit code the app shows' : 'Code from your authenticator app');
+    const switchLink = r.setup ? null : h('a', { href: '#', onclick: (e) => {
+      e.preventDefault(); recovery = !recovery; input.value = '';
+      input.setAttribute('inputmode', recovery ? 'text' : 'numeric');
+      input.placeholder = recovery ? 'xxxx-xxxx' : '';
+      label.textContent = tr(recovery ? 'Recovery code' : 'Code from your authenticator app');
+      switchLink.textContent = tr(recovery ? 'Use the code from my app' : 'Use a recovery code instead');
+      input.focus();
+    } }, 'Use a recovery code instead');
+    const f = h('form', {},
+      h('h2', {}, r.setup ? 'Set up two-step sign-in' : 'Two-step sign-in'),
+      r.setup ? [
+        h('p', { class: 'hint' }, 'This CoffeeTalk asks for a code from an authenticator app as well as your password, so a stolen password isn’t enough to get in. Any authenticator app works, like Google Authenticator, Microsoft Authenticator, 2FAS or 1Password.'),
+        h('p', {}, h('b', {}, '1. '), 'In the app, add an account and scan this code.'),
+        twoStepSecret(r.uri, r.secret),
+        h('p', {}, h('b', {}, '2. '), 'Type the code the app shows for CoffeeTalk.'),
+      ] : h('p', { class: 'hint' }, 'Open your authenticator app and type the code it shows for CoffeeTalk.'),
+      h('label', { class: 'field' }, label, input),
+      err, h('button', { class: 'btn primary', style: { width: '100%' } }, r.setup ? 'Turn on and sign in' : 'Sign in'),
+      h('p', { class: 'hint', style: { textAlign: 'center' } }, switchLink, switchLink ? ' · ' : null,
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(); } }, 'Start again')));
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const done = await api('POST', '/api/login/code', { ticket: r.ticket, code: input.value });
+        if (done.recoveryCodes) { $('#app').replaceChildren(welcome(recoveryView(done.recoveryCodes, boot))); return; }
+        boot();
+      } catch (x) { err.textContent = x.message; input.select(); if (/start again/i.test(x.message)) setTimeout(() => renderLogin(), 2500); }
+    });
+    $('#app').replaceChildren(welcome(f));
+    input.focus();
+  }
+  // The QR code to scan, and the key to type for an app that can't scan.
+  function twoStepSecret(uri, secret) {
+    const grouped = secret.replace(/(.{4})/g, '$1 ').trim();
+    return h('div', { class: 'row', style: { alignItems: 'flex-start', marginBottom: '1rem' } }, qrImg(uri),
+      h('div', { style: { flex: 1, minWidth: '12em' } },
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Can’t scan it? Choose to type a key in the app, and type this:'),
+        h('div', { class: 'code-box mono' }, grouped),
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(secret) }, icon('copy'), 'Copy key')));
+  }
+  // Recovery codes are shown once: each one signs in once if the phone is lost.
+  function recoveryView(codes, done) {
+    const text = codes.join('\n');
+    const saveFile = () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([tr('CoffeeTalk recovery codes') + '\n\n' + text + '\n'], { type: 'text/plain' })), download: 'CoffeeTalk recovery codes.txt' });
+      document.body.append(a); a.click(); a.remove();
+    };
+    return h('div', {},
+      h('h2', {}, 'Save your recovery codes'),
+      h('p', {}, 'If you lose your phone, each of these codes signs you in once instead of a code from the app. Keep them somewhere safe, like a password manager or on paper. They won’t be shown again.'),
+      h('div', { class: 'code-box mono', style: { columns: 2, whiteSpace: 'pre' } }, text),
+      h('div', { class: 'row', style: { marginTop: '.8rem' } },
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(text) }, icon('copy'), 'Copy'),
+        h('button', { class: 'btn small', type: 'button', onclick: saveFile }, icon('down'), 'Save as a file'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn primary', type: 'button', onclick: done }, 'I’ve saved them')));
+  }
+  function passwordDialog(title, text, yes) {
+    return new Promise((resolve) => {
+      const pw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+      let result = null;
+      const f = h('form', {}, h('h2', {}, title), text ? h('p', {}, text) : null, field('Your password', pw),
+        h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, yes)));
+      f.addEventListener('submit', (e) => { e.preventDefault(); result = pw.value; d.close(); });
+      const d = dialog(f);
+      d.addEventListener('close', () => resolve(result));
+      pw.focus();
+    });
+  }
+  async function turnOnTwoStep(after) {
+    const pw = await passwordDialog('Turn on two-step sign-in', 'You’ll scan a code with an authenticator app on your phone, then type the code it shows each time you sign in on a new device.', 'Next');
+    if (pw === null) return;
+    const s = await api('POST', '/api/me/two-step/start', { password: pw });
+    const code = h('input', { class: 'input', autocomplete: 'one-time-code', inputmode: 'numeric', required: true, style: { fontSize: '1.3rem', letterSpacing: '.2em', textAlign: 'center' } });
+    const err = h('div', { class: 'error-text' });
+    const f = h('form', {}, h('h2', {}, 'Scan with your authenticator app'),
+      h('p', { class: 'hint' }, 'Any authenticator app works, like Google Authenticator, Microsoft Authenticator, 2FAS or 1Password.'),
+      twoStepSecret(s.uri, s.secret), field('The 6-digit code it shows', code), err,
+      h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Turn on')));
+    const d = dialog(f);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('POST', '/api/me/two-step/confirm', { code: code.value });
+        f.replaceWith(recoveryView(r.recoveryCodes, () => d.close()));
+        d.addEventListener('close', after);
+      } catch (x) { err.textContent = x.message; code.select(); }
+    });
+    code.focus();
+  }
+  async function twoStepCard() {
+    const [t, events] = await Promise.all([api('GET', '/api/me/two-step'), api('GET', '/api/me/sign-ins')]);
+    state.user.twoStep = t.on;
+    let box = null;
+    const redraw = async () => box.replaceWith(await twoStepCard());
+    const WHAT = { password: 'password', code: 'app code', recovery: 'recovery code', blocked: 'too many tries' };
+    box = h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (t.on ? 'on' : 'warn') }), h('b', { style: { flex: 1 } }, t.on ? 'Two-step sign-in is on' : 'Two-step sign-in is off')),
+      h('p', { class: 'hint' }, t.on
+        ? tr('Signing in on a new device asks for the code from your authenticator app. Recovery codes left: {0}.', t.recoveryLeft)
+        : 'Ask for a code from an authenticator app on your phone as well as your password, so a stolen password isn’t enough. Worth turning on if CoffeeTalk can be reached from the internet.'),
+      t.required ? h('p', { class: 'hint' }, 'Your admin requires it for your account.') : null,
+      h('div', { class: 'row' }, t.on ? [
+        h('button', { class: 'btn small', onclick: safe(async () => {
+          const pw = await passwordDialog('New recovery codes', 'Your old recovery codes stop working.', 'Make new codes');
+          if (pw === null) return;
+          const r = await api('POST', '/api/me/two-step/recovery', { password: pw });
+          const d = dialog(recoveryView(r.recoveryCodes, () => d.close()));
+          d.addEventListener('close', redraw);
+        }) }, icon('key'), 'New recovery codes'),
+        t.required ? null : h('button', { class: 'btn small danger', onclick: safe(async () => {
+          const pw = await passwordDialog('Turn off two-step sign-in?', 'Signing in will only need your password again.', 'Turn off');
+          if (pw === null) return;
+          await api('POST', '/api/me/two-step/off', { password: pw }); toast('Two-step sign-in is off', 'good'); redraw();
+        }) }, 'Turn off')]
+        : h('button', { class: 'btn primary', onclick: safe(() => turnOnTwoStep(redraw)) }, icon('lock'), 'Turn on')),
+      events.length ? h('details', { style: { marginTop: '1rem' } }, h('summary', {}, 'Recent sign-in attempts'),
+        h('div', { class: 'list' }, events.map((e) => h('div', { class: 'list-row' }, h('span', { class: 'dot ' + (e.ok ? 'on' : 'bad') }),
+          h('div', { class: 'grow' }, h('b', {}, tr(e.ok ? 'Signed in' : 'Didn’t get in')), ' · ', tr(WHAT[e.what] || e.what), h('div', { class: 'sub' }, ago(e.at) + ' · ' + e.ip)))))) : null);
+    return box;
   }
   function field(label, input, hint) {
     return h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
@@ -2344,7 +2479,7 @@
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
     const mode = h('select', { class: 'input' },
-      h('option', { value: 'auto' }, u.canInstall ? 'Install updates by themselves (when nobody is chatting)' : 'Check for updates and tell me'),
+      h('option', { value: 'auto' }, u.canInstall ? 'Install them when nobody is chatting' : 'Check for updates and tell me'),
       h('option', { value: 'ask' }, 'Download, but ask me before installing'),
       h('option', { value: 'off' }, 'Don’t check'));
     mode.value = u.mode;
@@ -2360,7 +2495,7 @@
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
     box.replaceChildren(h('div', { class: 'card' },
-      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1 } }, line),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1, minWidth: 0 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
@@ -2798,11 +2933,12 @@
     return h('div', { class: 'qr' }, h('img', { src: q.createDataURL(6, 2), alt: 'QR code for ' + text }));
   }
   let remoteSig = '';
+  let twoStepRule = null; // the admin's two-step sign-in rule, once the Accounts card has read it
   async function drawRemote() {
     const box = $('#remote-box');
     if (!box) return;
     const r = await api('GET', '/api/remote');
-    const sig = JSON.stringify(r) + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
+    const sig = JSON.stringify(r) + twoStepRule + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
     if (sig === remoteSig || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON')) return;
     remoteSig = sig;
     const ts = r.tailscale, cf = r.cloudflare;
@@ -2856,6 +2992,9 @@
     const cfCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🌐 Cloudflare Tunnel (web address)'), h('label', { class: 'switch' }, cfOn, cf.enabled ? 'On' : 'Off')),
       h('p', { class: 'hint' }, 'Gives CoffeeTalk an https address that works from any phone or browser with no VPN. Anyone can reach the sign-in page, so use strong passwords.'),
+      cf.enabled && twoStepRule !== null && twoStepRule !== 'all' ? h('div', { class: 'callout', style: { margin: '.6rem 0' } }, state.user.twoStep
+        ? 'Anyone on the internet can reach the sign-in page. Consider requiring two-step sign-in for everyone, under Accounts below.'
+        : 'Anyone on the internet can reach the sign-in page. Turn on two-step sign-in under Account, or require it for everyone under Accounts below.') : null,
       cf.enabled ? h('div', { class: 'row' }, h('span', { class: 'dot ' + (cf.state === 'Running' ? 'on' : cf.error ? 'bad' : 'warn') }), h('b', {}, cf.state || 'Starting…')) : null,
       cf.error ? h('p', { class: 'error-text' }, cf.error) : null,
       cf.enabled && cf.publicUrl ? urlBlock(cf.publicUrl) : null,
@@ -2867,8 +3006,17 @@
   async function drawUsers() {
     const box = $('#users-box');
     if (!box) return;
-    const [users, settings] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings')]);
+    const [users, settings, signIns] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings'), api('GET', '/api/admin/sign-ins')]);
     const signup = h('input', { type: 'checkbox', checked: settings['accounts.signup'] === '1' });
+    const require2 = h('select', { class: 'input' }, h('option', { value: '' }, 'Each person chooses'), h('option', { value: 'admins' }, 'Required for admins'), h('option', { value: 'all' }, 'Required for everyone'));
+    require2.value = settings['accounts.twoStep'] || '';
+    twoStepRule = require2.value;
+    require2.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.twoStep': require2.value }); toast('Saved', 'good'); drawUsers(); }));
+    const WHAT = { password: 'password', code: 'app code', recovery: 'recovery code', blocked: 'too many tries' };
+    const activity = h('details', { style: { marginTop: '1rem' }, open: signIns.failedToday >= 5 }, h('summary', {}, tr('Recent sign-in attempts') + (signIns.failedToday ? ' · ' + tr('{0} failed in the last day', signIns.failedToday) : '')),
+      h('p', { class: 'hint' }, 'After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes.'),
+      h('div', { class: 'list' }, signIns.events.slice(0, 30).map((e) => h('div', { class: 'list-row' }, h('span', { class: 'dot ' + (e.ok ? 'on' : 'bad') }),
+        h('div', { class: 'grow' }, h('b', {}, '@' + e.username), ' · ', tr(e.ok ? 'Signed in' : 'Didn’t get in'), ' · ', tr(WHAT[e.what] || e.what), h('div', { class: 'sub' }, ago(e.at) + ' · ' + e.ip))))));
     signup.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.signup': signup.checked ? '1' : '0' }); toast('Saved', 'good'); }));
     const add = () => {
       const f = h('form', {}, h('h2', {}, 'Add an account'),
@@ -2884,13 +3032,16 @@
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Each account has its own private chats and assistants. Admins can’t read anyone’s chats either; people choose what to share.'),
       h('div', { class: 'list' }, users.map((x) => h('div', { class: 'list-row' },
         h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
-        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, h('div', { class: 'sub' }, '@' + x.username)),
+        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, ' ', x.twoStep ? h('span', { class: 'pill' }, 'two-step') : null, h('div', { class: 'sub' }, '@' + x.username)),
         x.id !== state.user.id ? [
+          x.twoStep ? h('button', { class: 'btn small', title: tr('Turn off two-step sign-in (for a lost phone)'), onclick: safe(async () => { if (!await confirmDialog(tr('Turn off two-step sign-in for {0}?', x.displayName), 'For a lost phone. They can sign in with just their password and turn it on again under Account (or set it up as they sign in, if it’s required).', 'Turn off', true)) return; await api('PATCH', '/api/admin/users/' + x.id, { twoStep: false }); toast(tr('Two-step sign-in is off for {0}', x.displayName), 'good'); drawUsers(); }) }, icon('lock'), 'Reset two-step') : null,
           h('button', { class: 'btn small', onclick: safe(async () => { if (!await confirmDialog('New password for ' + x.displayName + '?', 'Chats are encrypted with each person’s own password. If ' + x.displayName + ' hasn’t used CoffeeTalk since it was last started, their chats that nobody else can open will be lost for good. If they still remember their password, they can change it themselves under Account instead.', 'Set a new password', true)) return; const pw = await promptDialog('New password for ' + x.displayName, ''); if (pw) { await api('PATCH', '/api/admin/users/' + x.id, { password: pw }); toast('Password changed', 'good'); } }) }, icon('key')),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { isAdmin: !x.isAdmin }); drawUsers(); }) }, x.isAdmin ? 'Make regular' : 'Make admin'),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { disabled: !x.disabled }); drawUsers(); }) }, x.disabled ? 'Turn on' : 'Turn off'),
           h('button', { class: 'btn small danger', 'aria-label': 'Delete account', onclick: safe(async () => { if (await confirmDialog('Delete ' + x.displayName + '’s account?', 'Their chats and assistants are deleted too. This can’t be undone.', 'Delete', true)) { await api('DELETE', '/api/admin/users/' + x.id); drawUsers(); } }) }, icon('trash'))] : h('span', { class: 'pill grey' }, 'you')))),
-      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts'))));
+      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts')),
+      h('div', { style: { marginTop: '1rem' } }, field('Two-step sign-in', require2, 'When it’s required, people without it set it up the next time they sign in. Someone who loses their phone and recovery codes can be reset here, or with coffeetalk reset-two-step NAME on this computer.')),
+      activity));
   }
 
   async function drawGeneral() {
@@ -3001,6 +3152,8 @@
       sectionTitle('Password'),
       h('div', { class: 'card' }, field('Current password', oldPw), field('New password', newPw, 'At least 10 characters. Other devices get signed out. Your chats are encrypted with your password, so keep it somewhere safe: if it’s lost, an admin can set a new one, but chats only you could open can’t be recovered.'), h('div', { class: 'row end' },
         h('button', { class: 'btn primary', onclick: safe(async () => { await api('POST', '/api/me/password', { old: oldPw.value, new: newPw.value }); oldPw.value = newPw.value = ''; toast('Password changed', 'good'); }) }, 'Change password'))),
+      sectionTitle('Two-step sign-in'),
+      await twoStepCard(),
       sectionTitle('Share all my chats'),
       h('div', { class: 'card' }, h('p', { class: 'hint', style: { marginTop: 0 } }, 'People you tick here can read every chat you have, now and later (they can’t add to them or delete them). To share just one chat, use the share button inside it.'),
         people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
