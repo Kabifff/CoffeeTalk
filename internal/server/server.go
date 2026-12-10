@@ -60,6 +60,7 @@ type Server struct {
 	links       linkCodes
 	jobs        replyJobs
 	asks        askResults
+	kbs         knowledgeCache
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -146,6 +147,15 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/assistants", s.user(s.handleSaveAssistant))
 	m.HandleFunc("PUT /api/assistants/{id}", s.user(s.handleSaveAssistant))
 	m.HandleFunc("DELETE /api/assistants/{id}", s.user(s.handleDeleteAssistant))
+	m.HandleFunc("GET /api/knowledge", s.user(s.handleListKnowledge))
+	m.HandleFunc("POST /api/knowledge", s.user(s.handleSaveKnowledge))
+	m.HandleFunc("GET /api/knowledge/{id}", s.user(s.handleGetKnowledge))
+	m.HandleFunc("PUT /api/knowledge/{id}", s.user(s.handleSaveKnowledge))
+	m.HandleFunc("DELETE /api/knowledge/{id}", s.user(s.handleDeleteKnowledge))
+	m.HandleFunc("POST /api/knowledge/{id}/docs", s.user(s.handleAddKnowledgeDoc))
+	m.HandleFunc("DELETE /api/knowledge/{id}/docs/{doc}", s.user(s.handleDeleteKnowledgeDoc))
+	m.HandleFunc("POST /api/knowledge/{id}/embed", s.user(s.handleEmbedKnowledge))
+	m.HandleFunc("GET /api/knowledge/{id}/search", s.user(s.handleSearchKnowledge))
 	// Models (everyone can see and use; admins install and remove)
 	m.HandleFunc("GET /api/models", s.user(s.handleListModels))
 	m.HandleFunc("GET /api/catalog", s.user(s.handleCatalog))

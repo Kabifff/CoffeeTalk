@@ -128,3 +128,35 @@ func TestOtherWaiterKeepsLoad(t *testing.T) {
 		t.Fatal("the load stopped although another reply still waits for it")
 	}
 }
+
+// An embedding model (for a knowledge base) loads beside the chat model instead of replacing it,
+// so looking something up doesn't make the chat model load again for every question.
+func TestEmbeddingModelLoadsBeside(t *testing.T) {
+	m, model := slowEngine(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.Ensure(ctx, model("chat"))
+	time.Sleep(200 * time.Millisecond)
+	emb := model("embed")
+	emb.Settings = `{"embedding":true}`
+	go m.Ensure(ctx, emb)
+	time.Sleep(300 * time.Millisecond)
+	m.mu.Lock()
+	_, chat := m.loading["chat"]
+	_, e := m.loading["embed"]
+	m.mu.Unlock()
+	if !chat || !e {
+		t.Fatalf("loading chat=%v embed=%v: want both", chat, e)
+	}
+	// Another chat model still takes the first one's place.
+	go m.Ensure(ctx, model("chat2"))
+	time.Sleep(300 * time.Millisecond)
+	m.mu.Lock()
+	_, chat = m.loading["chat"]
+	_, c2 := m.loading["chat2"]
+	_, e = m.loading["embed"]
+	m.mu.Unlock()
+	if chat || !c2 || !e {
+		t.Fatalf("loading chat=%v chat2=%v embed=%v", chat, c2, e)
+	}
+}

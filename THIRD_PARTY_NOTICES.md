@@ -22,6 +22,7 @@ It builds on these open-source projects, each under its own license:
 | [marked](https://github.com/markedjs/marked) | Showing formatted replies | MIT |
 | [DOMPurify](https://github.com/cure53/DOMPurify) | Keeping formatted replies safe | Apache-2.0 or MPL-2.0 |
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Pairing QR codes | MIT |
+| [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla), with its character maps (Adobe), JBIG2 decoder (from PDFium) and OpenJPEG decoder | Reading PDF files, in `web/static/vendor/pdfjs` with their license files | Apache-2.0; character maps BSD-3-Clause; JBIG2 BSD-3-Clause; OpenJPEG BSD-2-Clause |
 | [KaTeX](https://github.com/KaTeX/KaTeX) (Khan Academy) | Drawing math in replies, with its fonts | MIT |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | Coloring code in replies | BSD-3-Clause |
 | [Mermaid](https://github.com/mermaid-js/mermaid) | Drawing diagrams in replies | MIT |

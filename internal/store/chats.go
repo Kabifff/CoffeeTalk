@@ -49,8 +49,9 @@ type Message struct {
 	Model     string   `json:"model"`
 	Tokens    int      `json:"tokens"`
 	TPS       float64  `json:"tps"`
-	Images    []string `json:"images"` // data: URLs of attached pictures
-	Parts     []Part   `json:"parts"`  // a reply that used tools: its text and tool calls in order
+	Images    []string `json:"images"`            // data: URLs of attached pictures
+	Parts     []Part   `json:"parts"`             // a reply that used tools: its text and tool calls in order
+	Sources   []Source `json:"sources,omitempty"` // knowledge base passages the reply could cite as [N]
 	CreatedAt int64    `json:"createdAt"`
 }
 
@@ -219,8 +220,8 @@ func (s *Store) AddMessage(m *Message) error {
 	imgs, _ := json.Marshal(m.Images)
 	parts, _ := json.Marshal(m.Parts)
 	c, r, i, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, string(imgs), string(parts))
-	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-		m.ChatID, m.UserID, m.Role, c, r, m.Model, m.Tokens, m.TPS, i, p, m.CreatedAt)
+	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,sources,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		m.ChatID, m.UserID, m.Role, c, r, m.Model, m.Tokens, m.TPS, i, p, sourcesText(key, m), m.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -240,13 +241,22 @@ func (s *Store) UpdateMessage(m *Message) error {
 	}
 	parts, _ := json.Marshal(m.Parts)
 	c, r, _, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, "", string(parts))
-	_, err = s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=? WHERE id=? AND chat_id=?`, c, r, m.Tokens, m.TPS, p, m.ID, m.ChatID)
+	_, err = s.DB.Exec(`UPDATE messages SET content=?,reasoning=?,tokens=?,tps=?,parts=?,sources=? WHERE id=? AND chat_id=?`, c, r, m.Tokens, m.TPS, p, sourcesText(key, m), m.ID, m.ChatID)
 	return err
+}
+
+// sourcesText is a message's sources as stored: JSON, encrypted with the chat's key.
+func sourcesText(key []byte, m *Message) string {
+	if len(m.Sources) == 0 {
+		return ""
+	}
+	b, _ := json.Marshal(m.Sources)
+	return encryptText(key, string(b), m.ChatID+"/sources")
 }
 
 // Messages lists a chat's messages in order. Caller checks read access.
 func (s *Store) Messages(chatID string) ([]Message, error) {
-	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.parts,m.created_at
+	rows, err := s.DB.Query(`SELECT m.id,m.chat_id,COALESCE(m.user_id,0),COALESCE(u.display_name,''),m.role,m.content,m.reasoning,m.model,m.tokens,m.tps,m.images,m.parts,m.sources,m.created_at
 FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m.id`, chatID)
 	if err != nil {
 		return nil, err
@@ -256,8 +266,8 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 	out := []Message{}
 	for rows.Next() {
 		var m Message
-		var imgs, parts string
-		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &parts, &m.CreatedAt); err != nil {
+		var imgs, parts, sources string
+		if err := rows.Scan(&m.ID, &m.ChatID, &m.UserID, &m.Author, &m.Role, &m.Content, &m.Reasoning, &m.Model, &m.Tokens, &m.TPS, &imgs, &parts, &sources, &m.CreatedAt); err != nil {
 			return nil, err
 		}
 		ok := true
@@ -272,8 +282,12 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 		dec(&m.Reasoning, "reasoning")
 		dec(&imgs, "images")
 		dec(&parts, "parts")
+		dec(&sources, "sources")
 		if !ok {
-			m.Content, imgs, parts = LockedText, "", ""
+			m.Content, imgs, parts, sources = LockedText, "", "", ""
+		}
+		if sources != "" {
+			_ = json.Unmarshal([]byte(sources), &m.Sources)
 		}
 		_ = json.Unmarshal([]byte(parts), &m.Parts)
 		if m.Parts == nil {
