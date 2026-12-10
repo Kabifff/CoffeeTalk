@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,6 +31,19 @@ var Client = &http.Client{Transport: &http.Transport{
 	ResponseHeaderTimeout: 60 * time.Second,
 	IdleConnTimeout:       90 * time.Second,
 }}
+
+// Reason is why a request failed, in words for people: without Go's `Get "https://…":` in front,
+// and "it took too long to answer" for a timeout.
+func Reason(err error) error {
+	if errors.Is(err, context.DeadlineExceeded) || os.IsTimeout(err) {
+		return errors.New("it took too long to answer")
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
 
 // Progress is called with bytes done and total (total is 0 when unknown).
 type Progress func(done, total int64)

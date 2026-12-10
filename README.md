@@ -17,12 +17,18 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **In your language:** English, Español, Français, Norsk and Deutsch. CoffeeTalk follows your device's language, or pick one in **Settings → Look and feel**.
-- **Chat about documents:** attach or drop in text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them.
+- **Chat about documents:** attach or drop in PDF, text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them. Scanned PDF pages go to models that can see as pictures.
+- **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
+- **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
+- **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
+- **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
+- **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
 - **Branch a chat** from any message to try a different direction without losing the original.
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
 - **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download.
 - **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, and embedding models.
-- **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp) and the wake word both run on your own devices.
+- **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp), the wake word and natural voices (Piper) all run on your own devices.
+- **Natural voices:** replies can be read in voices recorded from real people instead of the robot voices most devices have, in English, Spanish, French, Norwegian and German, on the computer, phone and watch. A reply in another language gets a voice for that language. An admin downloads them in Settings → Voice (about 60 MB each, plus Piper itself the first time).
 - **Galaxy Watch app** (Wear OS 3 and newer): talk or type a question and hear the answer, and read and carry on your conversations. Works straight over Wi-Fi or LTE, or through your phone.
 - **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. CoffeeTalk asks before each tool runs unless you say it's fine.
 - **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing CoffeeTalk down in the background.
@@ -123,7 +129,7 @@ The phone app can also **run small models on the phone** instead, with no comput
 
 How well it hears you: in tests with voices it had never heard, it woke on about 7 out of 10 first tries, and woke by mistake about once every 3½ hours of non-stop audiobook talk. It was trained only on computer-made voices, so it may need a nudge of the sensitivity slider for yours.
 
-Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey CoffeeTalk”. Your question then goes only to your own CoffeeTalk computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud with the voices built into Windows, Android or the watch.
+Privacy: the wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey CoffeeTalk”. Your question then goes only to your own CoffeeTalk computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud by [Piper](https://github.com/OHF-Voice/piper1-gpl) on your CoffeeTalk computer when it has a natural voice, and otherwise with the voices built into Windows, Android or the watch. Piper runs with uv, which CoffeeTalk downloads into its own folder the way it does for tool servers. Natural voices need CoffeeTalk on a Windows, Linux or Mac computer; a phone running models by itself uses its own voice. The watch gets natural voices when it reaches the computer directly (home Wi-Fi or a Cloudflare address), and uses its own voice when it goes through the phone.
 
 The first time, an admin picks a speech model under **Settings → Voice** (it downloads once):
 
@@ -216,7 +222,8 @@ CoffeeTalk can send crash and bug reports to its developer ([kabifff@gmail.com](
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
 - Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used CoffeeTalk since it was last started, in which case nothing is lost).
-- Passwords are stored as Argon2id hashes. Repeated wrong guesses are slowed down. Each signed-in device can be signed out from **Account**.
+- Passwords are stored as Argon2id hashes. After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes. Each signed-in device can be signed out from **Account**, which also lists recent sign-in attempts; admins see everyone's under **Settings → Accounts**.
+- **Two-step sign-in:** under **Account → Two-step sign-in**, scan a QR code with any authenticator app (Google Authenticator, Microsoft Authenticator, 2FAS, 1Password…). Signing in then asks for the 6-digit code it shows, or one of ten one-time recovery codes if the phone is lost. Admins can require it for admins or for everyone under **Settings → Accounts**; people without it set it up as they next sign in. It's well worth it with a Cloudflare Tunnel, which puts the sign-in page on the internet. Phones and watches connected with a link code, and API keys, don't need the code. If someone loses both their phone and recovery codes, an admin can reset it under **Settings → Accounts**, or run `coffeetalk reset-two-step NAME` on the computer.
 - CoffeeTalk only listens on the computer itself unless you turn on one of the remote options.
 - Your data lives in the `data` folder inside the program folder unless you chose another (see **Settings → Folders**; copies installed before 0.2.3 use `%LOCALAPPDATA%\CoffeeTalk` and can be moved with **Move it there**): `coffeetalk.db` for chats and accounts, `models` for model files. Temporary files go in a `temp` folder inside it unless you chose another.
 - **Uninstalling removes everything** CoffeeTalk keeps on the computer: chats, accounts, settings, downloaded models, engines, temporary files, an old copy left by moving the data folder, its registry key and its firewall rules. Only CoffeeTalk's own files are deleted: anything else you put in those folders stays, and so do model files it used from where they already were (from Ollama, or your own). Copy anything you want to keep before uninstalling.
@@ -239,6 +246,7 @@ coffeetalk pull qwen3.5-9b      download a catalog model
 coffeetalk engine               install or update llama.cpp
 coffeetalk launch claude        run Claude Code on your local models
 coffeetalk reset-password NAME  if someone forgets their password
+coffeetalk reset-two-step NAME  if someone loses their phone and recovery codes
 ```
 
 Options: `--data FOLDER`, `--temp FOLDER`, `--listen 127.0.0.1:11500`, `--portable`, `--tray`, `--whisper-server PATH`. The environment variables `COFFEETALK_HOME` and `COFFEETALK_TEMP` do the same as `--data` and `--temp`; folders set either way can't be changed from Settings.
@@ -267,7 +275,7 @@ The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (s
 | `internal/engine` | Installs and runs llama.cpp |
 | `internal/models` | Free model catalog, Hugging Face search and downloads, Ollama import |
 | `internal/remote` | Home Wi-Fi, Tailscale and Cloudflare Tunnel access |
-| `internal/voice` | Speech recognition with whisper.cpp |
+| `internal/voice` | Speech recognition with whisper.cpp, and natural voices with Piper |
 | `internal/mcp` | MCP tool servers (programs and web addresses) |
 | `internal/update` | Checking for, downloading and installing updates |
 | `internal/report` | Crash and bug reports |

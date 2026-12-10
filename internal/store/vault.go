@@ -643,7 +643,8 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 // ResetPassword is an admin setting a new password for someone. If that person's keys are open
 // (they've used CoffeeTalk since it started), nothing is lost. Otherwise they get new keys:
 // chats someone else can still open come back to them the next time that person signs in, and
-// the rest, along with their assistants' instructions, can't be opened again and are removed.
+// the rest, along with their assistants' instructions and knowledge bases, can't be opened again
+// and are removed.
 // It returns how many chats were removed.
 func (s *Store) ResetPassword(userID int64, pwHash, newPw string) (int, error) {
 	if uk := s.keys.user(userID); uk != nil {
@@ -669,6 +670,9 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 		return 0, err
 	}
 	if _, err := s.DB.Exec(`DELETE FROM assistants WHERE owner_id=? AND instructions LIKE 'kpe1:%'`, userID); err != nil {
+		return 0, err
+	}
+	if _, err := s.DB.Exec(`DELETE FROM knowledge WHERE owner_id=? AND name LIKE 'kpe1:%'`, userID); err != nil {
 		return 0, err
 	}
 	_, _ = s.DB.Exec(`UPDATE sessions SET vault='' WHERE user_id=?`, userID)

@@ -289,8 +289,69 @@ window.KPVoice = (() => {
 
   function voices() { return window.speechSynthesis ? speechSynthesis.getVoices() : []; }
 
-  function speak(text, { rate = 1, voice = '' } = {}) {
+  // Natural voices: the CoffeeTalk computer reads replies with Piper and sends the audio here.
+  // Played through Web Audio, which (once a tap has allowed sound) works in the Android app's page
+  // too. If the computer can't, the device's own voice takes over.
+  const natural = { on: false, voice: '' };
+  let audio = null, playing = null, gen = 0; // gen changes when speaking is stopped
+  function audioCtx() {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume().catch(() => {});
+    return audio;
+  }
+  // Browsers allow sound only after someone has tapped the page: unlock it on the first tap.
+  const unlock = () => { try { audioCtx(); } catch (_) { /* no Web Audio */ } };
+  ['pointerdown', 'keydown'].forEach((t) => document.addEventListener(t, unlock, { capture: true, passive: true }));
+  async function naturalAudio(say, { rate = 1 } = {}) {
+    const res = await fetch('api/voice/speak', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1' },
+      body: JSON.stringify({ text: say, voice: natural.voice, rate: Number(rate) || 1 }) });
+    if (!res.ok) {
+      let msg = res.statusText;
+      try { msg = (await res.json()).error || msg; } catch (_) { /* not JSON */ }
+      throw new Error(msg);
+    }
+    return audioCtx().decodeAudioData(await res.arrayBuffer());
+  }
+  // A page that hasn't been tapped yet may not be allowed to make sound: then the device voice
+  // reads instead of waiting for nothing.
+  async function soundAllowed() {
+    const c = audioCtx();
+    if (c.state === 'running') return true;
+    await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+    return c.state === 'running';
+  }
+  function playAudio(buf) {
+    return new Promise((resolve) => {
+      const c = audioCtx();
+      const src = c.createBufferSource();
+      src.buffer = buf;
+      src.connect(c.destination);
+      src.onended = () => { if (playing === src) playing = null; resolve(); };
+      playing = src;
+      src.start();
+    });
+  }
+  let warned = false;
+  // prepare starts getting a sentence's audio now and returns a function that plays it, so the
+  // next sentence is ready by the time this one ends.
+  function prepare(text, opts = {}) {
     const say = speakable(text);
+    if (!say) return () => Promise.resolve();
+    if (!natural.on || opts.natural === false) return () => deviceSpeak(say, opts);
+    const got = naturalAudio(say, opts), g = gen;
+    got.catch(() => {});
+    return () => got.then(async (buf) => {
+      if (g !== gen) return null;
+      if (!(await soundAllowed())) return deviceSpeak(say, opts);
+      return playAudio(buf);
+    }, (e) => {
+      if (g !== gen) return null;
+      if (!warned) { warned = true; console.warn('Natural voice unavailable, using the device voice:', e.message); }
+      return deviceSpeak(say, opts);
+    });
+  }
+  function speak(text, opts = {}) { return prepare(text, opts)(); }
+  function deviceSpeak(say, { rate = 1, voice = '' } = {}) {
     if (!say) return Promise.resolve();
     if (nativeTTS) {
       const id = String(++ttsSeq);
@@ -307,13 +368,19 @@ window.KPVoice = (() => {
     });
   }
   function stopSpeaking() {
+    gen++;
+    if (playing) { try { playing.stop(); } catch (_) { /* already stopped */ } playing = null; }
     if (nativeTTS) { window.KaffepratApp.stopSpeaking(); for (const r of ttsWaiters.values()) r(); ttsWaiters.clear(); return; }
     if (window.speechSynthesis) speechSynthesis.cancel();
   }
   // Speaks a reply sentence by sentence while it's still being written.
   function speaker(opts) {
     let buf = '', chain = Promise.resolve(), stopped = false;
-    const queue = (s) => { if (!stopped && s.trim()) chain = chain.then(() => (stopped ? null : speak(s, opts))); };
+    const queue = (s) => {
+      if (stopped || !s.trim()) return;
+      const play = prepare(s, opts);
+      chain = chain.then(() => (stopped ? null : play()));
+    };
     return {
       push(t) {
         buf += t;
@@ -348,8 +415,10 @@ window.KPVoice = (() => {
     native, micStart, micStop, listen, record, transcribe, toWav,
     startWake, stopWake, pauseWake, resumeWake, wakeState, loadWake,
     speak, stopSpeaking, speaker, speakable, voices, chime,
+    setNatural: (on, voice) => { natural.on = !!on; natural.voice = voice || ''; warned = false; },
+    naturalOn: () => natural.on,
     canTalk: () => native || (!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext),
-    canSpeak: () => nativeTTS || !!window.speechSynthesis,
+    canSpeak: () => natural.on || nativeTTS || !!window.speechSynthesis,
     // Called by the Android app.
     _onNativeFrame: onNativeFrame,
     _ttsDone: (id) => { const r = ttsWaiters.get(String(id)); if (r) { ttsWaiters.delete(String(id)); r(); } },

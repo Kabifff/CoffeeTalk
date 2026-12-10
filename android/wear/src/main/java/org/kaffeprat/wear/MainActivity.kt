@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         speaker = Speaker(this)
+        // The computer's natural voice, when it has one and the watch reaches it by itself.
+        speaker.natural = { text -> server?.let { Asker.speech(this, it, text) } }
         speakOn = speakAnswers
         home = Home(
             version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: "",

@@ -47,6 +47,10 @@
     x: 'M6 6l12 12M18 6L6 18',
     sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
     moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z',
+    folder: 'M3 6h6l2 2h10v11H3z',
+    ghost: 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3 4M6.6 6.6C4.4 8 2.8 10 2 12c1 2.5 5 7 10 7 1.7 0 3.2-.4 4.5-1.1',
+    clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+    lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
     key: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 12l-7 7 2 2M7 16l2 2',
     phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
     bolt: 'M13 3L5 14h6l-1 7 8-11h-6z',
@@ -60,6 +64,7 @@
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
   };
   function icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -142,14 +147,133 @@
       if (node.tagName === 'A') { node.setAttribute('target', '_blank'); node.setAttribute('rel', 'noopener noreferrer'); }
     });
   }
-  function renderMD(el, text) {
-    const html = window.marked ? marked.parse(text || '') : (text || '');
+  // Math ($…$, $$…$$, \(…\), \[…\]) is taken out before Markdown sees it (Markdown would eat its
+  // backslashes and underscores) and drawn with KaTeX afterwards. Code is left alone. "$5 and $10"
+  // stays money: an inline $…$ can't start or end with a space, or end right before a digit.
+  const MATH_OPEN = '', MATH_CLOSE = '', CODE_OPEN = '', CODE_CLOSE = '';
+  function takeMath(text) {
+    const maths = [];
+    const keep = (tex, display) => { maths.push({ tex: tex.trim(), display }); return MATH_OPEN + (maths.length - 1) + MATH_CLOSE; };
+    const out = [];
+    // Fenced code blocks stay as they are.
+    const parts = text.split(/(^[ \t]{0,3}(?:```|~~~)[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}(?:```|~~~)[ \t]*(?=\n|$)|$))/m);
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 1) { out.push(parts[i]); continue; }
+      const codes = [];
+      let prose = parts[i].replace(/(`+)([\s\S]*?[^`])\1(?!`)/g, (m) => { codes.push(m); return CODE_OPEN + (codes.length - 1) + CODE_CLOSE; });
+      prose = prose
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_, t) => keep(t, true))
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_, t) => keep(t, true))
+        .replace(/\\\(([\s\S]+?)\\\)/g, (_, t) => keep(t, false))
+        .replace(/(^|[^\\$\w])\$(?=[^\s$])((?:\\\$|[^$\n])+?)(?<=[^\s\\])\$(?![\d\w])/g, (_, pre, t) => pre + keep(t, false));
+      out.push(prose.replace(new RegExp(CODE_OPEN + '(\\d+)' + CODE_CLOSE, 'g'), (_, n) => codes[+n]));
+    }
+    return { text: out.join(''), maths };
+  }
+  function putMath(el, maths) {
+    if (!maths.length) return;
+    const re = new RegExp(MATH_OPEN + '(\\d+)' + MATH_CLOSE);
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) if (walker.currentNode.nodeValue.includes(MATH_OPEN)) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const frag = document.createDocumentFragment();
+      let rest = node.nodeValue, m;
+      while ((m = re.exec(rest))) {
+        if (m.index) frag.append(rest.slice(0, m.index));
+        const { tex, display } = maths[+m[1]] || { tex: '', display: false };
+        const span = h('span', { class: display ? 'math display' : 'math' });
+        try { window.katex.render(tex, span, { displayMode: display, throwOnError: false, output: 'htmlAndMathml' }); } catch (_) { span.textContent = tex; }
+        frag.append(span);
+        rest = rest.slice(m.index + m[0].length);
+      }
+      if (rest) frag.append(rest);
+      node.replaceWith(frag);
+    }
+  }
+  if (window.hljs) hljs.configure({ ignoreUnescapedHTML: true });
+  const codeLang = (code) => (/\blanguage-([\w+#.-]+)/.exec(code.className) || [])[1]?.toLowerCase() || '';
+  // renderMD draws a reply. live: it's still being written, so the heavier parts (diagrams,
+  // pictures, previews) wait until it's done.
+  function renderMD(el, text, live) {
+    const { text: md, maths } = window.katex ? takeMath(text || '') : { text: text || '', maths: [] };
+    const html = window.marked ? marked.parse(md) : md;
     el.innerHTML = window.DOMPurify ? DOMPurify.sanitize(html, { FORBID_TAGS: ['style', 'form', 'input'], FORBID_ATTR: ['style'] }) : '';
+    putMath(el, maths);
     el.querySelectorAll('pre').forEach((pre) => {
+      const code = pre.querySelector('code');
+      const src = code ? code.textContent : pre.textContent;
+      let lang = code ? codeLang(code) : '';
+      if ((lang === 'xml' || lang === 'html' || !lang) && /^\s*<svg[\s>]/i.test(src)) lang = 'svg';
+      if (code && window.hljs && src.length < (live ? 20000 : 200000)) {
+        if (lang && lang !== 'mermaid' && hljs.getLanguage(lang)) hljs.highlightElement(code);
+        else if (!lang && !live && src.length < 3000) { const r = hljs.highlightAuto(src); if (r.relevance > 5) { code.innerHTML = r.value; code.classList.add('hljs'); } }
+      }
+      const tools = h('div', { class: 'code-tools' });
+      if (lang && lang !== 'plaintext' && lang !== 'text') tools.append(h('span', { class: 'code-lang' }, lang));
+      if (!live && lang === 'html') tools.append(h('button', { class: 'copy', type: 'button', onclick: () => previewPage(src) }, 'Preview'));
       const b = h('button', { class: 'copy', type: 'button' }, 'Copy');
-      b.addEventListener('click', () => { clip(pre.querySelector('code')?.innerText || pre.innerText).then(() => { b.textContent = 'Copied'; setTimeout(() => (b.textContent = 'Copy'), 1500); }); });
-      pre.append(b);
+      b.addEventListener('click', () => { clip(src).then(() => { b.textContent = tr('Copied'); setTimeout(() => (b.textContent = tr('Copy')), 1500); }); });
+      tools.append(b);
+      pre.append(tools);
+      if (!live && lang === 'svg') showPicture(pre, src);
+      if (!live && lang === 'mermaid') showDiagram(pre, src);
     });
+  }
+  // A picture or diagram shown in place of its code, with a button to see the code.
+  function swapForCode(pre, view) {
+    const toggle = h('button', { class: 'btn small ghost code-toggle', type: 'button' }, 'Show code');
+    toggle.addEventListener('click', () => { const hide = pre.hidden; pre.hidden = !hide; toggle.textContent = tr(hide ? 'Hide code' : 'Show code'); });
+    pre.hidden = true;
+    pre.before(h('div', { class: 'rendered' }, view, toggle));
+  }
+  // An SVG drawn as a picture: pictures can't run scripts, so this is safe whatever it holds.
+  function showPicture(pre, src) {
+    const img = h('img', { class: 'svg-pic', alt: tr('Picture drawn by the model'), src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(src) });
+    img.addEventListener('error', () => { img.closest('.rendered')?.remove(); pre.hidden = false; });
+    swapForCode(pre, img);
+  }
+  let mermaidLoad = null, mermaidN = 0;
+  function loadMermaid() {
+    if (window.mermaid) return Promise.resolve(window.mermaid);
+    mermaidLoad ||= new Promise((resolve, reject) => {
+      const sc = h('script', { src: 'vendor/mermaid.min.js' });
+      sc.onload = () => resolve(window.mermaid);
+      sc.onerror = () => { mermaidLoad = null; reject(new Error('Mermaid didn’t load')); };
+      document.head.append(sc);
+    });
+    return mermaidLoad;
+  }
+  async function showDiagram(pre, src) {
+    const box = h('div', { class: 'diagram' });
+    swapForCode(pre, box);
+    try {
+      const m = await loadMermaid();
+      const dark = document.documentElement.dataset.theme === 'dark';
+      // Labels as SVG text (not HTML inside the picture), so the drawing can be cleaned like any picture.
+      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', htmlLabels: false, flowchart: { htmlLabels: false } });
+      const { svg } = await m.render('kp-diagram-' + (++mermaidN), src);
+      box.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
+    } catch (e) {
+      box.closest('.rendered')?.remove();
+      pre.hidden = false;
+      pre.after(h('p', { class: 'hint' }, tr('This diagram has a mistake in it, so here’s its code.')));
+      document.getElementById('dkp-diagram-' + mermaidN)?.remove(); // Mermaid leaves a broken copy behind
+    }
+  }
+  // A web page a model wrote, run in a sandbox of its own (preview.html): it can't reach
+  // CoffeeTalk, your chats or your sign-in.
+  function previewPage(html) {
+    const frame = h('iframe', { class: 'preview-frame', src: 'preview.html', sandbox: 'allow-scripts allow-modals allow-popups', title: tr('Preview') });
+    const onMsg = (e) => { if (e.source === frame.contentWindow && e.data?.previewReady) frame.contentWindow.postMessage({ html }, '*'); };
+    addEventListener('message', onMsg);
+    const d = dialog(h('div', { class: 'row' }, h('h2', { style: { margin: 0, flex: 1 } }, 'Preview'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { frame.src = 'preview.html'; } }, icon('refresh'), 'Reload'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => d.close() }, icon('x'), 'Close')),
+      h('p', { class: 'hint', style: { margin: '.3em 0 .6em' } }, 'Runs on its own, away from your chats. It may load files from the internet.'),
+      frame);
+    d.classList.add('wide');
+    d.addEventListener('close', () => removeEventListener('message', onMsg));
   }
 
   // ---------- theme ----------
@@ -182,6 +306,8 @@
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
     chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
     attachments: [], docs: [], timers: [], search: '', engine: null,
+    projects: [], pendingProject: '', pendingTemporary: false, queue: loadQueue(),
+    knowledge: [], chatKnowledge: [], pendingKnowledge: [],
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
   const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
@@ -209,15 +335,26 @@
   }
 
   async function loadBasics() {
-    const [chats, models, assistants, engine] = await Promise.all([
-      api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'),
+    const [chats, models, assistants, engine, projects, knowledge] = await Promise.all([
+      api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'), api('GET', '/api/projects').catch(() => []),
+      api('GET', '/api/knowledge').catch(() => []),
     ]);
     state.chats = chats;
+    state.projects = projects;
+    state.knowledge = knowledge;
     state.models = models.models;
     state.defaultModel = models.default;
     state.assistants = assistants;
     state.engine = engine;
     loadTools();
+    loadSpeech();
+  }
+  // Natural voices: replies are read on the CoffeeTalk computer when it has a voice, unless this
+  // device was set to use its own.
+  async function loadSpeech() {
+    try { state.speech = await api('GET', '/api/voice/speech'); } catch (_) { state.speech = null; }
+    const sp = state.speech;
+    KPVoice.setNatural(!!(sp && sp.ready) && localStorage.getItem('kp_natural') !== '0', localStorage.getItem('kp_naturalVoice') || '');
   }
   // The MCP tools this person may use (for the chat box's tools button).
   async function loadTools() {
@@ -226,7 +363,10 @@
     if (state.tools.starting) setTimeout(loadTools, 4000);
   }
   const toolsOn = () => localStorage.getItem('kp_tools') !== '0';
-  async function refreshChats() { state.chats = await api('GET', '/api/chats'); renderChatList(); }
+  async function refreshChats() {
+    const [chats, projects] = await Promise.all([api('GET', '/api/chats'), api('GET', '/api/projects').catch(() => state.projects)]);
+    state.chats = chats; state.projects = projects; renderChatList();
+  }
   async function refreshModels() { const m = await api('GET', '/api/models'); state.models = m.models; state.defaultModel = m.default; }
 
   // ---------- setup & sign in ----------
@@ -283,9 +423,143 @@
         h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(!signup); } }, signup ? 'I already have an account' : 'New here? Make an account')) : null);
     f.addEventListener('submit', async (e) => {
       e.preventDefault();
-      try { await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() }); boot(); } catch (x) { err.textContent = x.message; }
+      try {
+        const r = await api('POST', signup ? '/api/signup' : '/api/login', { ...Object.fromEntries(new FormData(f)), device: deviceName() });
+        if (r && r.twoStep) { renderTwoStep(r); return; }
+        boot();
+      } catch (x) { err.textContent = x.message; }
     });
     $('#app').replaceChildren(welcome(f));
+  }
+
+  // ---------- two-step sign-in ----------
+  // The second step of signing in: the code from an authenticator app, or a recovery code. When
+  // the admin requires two-step sign-in and this account hasn't set it up, it's set up here.
+  function renderTwoStep(r) {
+    const err = h('div', { class: 'error-text' });
+    let recovery = false;
+    const input = h('input', { class: 'input', name: 'code', required: true, autocomplete: 'one-time-code', inputmode: 'numeric', autocapitalize: 'none', spellcheck: 'false', autofocus: true, style: { fontSize: '1.4rem', letterSpacing: '.2em', textAlign: 'center' } });
+    const label = h('span', {}, r.setup ? 'The 6-digit code the app shows' : 'Code from your authenticator app');
+    const switchLink = r.setup ? null : h('a', { href: '#', onclick: (e) => {
+      e.preventDefault(); recovery = !recovery; input.value = '';
+      input.setAttribute('inputmode', recovery ? 'text' : 'numeric');
+      input.placeholder = recovery ? 'xxxx-xxxx' : '';
+      label.textContent = tr(recovery ? 'Recovery code' : 'Code from your authenticator app');
+      switchLink.textContent = tr(recovery ? 'Use the code from my app' : 'Use a recovery code instead');
+      input.focus();
+    } }, 'Use a recovery code instead');
+    const f = h('form', {},
+      h('h2', {}, r.setup ? 'Set up two-step sign-in' : 'Two-step sign-in'),
+      r.setup ? [
+        h('p', { class: 'hint' }, 'This CoffeeTalk asks for a code from an authenticator app as well as your password, so a stolen password isn’t enough to get in. Any authenticator app works, like Google Authenticator, Microsoft Authenticator, 2FAS or 1Password.'),
+        h('p', {}, h('b', {}, '1. '), 'In the app, add an account and scan this code.'),
+        twoStepSecret(r.uri, r.secret),
+        h('p', {}, h('b', {}, '2. '), 'Type the code the app shows for CoffeeTalk.'),
+      ] : h('p', { class: 'hint' }, 'Open your authenticator app and type the code it shows for CoffeeTalk.'),
+      h('label', { class: 'field' }, label, input),
+      err, h('button', { class: 'btn primary', style: { width: '100%' } }, r.setup ? 'Turn on and sign in' : 'Sign in'),
+      h('p', { class: 'hint', style: { textAlign: 'center' } }, switchLink, switchLink ? ' · ' : null,
+        h('a', { href: '#', onclick: (e) => { e.preventDefault(); renderLogin(); } }, 'Start again')));
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const done = await api('POST', '/api/login/code', { ticket: r.ticket, code: input.value });
+        if (done.recoveryCodes) { $('#app').replaceChildren(welcome(recoveryView(done.recoveryCodes, boot))); return; }
+        boot();
+      } catch (x) { err.textContent = x.message; input.select(); if (/start again/i.test(x.message)) setTimeout(() => renderLogin(), 2500); }
+    });
+    $('#app').replaceChildren(welcome(f));
+    input.focus();
+  }
+  // The QR code to scan, and the key to type for an app that can't scan.
+  function twoStepSecret(uri, secret) {
+    const grouped = secret.replace(/(.{4})/g, '$1 ').trim();
+    return h('div', { class: 'row', style: { alignItems: 'flex-start', marginBottom: '1rem' } }, qrImg(uri),
+      h('div', { style: { flex: 1, minWidth: '12em' } },
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Can’t scan it? Choose to type a key in the app, and type this:'),
+        h('div', { class: 'code-box mono' }, grouped),
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(secret) }, icon('copy'), 'Copy key')));
+  }
+  // Recovery codes are shown once: each one signs in once if the phone is lost.
+  function recoveryView(codes, done) {
+    const text = codes.join('\n');
+    const saveFile = () => {
+      const a = h('a', { href: URL.createObjectURL(new Blob([tr('CoffeeTalk recovery codes') + '\n\n' + text + '\n'], { type: 'text/plain' })), download: 'CoffeeTalk recovery codes.txt' });
+      document.body.append(a); a.click(); a.remove();
+    };
+    return h('div', {},
+      h('h2', {}, 'Save your recovery codes'),
+      h('p', {}, 'If you lose your phone, each of these codes signs you in once instead of a code from the app. Keep them somewhere safe, like a password manager or on paper. They won’t be shown again.'),
+      h('div', { class: 'code-box mono', style: { columns: 2, whiteSpace: 'pre' } }, text),
+      h('div', { class: 'row', style: { marginTop: '.8rem' } },
+        h('button', { class: 'btn small', type: 'button', onclick: () => copyText(text) }, icon('copy'), 'Copy'),
+        h('button', { class: 'btn small', type: 'button', onclick: saveFile }, icon('down'), 'Save as a file'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn primary', type: 'button', onclick: done }, 'I’ve saved them')));
+  }
+  function passwordDialog(title, text, yes) {
+    return new Promise((resolve) => {
+      const pw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
+      let result = null;
+      const f = h('form', {}, h('h2', {}, title), text ? h('p', {}, text) : null, field('Your password', pw),
+        h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, yes)));
+      f.addEventListener('submit', (e) => { e.preventDefault(); result = pw.value; d.close(); });
+      const d = dialog(f);
+      d.addEventListener('close', () => resolve(result));
+      pw.focus();
+    });
+  }
+  async function turnOnTwoStep(after) {
+    const pw = await passwordDialog('Turn on two-step sign-in', 'You’ll scan a code with an authenticator app on your phone, then type the code it shows each time you sign in on a new device.', 'Next');
+    if (pw === null) return;
+    const s = await api('POST', '/api/me/two-step/start', { password: pw });
+    const code = h('input', { class: 'input', autocomplete: 'one-time-code', inputmode: 'numeric', required: true, style: { fontSize: '1.3rem', letterSpacing: '.2em', textAlign: 'center' } });
+    const err = h('div', { class: 'error-text' });
+    const f = h('form', {}, h('h2', {}, 'Scan with your authenticator app'),
+      h('p', { class: 'hint' }, 'Any authenticator app works, like Google Authenticator, Microsoft Authenticator, 2FAS or 1Password.'),
+      twoStepSecret(s.uri, s.secret), field('The 6-digit code it shows', code), err,
+      h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Turn on')));
+    const d = dialog(f);
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('POST', '/api/me/two-step/confirm', { code: code.value });
+        f.replaceWith(recoveryView(r.recoveryCodes, () => d.close()));
+        d.addEventListener('close', after);
+      } catch (x) { err.textContent = x.message; code.select(); }
+    });
+    code.focus();
+  }
+  async function twoStepCard() {
+    const [t, events] = await Promise.all([api('GET', '/api/me/two-step'), api('GET', '/api/me/sign-ins')]);
+    state.user.twoStep = t.on;
+    let box = null;
+    const redraw = async () => box.replaceWith(await twoStepCard());
+    const WHAT = { password: 'password', code: 'app code', recovery: 'recovery code', blocked: 'too many tries' };
+    box = h('div', { class: 'card' },
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (t.on ? 'on' : 'warn') }), h('b', { style: { flex: 1 } }, t.on ? 'Two-step sign-in is on' : 'Two-step sign-in is off')),
+      h('p', { class: 'hint' }, t.on
+        ? tr('Signing in on a new device asks for the code from your authenticator app. Recovery codes left: {0}.', t.recoveryLeft)
+        : 'Ask for a code from an authenticator app on your phone as well as your password, so a stolen password isn’t enough. Worth turning on if CoffeeTalk can be reached from the internet.'),
+      t.required ? h('p', { class: 'hint' }, 'Your admin requires it for your account.') : null,
+      h('div', { class: 'row' }, t.on ? [
+        h('button', { class: 'btn small', onclick: safe(async () => {
+          const pw = await passwordDialog('New recovery codes', 'Your old recovery codes stop working.', 'Make new codes');
+          if (pw === null) return;
+          const r = await api('POST', '/api/me/two-step/recovery', { password: pw });
+          const d = dialog(recoveryView(r.recoveryCodes, () => d.close()));
+          d.addEventListener('close', redraw);
+        }) }, icon('key'), 'New recovery codes'),
+        t.required ? null : h('button', { class: 'btn small danger', onclick: safe(async () => {
+          const pw = await passwordDialog('Turn off two-step sign-in?', 'Signing in will only need your password again.', 'Turn off');
+          if (pw === null) return;
+          await api('POST', '/api/me/two-step/off', { password: pw }); toast('Two-step sign-in is off', 'good'); redraw();
+        }) }, 'Turn off')]
+        : h('button', { class: 'btn primary', onclick: safe(() => turnOnTwoStep(redraw)) }, icon('lock'), 'Turn on')),
+      events.length ? h('details', { style: { marginTop: '1rem' } }, h('summary', {}, 'Recent sign-in attempts'),
+        h('div', { class: 'list' }, events.map((e) => h('div', { class: 'list-row' }, h('span', { class: 'dot ' + (e.ok ? 'on' : 'bad') }),
+          h('div', { class: 'grow' }, h('b', {}, tr(e.ok ? 'Signed in' : 'Didn’t get in')), ' · ', tr(WHAT[e.what] || e.what), h('div', { class: 'sub' }, ago(e.at) + ' · ' + e.ip)))))) : null);
+    return box;
   }
   function field(label, input, hint) {
     return h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('small', {}, hint) : null);
@@ -305,7 +579,7 @@
           h('a', { class: 'help-link', href: '#/help', 'data-nav': '#/help', title: tr('Help (F1)'), 'aria-label': tr('Help (F1)'), onclick: closeNav }, icon('help'))),
         wave(),
         h('div', { class: 'side-actions' },
-          h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
+          h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
           h('div', { class: 'search' }, icon('search'), searchInput)),
         h('nav', { class: 'chat-list', id: 'chat-list' }),
         h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: u.color || 'var(--accent)' } }, initials(u.displayName)),
@@ -339,7 +613,16 @@
       kids.push(h('h4', {}, hits.length ? 'Search results' : 'Nothing found'));
       hits.forEach((x) => kids.push(item({ id: x.chatId, title: x.title, access: 3 }, x.snippet)));
     } else {
-      const mine = chats.filter((c) => c.access === 3);
+      const projectIds = new Set(state.projects.map((p) => p.id));
+      const activeProject = (location.hash || '').startsWith('#/p/') ? location.hash.slice(4) : state.chat?.projectId || '';
+      if (state.projects.length) {
+        kids.push(h('h4', { class: 'h4-row' }, h('span', {}, 'Projects'), h('button', { class: 'btn ghost icon tiny', 'aria-label': 'New project', title: 'New project', onclick: (e) => { e.preventDefault(); projectDialog(); } }, icon('plus'))));
+        state.projects.forEach((p) => kids.push(h('a', { class: 'chat-item project-item' + (p.id === activeProject ? ' active' : ''), href: '#/p/' + p.id, onclick: closeNav },
+          h('span', { class: 'folder', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('span', { class: 't' }, p.name), p.chats ? h('small', { class: 'count' }, p.chats) : null)));
+      } else {
+        kids.push(h('a', { class: 'chat-item project-item new-project', href: '#', onclick: (e) => { e.preventDefault(); closeNav(); projectDialog(); } }, h('span', { class: 'folder' }, icon('folder')), h('span', {}, 'New project')));
+      }
+      const mine = chats.filter((c) => c.access === 3 && !(c.projectId && projectIds.has(c.projectId)));
       const shared = chats.filter((c) => c.access < 3);
       const now = Date.now() / 1000;
       const groups = [['Pinned', (c) => c.pinned], ['Today', (c) => now - c.updatedAt < 86400], ['This week', (c) => now - c.updatedAt < 7 * 86400], ['Earlier', () => true]];
@@ -366,11 +649,14 @@
     clearTimers();
     if (state.abort && !state.streaming) state.abort = null;
     const hash = location.hash || '#/';
+    if (state.chat?.temporary && hash !== '#/c/' + state.chat.id) leaveTemporary(state.chat);
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', hash.startsWith(a.dataset.nav)));
     if (hash.startsWith('#/c/')) return showChat(hash.slice(4));
+    if (hash.startsWith('#/p/')) return showProject(hash.slice(4));
     state.chat = null;
     renderChatList();
     if (hash.startsWith('#/models')) return showModels();
+    if (hash.startsWith('#/assistants/knowledge')) return showKnowledge(decodeURIComponent(hash.split('/')[3] || ''));
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/settings')) return showSettings();
@@ -404,14 +690,17 @@
   function modelPicker(current, onChange) {
     const sel = h('select', { class: 'model-picker', 'aria-label': 'Model' });
     if (!state.models.length) sel.append(h('option', { value: '' }, 'No models yet'));
-    state.models.forEach((m) => sel.append(h('option', { value: m.id }, (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : ''))));
-    sel.value = current || state.defaultModel || (state.models[0] && state.models[0].id) || '';
+    chatModels().forEach((m) => sel.append(h('option', { value: m.id }, (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : ''))));
+    sel.value = current || state.defaultModel || (chatModels()[0] && chatModels()[0].id) || '';
     sel.addEventListener('change', () => onChange(sel.value));
     return sel;
   }
 
+  // Embedding models (for knowledge bases) can't chat, so they're left out of model pickers.
+  const isEmbedding = (m) => { try { return !!JSON.parse(m.settings || '{}').embedding; } catch (_) { return false; } };
+  const chatModels = () => { const l = state.models.filter((m) => !isEmbedding(m)); return l.length ? l : state.models; };
   // Which model the message box would use right now.
-  const currentModelId = () => (state.chat ? state.chat.model : state.pendingModel) || state.defaultModel || (state.models[0] && state.models[0].id) || '';
+  const currentModelId = () => (state.chat ? state.chat.model : state.pendingModel) || state.defaultModel || (chatModels()[0] && chatModels()[0].id) || '';
 
   // The line above the message box: a reminder when no model is loaded (nothing can answer until
   // one is), how a load is going, and a way to unload the model so none is loaded.
@@ -422,9 +711,10 @@
   }
   function drawModelBar(el) {
     if (!state.models.length || !(state.engine && state.engine.installed) || replyBusy()) { el.replaceChildren(); return; }
-    const loading = state.models.find((m) => m.loading);
-    const loaded = state.models.filter((m) => m.loaded);
-    const want = state.models.find((m) => m.id === currentModelId()) || state.models[0];
+    // Embedding models load beside the chat model when a knowledge base needs one: not shown here.
+    const loading = chatModels().find((m) => m.loading);
+    const loaded = chatModels().filter((m) => m.loaded);
+    const want = state.models.find((m) => m.id === currentModelId()) || chatModels()[0];
     const unload = (m) => h('button', { class: 'btn small', onclick: safe(async (e) => {
       e.target.disabled = true;
       await api('POST', '/api/models/' + m.id + '/unload');
@@ -487,21 +777,27 @@
     state.chat = null;
     state.messages = [];
     const main = $('#main');
-    const pick = modelPicker(state.pendingModel, (v) => { state.pendingModel = v; });
+    const proj = state.projects.find((p) => p.id === state.pendingProject);
+    const pick = modelPicker(state.pendingModel || proj?.model || '', (v) => { state.pendingModel = v; });
+    const tempBtn = h('button', { class: 'btn ghost icon temp-btn' + (state.pendingTemporary ? ' on' : ''), 'aria-pressed': String(state.pendingTemporary), 'aria-label': 'Temporary chat', title: 'Temporary chat: not saved, deleted when you leave it',
+      onclick: () => { state.pendingTemporary = !state.pendingTemporary; showHome(); } }, icon('ghost'));
     const body = h('div', { class: 'messages' });
     const inner = h('div', { class: 'msgs-inner' });
     body.append(inner);
     const firstRun = !state.models.length;
     const asst = state.assistants.find((a) => a.id === state.pendingAssistant);
+    const kbNames = state.knowledge.filter((k) => chatKBs().includes(k.id)).map((k) => k.name).join(', ');
     inner.append(h('div', { class: 'hero' },
       h('img', { src: 'icon.svg', alt: '' }),
-      h('h1', {}, asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
+      h('h1', {}, state.pendingTemporary ? tr('Temporary chat') : proj ? h('span', { translate: 'no' }, proj.name) : asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
       h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
-        : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : 'What are we brewing up today?'),
+        : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
+        : proj ? 'A new chat in this project. It uses the project’s instructions and files.'
+        : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : kbNames ? tr('This chat looks things up in {0}.', kbNames) : 'What are we brewing up today?'),
       firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(tr(s.p), []) }, h('b', {}, s.t), s.p))),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
-    main.replaceChildren(topbar(tr('New chat'), pick), body, composer(false));
+    main.replaceChildren(topbar(tr('New chat'), pick, tempBtn), body, composer(false));
   }
   function greeting() { const hr = new Date().getHours(); return hr < 5 ? 'God natt' : hr < 12 ? 'God morgen' : hr < 18 ? 'God ettermiddag' : 'God kveld'; }
   function setupSteps() {
@@ -525,15 +821,18 @@
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
         h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×'))));
     const submit = () => {
-      if (replyBusy()) { stopReply(); return; }
       let text = ta.value.trim();
-      if (!text && !state.attachments.length && !state.docs.length) return;
+      const empty = !text && !state.attachments.length && !state.docs.length;
+      if (replyBusy() && empty) { stopReply(); return; }
+      if (empty) return;
       if (state.docs.length) text = state.docs.map(docBlock).join('\n\n') + (text ? '\n\n' + text : '');
       const imgs = state.attachments.slice();
       ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
+      // While a reply is being written, the message waits its turn.
+      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs); setSendButton(); return; }
       if (state.chat) sendMessage(text, imgs, false); else startChat(text, imgs);
     };
-    ta.addEventListener('input', grow);
+    ta.addEventListener('input', () => { grow(); setSendButton(); });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
     // Pasted files and pictures are attached. Text copied from Word, Excel or PowerPoint comes with a
     // picture of itself too; then the text is what's wanted, so it pastes as usual.
@@ -577,15 +876,18 @@
       drawToolsButton();
       toast(toolsOn() ? 'Tools on: the model can search, look things up and more' : 'Tools off for your messages', 'good');
     } }, icon('tool'), h('span', { class: 'count' }));
+    const kbBtn = h('button', { class: 'btn ghost icon tools-btn kb-btn', hidden: true, 'aria-label': 'Knowledge bases', onclick: knowledgeDialog }, icon('book'), h('span', { class: 'count' }));
     setTimeout(drawToolsButton, 0);
+    setTimeout(drawKnowledgeButton, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), attachRow,
       h('div', { class: 'composer' },
-        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, toolsBtn, micBtn, talkBtn, sendBtn),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
+        fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
+    setTimeout(() => { drawQueue(); setSendButton(); }, 0); // also sends what's queued, if the chat is free
     return wrap;
   }
   // ---------- documents ----------
@@ -594,7 +896,7 @@
   // and PowerPoint files are zip archives whose text is pulled out here, in the browser.
   const TEXT_EXT = 'txt md markdown csv tsv json jsonl xml html htm css scss js mjs ts tsx jsx py go java kt swift c h cpp hpp cs rb rs php sh bash zsh ps1 bat cmd yaml yml toml ini cfg conf env log sql r m tex srt vtt rst org lua pl dart scala vue svelte gradle properties'.split(' ');
   const ZIP_EXT = ['docx', 'odt', 'ods', 'odp', 'pptx'];
-  const DOC_TYPES = TEXT_EXT.concat(ZIP_EXT).map((x) => '.' + x).join(',') + ',text/*';
+  const DOC_TYPES = TEXT_EXT.concat(ZIP_EXT, ['pdf']).map((x) => '.' + x).join(',') + ',text/*,application/pdf';
   const MAX_DOC = 400000; // characters per document
   const docBlock = (d) => '<document name="' + d.name.replace(/"/g, "'") + '">\n' + d.text + '\n</document>';
   const DOC_RE = /<document name="([^"]*)">\n([\s\S]*?)\n<\/document>\n*/g;
@@ -602,7 +904,7 @@
     if (!file) return;
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (file.type.startsWith('image/')) return addImage(file, done);
-    if (ext === 'pdf') { toast('PDFs can’t be read yet. Copy the text in, or save it as a .txt or .docx file.', 'err'); return; }
+    if (ext === 'pdf') return addPDF(file, done);
     readDocument(file, ext).then((text) => {
       text = (text || '').replace(/\r\n?/g, '\n').trim();
       if (!text) { toast(tr('No text found in {0}', file.name), 'err'); return; }
@@ -613,6 +915,7 @@
     }).catch(() => toast(tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'));
   }
   async function readDocument(file, ext) {
+    if (ext === 'pdf') return (await readPDF(file)).text;
     if (ZIP_EXT.includes(ext)) {
       const files = await unzip(await file.arrayBuffer(), (n) => n === 'word/document.xml' || n === 'content.xml' || /^ppt\/slides\/slide\d+\.xml$/.test(n));
       if (ext === 'docx') return xmlText(files['word/document.xml'] || '', 'w:p');
@@ -662,6 +965,184 @@
     }
     return out;
   }
+  // ---------- PDFs ----------
+  // PDF.js (Mozilla's PDF reader, in vendor/pdfjs) reads the text of each page here, in the
+  // browser, marking pages ("--- Page 3 ---") so answers and knowledge bases can say where things
+  // are. Scanned pages have no text: for a model that can see, they're added as pictures instead.
+  let pdfLib = null;
+  const vendorURL = (f) => new URL('vendor/pdfjs/' + f, document.baseURI).href;
+  function pdfjs() {
+    if (!pdfLib) {
+      pdfLib = import(vendorURL('pdf.min.mjs')).then((lib) => { lib.GlobalWorkerOptions.workerSrc = vendorURL('pdf.worker.min.mjs'); return lib; });
+      pdfLib.catch(() => { pdfLib = null; });
+    }
+    return pdfLib;
+  }
+  const plural = (n, one, many, ...rest) => (n === 1 ? tr(one, ...rest) : tr(many, n, ...rest));
+  const SCANNED = 20; // a page with less text than this is taken to be a picture of a page
+  // readPDF returns the text of a PDF's pages and which pages had none. With keep, the open
+  // document comes back too (for drawing pages); call close() when done.
+  async function readPDF(file, keep) {
+    const lib = await pdfjs();
+    const task = lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), cMapUrl: vendorURL('cmaps/'), cMapPacked: true,
+      standardFontDataUrl: vendorURL('standard_fonts/'), wasmUrl: vendorURL('wasm/'), isEvalSupported: false, enableXfa: false, useSystemFonts: false });
+    const close = () => { task.destroy().catch(() => {}); };
+    let doc;
+    try {
+      doc = await task.promise;
+    } catch (e) {
+      close();
+      if (e && e.name === 'PasswordException') throw new Error(tr('{0} is locked with a password. Open it, save a copy without the password, and use that.', file.name));
+      throw e;
+    }
+    const pages = [], empty = [];
+    try {
+      for (let i = 1; i <= doc.numPages; i++) {
+        const page = await doc.getPage(i);
+        const tc = await page.getTextContent();
+        const text = tc.items.map((it) => (it.str || '') + (it.hasEOL ? '\n' : '')).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+        if (text.length < SCANNED) empty.push(i);
+        else pages.push('--- Page ' + i + ' ---\n' + text);
+        page.cleanup();
+      }
+    } catch (e) { close(); throw e; }
+    if (!keep) close();
+    return { text: pages.join('\n\n'), empty, numPages: doc.numPages, doc: keep ? doc : null, close };
+  }
+  // Draws pages of an open PDF as JPEG pictures, at most 1536 pixels on a side.
+  async function pdfPictures(doc, nums) {
+    const out = [];
+    for (const n of nums) {
+      const page = await doc.getPage(n);
+      const vp1 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(3, 1536 / Math.max(vp1.width, vp1.height)) });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      out.push(c.toDataURL('image/jpeg', 0.85));
+      page.cleanup();
+    }
+    return out;
+  }
+  const MAX_PDF_PICTURES = 6;
+  const modelSees = () => !!(state.models.find((m) => m.id === currentModelId()) || {}).vision;
+  async function addPDF(file, done) {
+    let r;
+    try { r = await readPDF(file, true); } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); return; }
+    try {
+      let text = r.text;
+      if (text) {
+        if (text.length > MAX_DOC) { text = text.slice(0, MAX_DOC); toast(tr('{0} is long, so only the first part was added.', file.name), 'err'); }
+        else if (text.length > 60000) toast(tr('{0} is long. Give the model a big “Memory for conversation” in its settings, or it may not see all of it.', file.name), 'good');
+        state.docs.push({ name: file.name, text });
+      }
+      if (r.empty.length && modelSees()) {
+        const nums = r.empty.slice(0, MAX_PDF_PICTURES);
+        state.attachments.push(...(await pdfPictures(r.doc, nums)));
+        toast(r.empty.length > nums.length ? tr('{0}: the first {1} scanned pages were added as pictures.', file.name, nums.length)
+          : nums.length === 1 ? tr('{0}: the scanned page was added as a picture, for the model to look at.', file.name)
+            : tr('{0}: scanned pages were added as pictures, for the model to look at.', file.name), 'good');
+      } else if (r.empty.length && !text) {
+        toast(tr('{0} is scanned pages, with no text to read. Pick a model that can see pictures (🖼) and attach it again.', file.name), 'err');
+      } else if (r.empty.length) {
+        toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out. A model that can see pictures (🖼) can look at it.', file.name)
+          : tr('{0}: {1} scanned pages have no text and were left out. A model that can see pictures (🖼) can look at them.', file.name, r.empty.length), 'good');
+      }
+      if (text || (r.empty.length && modelSees())) done();
+    } finally { r.close(); }
+  }
+
+  // ---------- knowledge bases: citations ----------
+  // A reply that used a knowledge base cites passages as [1], [2]. The numbers become buttons that
+  // show the passage, and the passages are listed under the reply.
+  const whereText = (w) => { const m = /^(page|slide) (\d+)$/.exec(w || ''); return m ? tr(m[1] === 'page' ? 'page {0}' : 'slide {0}', m[2]) : (w || ''); };
+  const sourceLabel = (src) => src.doc + (src.where ? ' · ' + whereText(src.where) : '');
+  function showSource(src) {
+    const d = dialog(h('h2', { translate: 'no' }, '[' + src.n + '] ' + src.doc),
+      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      h('blockquote', { class: 'source-text', translate: 'no' }, src.text),
+      h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+  }
+  // Turns [1], [2, 3] and [1][2] in a rendered reply into buttons, outside code. Returns the
+  // numbers cited.
+  function citeSources(el, sources) {
+    const cited = new Set();
+    if (!sources || !sources.length) return cited;
+    const byN = new Map(sources.map((x) => [x.n, x]));
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.parentElement.closest('pre, code, a, .cite, .katex, .mermaid') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    const nodes = [];
+    while (walker.nextNode()) if (/\[\d/.test(walker.currentNode.nodeValue)) nodes.push(walker.currentNode);
+    for (const node of nodes) {
+      const text = node.nodeValue;
+      const re = /\[(\d{1,2}(?:\s*[,;]\s*\d{1,2})*)\]/g;
+      const frag = document.createDocumentFragment();
+      let last = 0, m, changed = false;
+      while ((m = re.exec(text))) {
+        const nums = m[1].split(/[,;]/).map((x) => Number(x.trim()));
+        if (!nums.every((n) => byN.has(n))) continue;
+        changed = true;
+        frag.append(text.slice(last, m.index));
+        nums.forEach((n) => {
+          cited.add(n);
+          const src = byN.get(n);
+          frag.append(h('button', { class: 'cite', type: 'button', title: sourceLabel(src), 'aria-label': tr('Source {0}: {1}', n, sourceLabel(src)), onclick: () => showSource(src) }, String(n)));
+        });
+        last = m.index + m[0].length;
+      }
+      if (!changed) continue;
+      frag.append(text.slice(last));
+      node.replaceWith(frag);
+    }
+    return cited;
+  }
+  // The list of passages under a reply: the ones it cited first, then the others it was given.
+  function sourcesList(sources, cited) {
+    if (!sources || !sources.length) return null;
+    const item = (src) => h('li', {}, h('button', { class: 'source-item', type: 'button', onclick: () => showSource(src) },
+      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb ? h('small', { translate: 'no' }, src.kb) : null));
+    const used = sources.filter((x) => cited.has(x.n)), other = sources.filter((x) => !cited.has(x.n));
+    return h('details', { class: 'sources' },
+      h('summary', {}, icon('book'), used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
+      used.length ? h('ol', {}, used.map(item)) : null,
+      used.length && other.length ? h('div', { class: 'tool-label' }, 'Also given to the model, not cited') : null,
+      other.length ? h('ol', {}, other.map(item)) : null);
+  }
+
+  // ---------- knowledge bases: choosing them for a chat ----------
+  const chatKBs = () => (state.chat ? state.chatKnowledge : state.pendingKnowledge).filter((id) => state.knowledge.some((k) => k.id === id));
+  function drawKnowledgeButton() {
+    document.querySelectorAll('.kb-btn').forEach((b) => {
+      const on = chatKBs();
+      b.hidden = !state.knowledge.length || (state.chat && state.chat.access < 3);
+      b.classList.toggle('on', on.length > 0);
+      b.lastChild.textContent = on.length || '';
+      const names = state.knowledge.filter((k) => on.includes(k.id)).map((k) => k.name).join(', ');
+      b.title = on.length ? tr('Looks things up in: {0}', names) : tr('Knowledge bases: look things up in your documents');
+    });
+  }
+  function knowledgeDialog() {
+    const picked = new Set(chatKBs());
+    const boxes = state.knowledge.map((k) => {
+      const cb = h('input', { type: 'checkbox', checked: picked.has(k.id), disabled: !!k.locked });
+      cb.addEventListener('change', () => { if (cb.checked) picked.add(k.id); else picked.delete(k.id); });
+      return h('label', { class: 'kb-choice' }, cb, h('span', { class: 'grow' }, h('b', { translate: 'no' }, k.name), h('div', { class: 'hint' }, plural(k.docs, '1 document', '{0} documents') + (k.embedModel ? ' · ' + tr('searches by meaning') : ''))));
+    });
+    const d = dialog(h('h2', {}, 'Knowledge for this chat'),
+      h('p', { class: 'hint' }, 'With each question, CoffeeTalk looks up the best passages in these and gives them to the model, which says where its answer came from.'),
+      h('div', { class: 'list' }, boxes),
+      h('div', { class: 'row', style: { marginTop: '1rem' } },
+        h('a', { class: 'btn ghost small', href: '#/assistants/knowledge', onclick: () => d.close() }, icon('book'), 'Manage knowledge bases'),
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const ids = [...picked];
+          if (state.chat) { await api('PATCH', '/api/chats/' + state.chat.id, { knowledge: ids }); state.chatKnowledge = ids; } else state.pendingKnowledge = ids;
+          d.close(); drawKnowledgeButton();
+        }) }, 'Save')));
+  }
+
   // A message's text, with attached documents shown as cards that open to show their text.
   function messageBody(text) {
     const kids = [];
@@ -707,11 +1188,174 @@
   const replyBusy = () => state.streaming || !!(watching && state.chat && watching.chatId === state.chat.id);
   function setSendButton() {
     const b = $('#send-btn');
-    if (!b) return;
     const busy = replyBusy();
-    b.className = 'send' + (busy ? ' stop' : '');
-    b.setAttribute('aria-label', busy ? 'Stop' : 'Send');
-    b.replaceChildren(icon(busy ? 'stop' : 'send'));
+    if (b) {
+      const ta = $('.composer textarea');
+      const typed = !!(ta && ta.value.trim()) || state.attachments.length > 0 || state.docs.length > 0;
+      const mode = busy ? (typed ? 'queue' : 'stop') : 'send';
+      b.className = 'send' + (mode === 'stop' ? ' stop' : mode === 'queue' ? ' queue' : '');
+      b.setAttribute('aria-label', tr(mode === 'stop' ? 'Stop' : mode === 'queue' ? 'Send when this answer is done' : 'Send'));
+      b.title = mode === 'queue' ? tr('Send when this answer is done') : '';
+      b.replaceChildren(icon(mode === 'stop' ? 'stop' : mode === 'queue' ? 'clock' : 'send'));
+    }
+    if (!busy) sendQueued();
+  }
+  // ---------- message queue ----------
+  // Messages typed while a reply is being written wait here, and go one at a time as each reply
+  // finishes. Their words are kept in this browser in case the page reloads; pictures aren't.
+  function loadQueue() {
+    try { return JSON.parse(localStorage.getItem('kp_queue') || '{}') || {}; } catch (_) { return {}; }
+  }
+  function saveQueue() {
+    const words = {};
+    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [] }));
+    try { localStorage.setItem('kp_queue', JSON.stringify(words)); } catch (_) { /* full or private: memory only */ }
+  }
+  function enqueue(chatId, text, images) {
+    (state.queue[chatId] ||= []).push({ text, images: images || [] });
+    saveQueue(); drawQueue();
+  }
+  function drawQueue() {
+    const row = $('#queue-row');
+    if (!row) return;
+    const list = (state.chat && state.queue[state.chat.id]) || [];
+    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon('clock'),
+      h('span', { class: 'q-text', translate: 'no' }, q.text.replace(DOC_RE, '📄 $1 ').slice(0, 160) || '🖼'), q.images.length ? h('small', {}, '🖼 ' + q.images.length) : null,
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Edit', title: tr('Edit'), onclick: () => {
+        const ta = $('.composer textarea');
+        list.splice(i, 1); saveQueue(); drawQueue();
+        if (ta) { ta.value = q.text; ta.dispatchEvent(new Event('input')); ta.focus(); }
+        if (q.images.length) { state.attachments.push(...q.images); }
+      } }, icon('edit')),
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Remove', title: tr('Remove'), onclick: () => { list.splice(i, 1); saveQueue(); drawQueue(); } }, icon('x')))),
+      list.length ? h('div', { class: 'hint q-hint' }, tr(list.length === 1 ? 'Sends when this answer is done.' : 'Each sends when the answer before it is done.')) : '');
+  }
+  let queueTimer = null;
+  function sendQueued() {
+    const id = state.chat?.id;
+    if (!id || queueTimer || !(state.queue[id] || []).length) return;
+    // A moment's pause, so the finished reply is drawn before the next question goes. (The chat
+    // is reloaded when a reply ends, so it's matched by its ID.)
+    queueTimer = setTimeout(() => {
+      queueTimer = null;
+      const list = state.queue[id] || [];
+      if (state.chat?.id !== id || replyBusy() || !list.length) { if (list.length) sendQueued(); return; }
+      const next = list.shift();
+      saveQueue(); drawQueue();
+      sendMessage(next.text, next.images, false);
+    }, 600);
+  }
+
+  // ---------- temporary chats ----------
+  // A temporary chat is deleted as soon as its page leaves it (the computer also clears away any
+  // left behind after a few hours).
+  function leaveTemporary(c) {
+    state.chats = state.chats.filter((x) => x.id !== c.id);
+    delete state.queue[c.id]; saveQueue();
+    (async () => {
+      await api('POST', '/api/chats/' + c.id + '/stop').catch(() => {});
+      await api('DELETE', '/api/chats/' + c.id).catch(() => {});
+    })();
+  }
+  addEventListener('pagehide', () => {
+    const c = state.chat;
+    if (c?.temporary) fetch('/api/chats/' + c.id, { method: 'DELETE', keepalive: true, credentials: 'same-origin', headers: { 'X-Kaffeprat': '1' } }).catch(() => {});
+  });
+
+  // ---------- projects ----------
+  function projectPill(c) {
+    const p = c.projectId && state.projects.find((x) => x.id === c.projectId);
+    if (!p) return null;
+    return h('div', { class: 'project-pill-row' }, h('a', { class: 'pill project-pill', href: '#/p/' + p.id, style: { '--c': p.color || 'var(--accent)' } }, icon('folder'), h('span', { translate: 'no' }, p.name)));
+  }
+  const PROJECT_COLORS = ['#10A250', '#0091D5', '#FF7A00', '#E5337E', '#7B4DFF', '#00A39A', '#E8462E', '#D9A400'];
+  async function showProject(id) {
+    state.chat = null;
+    let p;
+    try { p = await api('GET', '/api/projects/' + id); } catch (e) { toast(e.message, 'err'); location.hash = '#/'; return; }
+    renderChatList();
+    const chats = state.chats.filter((c) => c.projectId === id);
+    const model = state.models.find((m) => m.id === p.model);
+    const newChat = () => { state.pendingProject = p.id; state.pendingAssistant = ''; state.pendingTemporary = false; state.pendingModel = ''; location.hash = '#/'; if (location.hash === '#/') route(); };
+    $('#main').replaceChildren(
+      topbar(p.name,
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Edit project', title: tr('Edit project'), onclick: () => projectDialog(p) }, icon('edit')),
+        h('button', { class: 'btn primary small', onclick: newChat }, icon('plus'), 'New chat')),
+      h('div', { class: 'page' }, h('div', { class: 'page-inner' },
+        p.locked ? h('div', { class: 'callout' }, 'This project is locked: sign in with your password once so CoffeeTalk can open it.') : [
+          h('div', { class: 'card' },
+            h('div', { class: 'row' }, h('span', { class: 'folder big', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('b', { style: { flex: 1 }, translate: 'no' }, p.name),
+              model ? h('span', { class: 'pill', translate: 'no' }, model.name) : null),
+            h('h3', {}, 'Instructions'),
+            p.instructions ? h('p', { class: 'pre-wrap', translate: 'no' }, p.instructions) : h('p', { class: 'hint' }, 'No instructions yet. Add some so every chat here starts with them.'),
+            h('h3', {}, 'Files'),
+            p.files.length ? h('div', { class: 'list' }, p.files.map((f) => h('div', { class: 'list-row' }, icon('file'), h('div', { class: 'grow', translate: 'no' }, f.name), h('small', { class: 'hint' }, fmtBytes(f.size)))))
+              : h('p', { class: 'hint' }, 'No files yet. Files added here are read by the model in every chat of the project.'),
+            h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => projectDialog(p) }, icon('edit'), 'Edit project'))),
+          sectionTitle('Chats in this project'),
+          chats.length ? h('div', { class: 'list' }, chats.map((c) => h('a', { class: 'list-row', href: '#/c/' + c.id }, icon('chat'), h('div', { class: 'grow' }, h('b', { translate: 'no' }, c.title), h('div', { class: 'sub' }, ago(c.updatedAt))))))
+            : h('p', { class: 'hint' }, 'No chats here yet.'),
+          h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: newChat }, icon('plus'), 'New chat in this project'))])));
+  }
+  async function projectDialog(p) {
+    const editing = !!p;
+    p = p ? { ...p, files: (p.files || []).map((f) => ({ ...f })) } : { name: '', color: PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length], instructions: '', model: '', files: [] };
+    const name = h('input', { class: 'input', value: p.name, required: true, maxlength: 80, placeholder: tr('For example: Mesh radio') });
+    let color = p.color;
+    const colorRow = h('div', { class: 'accent-dots' });
+    const drawColors = () => colorRow.replaceChildren(...PROJECT_COLORS.map((c) => h('button', { type: 'button', class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
+    drawColors();
+    const model = h('select', { class: 'input' }, h('option', { value: '' }, 'The usual model'), chatModels().map((m) => h('option', { value: m.id, translate: 'no' }, m.name)));
+    model.value = p.model || '';
+    const instr = h('textarea', { class: 'input', rows: 5, placeholder: tr('For example: I run Meshtastic nodes around Saint Paul. Answer like an experienced ham radio operator.') });
+    instr.value = p.instructions || '';
+    const fileList = h('div', { class: 'list' });
+    const total = h('small', { class: 'hint' });
+    const drawFiles = () => {
+      fileList.replaceChildren(...p.files.map((f, i) => h('div', { class: 'list-row' }, icon('file'), h('div', { class: 'grow', translate: 'no' }, f.name), h('small', { class: 'hint' }, fmtBytes(f.text ? f.text.length : f.size)),
+        h('button', { class: 'btn ghost icon tiny', type: 'button', 'aria-label': 'Remove file', onclick: () => { p.files.splice(i, 1); drawFiles(); } }, icon('x')))));
+      const n = p.files.reduce((a, f) => a + (f.text ? f.text.length : f.size), 0);
+      total.textContent = n ? tr('{0} of text in all. Every message in the project sends it to the model, so keep it to what helps; a big “Memory for conversation” in the model’s settings lets it see more.', fmtBytes(n)) : '';
+    };
+    drawFiles();
+    const fileIn = h('input', { type: 'file', accept: DOC_TYPES, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
+    fileIn.addEventListener('change', async () => {
+      for (const file of [...fileIn.files]) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        try {
+          const text = ((await readDocument(file, ext)) || '').replace(/\r\n?/g, '\n').trim();
+          if (!text) { toast(tr('No text found in {0}', file.name), 'err'); continue; }
+          p.files.push({ name: file.name, text: text.slice(0, MAX_DOC), size: Math.min(text.length, MAX_DOC) });
+        } catch (_) { toast(tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); }
+      }
+      fileIn.value = ''; drawFiles();
+    });
+    const f = h('form', {}, h('h2', {}, editing ? 'Edit project' : 'New project'),
+      field('Name', name), field('Color', colorRow),
+      field('Model for new chats', model),
+      field('Instructions', instr, 'Every chat in the project starts with these, along with its files.'),
+      h('div', { class: 'field' }, h('span', {}, tr('Files')), fileList, total,
+        h('div', {}, h('button', { class: 'btn small', type: 'button', onclick: () => fileIn.click() }, icon('plus'), 'Add files'), fileIn)),
+      h('div', { class: 'row' },
+        editing ? h('button', { class: 'btn danger', type: 'button', onclick: safe(async () => {
+          const ok = await confirmDialog(tr('Delete “{0}”?', p.name), 'Its chats stay, outside any project. Its instructions and files are deleted.', 'Delete project', true);
+          if (!ok) return;
+          await api('DELETE', '/api/projects/' + p.id); d.close(); await refreshChats(); location.hash = '#/';
+        }) }, icon('trash'), 'Delete') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary' }, editing ? 'Save' : 'Make project')));
+    const d = dialog(f);
+    f.addEventListener('submit', safe(async (e) => {
+      e.preventDefault();
+      const body = { name: name.value, color, model: model.value, instructions: instr.value, files: p.files.filter((x) => x.text).map((x) => ({ name: x.name, text: x.text })) };
+      // Files already saved come back with their text when the project is opened for editing.
+      const saved = await api(editing ? 'PUT' : 'POST', '/api/projects' + (editing ? '/' + p.id : ''), body);
+      d.close(); await refreshChats();
+      if (location.hash === '#/p/' + saved.id) showProject(saved.id); else location.hash = '#/p/' + saved.id;
+      toast(editing ? 'Saved' : 'Project made', 'good');
+    }));
+    name.focus();
   }
   // Stop: the computer ends the reply (whichever device started it) and keeps what was written.
   function stopReply() {
@@ -729,9 +1373,14 @@
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
     phoneReply(true);
     try {
-      const c = await api('POST', '/api/chats', { model: state.pendingModel || state.defaultModel || state.models[0].id, assistantId: state.pendingAssistant || '' });
-      state.pendingAssistant = '';
-      state.chats.unshift(c);
+      const proj = state.projects.find((p) => p.id === state.pendingProject);
+      const knowledge = chatKBs();
+      const c = await api('POST', '/api/chats', { model: state.pendingModel || proj?.model || state.defaultModel || chatModels()[0].id, assistantId: state.pendingAssistant || '',
+        projectId: proj?.id || '', temporary: state.pendingTemporary, knowledge });
+      state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false;
+      state.pendingKnowledge = [];
+      state.chatKnowledge = knowledge;
+      if (!c.temporary) state.chats.unshift(c);
       state.chat = c;
       state.messages = [];
       history.replaceState(null, '', '#/c/' + c.id);
@@ -754,6 +1403,7 @@
   // Draws a chat as the server sent it, including a reply another device is waiting on.
   function showChatData(d) {
     state.chat = d.chat;
+    state.chatKnowledge = d.knowledge || [];
     state.messages = d.live ? d.messages.filter((m) => m.id !== d.live.messageId) : d.messages;
     watching = null;
     if (!d.live) adopted = null; // finished while this page was away: it's all in the messages
@@ -773,13 +1423,17 @@
     if (!canWrite) pick.disabled = true;
     const list = h('div', { class: 'msgs-inner', id: 'msgs' });
     const scroller = h('div', { class: 'messages', id: 'scroller' }, list);
-    main.replaceChildren(
+    main.replaceChildren(...[
       topbar(c.title,
         c.access < 3 ? h('span', { class: 'pill lilac' }, tr('Shared by {0}', c.ownerName)) : null,
         pick,
-        c.access === 3 ? h('button', { class: 'btn ghost icon', 'aria-label': 'Share', title: 'Share', onclick: () => shareDialog(c) }, icon('share')) : null,
+        c.access === 3 && !c.temporary ? h('button', { class: 'btn ghost icon', 'aria-label': 'Share', title: 'Share', onclick: () => shareDialog(c) }, icon('share')) : null,
         h('button', { class: 'btn ghost icon', 'aria-label': 'Chat options', title: 'Chat options', onclick: () => chatMenu(c) }, icon('dots'))),
-      scroller, composer(!canWrite));
+      projectPill(c),
+      scroller,
+      c.temporary ? h('div', { class: 'temp-banner' }, icon('ghost'), h('span', { class: 'grow' }, 'Temporary chat: it’s deleted when you leave it.'),
+        h('button', { class: 'btn small', onclick: safe(async () => { state.chat = await api('PATCH', '/api/chats/' + c.id, { temporary: false }); drawChat(); refreshChats(); toast('Kept: it’s in your chats now', 'good'); }) }, 'Keep it')) : null,
+      composer(!canWrite)].filter(Boolean));
     state.messages.forEach((m) => list.append(msgEl(m)));
     if (!state.messages.length) list.append(h('div', { class: 'empty' }, h('img', { src: 'icon.svg', alt: '' }), h('p', {}, 'Say hello!')));
     scrollDown(true);
@@ -866,10 +1520,13 @@
     const body = h('div', { class: 'md' });
     const tools = (m.parts || []).filter((p) => p.type === 'tool' && p.tool).map((p) => p.tool);
     const words = writtenReply(m, body, tools);
+    const cited = citeSources(body, m.sources);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
     bubble.append(body);
+    const srcList = sourcesList(m.sources, cited);
+    if (srcList) bubble.append(srcList);
     if (tools.length) {
       const details = h('div');
       renderTools(details, tools, null, false);
@@ -953,7 +1610,7 @@
     const body = h('div', { class: 'md' });
     const details = h('div');
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
-    let content = '', reasoning = '', drawQueued = false, pendingAdded = false;
+    let content = '', reasoning = '', drawQueued = false, pendingAdded = false, liveSources = [];
     const tools = new Map();
     const addPending = () => { if (!pendingAdded) { $('#msgs')?.append(pending); pendingAdded = true; } };
     if (regenerate) addPending();
@@ -962,7 +1619,8 @@
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
-        renderMD(body, content);
+        renderMD(body, content, true);
+        citeSources(body, liveSources);
         thinkBox.textContent = reasoning; scrollDown();
       });
     };
@@ -1005,7 +1663,7 @@
           switch (ev.type) {
             case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
             case 'status': statusLine.style.display = ''; statusLine.lastChild.textContent = ev.text; break;
-            case 'start': statusLine.lastChild.textContent = 'Thinking…'; break;
+            case 'start': statusLine.lastChild.textContent = 'Thinking…'; liveSources = (ev.message && ev.message.sources) || []; break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
             // Words written just before a tool call were the model thinking out loud: they move
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
@@ -1192,7 +1850,7 @@
         renderTools(w.details, w.tools.map((t) => t.tool), w.chatId, true);
         w.toolsDirty = false;
       }
-      renderMD(w.body, w.content);
+      renderMD(w.body, w.content, true);
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
@@ -1502,6 +2160,22 @@
       fill();
       if (window.speechSynthesis) speechSynthesis.onvoiceschanged = fill;
       voiceSel.addEventListener('change', () => setVoicePref('voice', voiceSel.value));
+      // Natural voices, read on the CoffeeTalk computer.
+      await loadSpeech();
+      const sp = state.speech || {};
+      const mine = (sp.voices || []).filter((v) => v.installed);
+      let naturalPicker = null;
+      if (sp.ready && mine.length) {
+        const useNatural = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_natural') !== '0' });
+        useNatural.addEventListener('change', () => { setVoicePref('natural', useNatural.checked ? '1' : '0'); loadSpeech().then(draw); });
+        const pick = h('select', { class: 'input' }, h('option', { value: '' }, tr('The computer’s usual voice')),
+          mine.map((v) => h('option', { value: v.id }, v.name + ' · ' + tr(v.accent))));
+        pick.value = localStorage.getItem('kp_naturalVoice') || '';
+        pick.addEventListener('change', () => { setVoicePref('naturalVoice', pick.value); loadSpeech(); });
+        naturalPicker = h('div', {},
+          h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, useNatural, 'Natural voice for replies'),
+          useNatural.checked ? field('Natural voice', pick, 'Read on the CoffeeTalk computer. A reply in another language gets a voice for that language when one is downloaded.') : null);
+      }
       const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while CoffeeTalk runs, even with the window closed to the tray.' : 'Listens while the CoffeeTalk app is open on screen.';
       kids.push(h('div', { class: 'card' },
         h('h3', {}, 'On this device'),
@@ -1511,9 +2185,10 @@
         field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
         KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey CoffeeTalk”)', meter) : null,
         field('Speaking speed', rate),
-        KPVoice.canSpeak() && window.speechSynthesis ? field('Voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).'),
+        naturalPicker,
+        !KPVoice.naturalOn() ? (window.speechSynthesis && !window.KaffepratApp ? field('Device voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).')) : null,
         h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: () => KPVoice.speak('Hei! This is how CoffeeTalk sounds. God morgen, Saint Paul.', { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
+          h('button', { class: 'btn', onclick: () => KPVoice.speak(tr('Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.'), { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
           h('button', { class: 'btn primary', onclick: () => voiceMode() }, icon('wave'), 'Start a voice chat'))));
       if (KPVoice.wakeState.listening) {
         clearInterval(box._meter);
@@ -1546,11 +2221,46 @@
             !chosen().installed ? h('button', { class: 'btn primary', disabled: p.active, onclick: safe(async () => { await api('PUT', '/api/voice', { model: model.value, download: true }); await api('PUT', '/api/voice', { language: lang.value }); toast('Downloading the speech model…', 'good'); draw(); }) }, icon('down'), 'Download') : null)));
         if (p.active) setTimeout(() => { if ($('#voice-box')) draw(); }, 1500);
       }
+      if (state.user.isAdmin && sp.supported) kids.push(naturalVoicesCard(sp, draw));
       box.replaceChildren(...kids);
     };
     box.id = 'voice-box';
     draw();
     return box;
+  }
+
+  // Settings → Voice: the natural voices an admin can download for this computer.
+  const SAMPLES = { en: 'Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.', es: '¡Hola! Así suena CoffeeTalk. Buenos días, Saint Paul.',
+    fr: 'Bonjour ! Voici la voix de CoffeeTalk. Bonne journée à Saint Paul.', no: 'Hei! Slik høres CoffeeTalk ut. God morgen, Saint Paul.', de: 'Hallo! So klingt CoffeeTalk. Guten Morgen, Saint Paul.' };
+  function naturalVoicesCard(sp, redraw) {
+    const p = sp.progress || {};
+    const put = (body, msg) => safe(async () => { await api('PUT', '/api/voice/speech', body); if (msg) toast(msg, 'good'); await loadSpeech(); redraw(); });
+    const listen = (v) => async () => {
+      const prev = localStorage.getItem('kp_naturalVoice') || '';
+      KPVoice.setNatural(true, v.id);
+      try { await KPVoice.speak(SAMPLES[v.lang] || SAMPLES.en); } finally { KPVoice.setNatural(true, prev); loadSpeech(); }
+    };
+    const langs = [['en', 'English'], ['es', 'Spanish'], ['fr', 'French'], ['no', 'Norwegian'], ['de', 'German']];
+    const row = (v) => h('div', { class: 'voice-row' },
+      h('div', { class: 'grow' }, h('b', { translate: 'no' }, v.name), ' ', h('span', { class: 'hint' }, tr(v.accent) + ' · ' + v.sizeMB + ' MB · ' + v.license),
+        v.id === sp.default && v.installed ? h('span', { class: 'pill' }, 'Usual voice') : null),
+      v.installed ? [
+        h('button', { class: 'btn small', onclick: listen(v) }, '🔊 ', 'Listen'),
+        v.id !== sp.default ? h('button', { class: 'btn ghost small', onclick: put({ default: v.id }) }, 'Make usual') : null,
+        h('button', { class: 'btn ghost icon small', 'aria-label': tr('Remove {0}', v.name), title: tr('Remove {0}', v.name), onclick: put({ remove: v.id }) }, icon('trash'))]
+        : h('button', { class: 'btn small', disabled: p.active, onclick: put({ download: v.id }, 'Downloading the voice…') }, icon('down'), 'Download'));
+    if (p.active) setTimeout(() => { if ($('#voice-box')) redraw(); }, 1500);
+    return h('div', { class: 'card' },
+      h('h3', {}, 'Natural voices on this computer'),
+      h('p', { class: 'hint' }, 'Piper reads replies aloud here, in voices recorded from real people, and sends the sound to your phone and watch too. It all stays on your devices. The first download also sets up Piper itself (about 100 MB, one time only).'),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (sp.ready ? 'on' : 'warn') }), h('b', {}, sp.ready ? (sp.running ? 'Ready and running' : 'Ready') : 'Download a voice to start')),
+      p.active ? h('div', {}, h('div', { class: 'hint' }, tr('Downloading {0}', p.what) + (p.total ? ' · ' + fmtBytes(p.done) + ' / ' + fmtBytes(p.total) : '…')),
+        h('div', { class: 'progress' }, h('i', { style: { width: (p.total ? 100 * p.done / p.total : 3) + '%' } }))) : null,
+      p.error ? h('p', { class: 'error-text' }, p.error) : null,
+      langs.map(([code, label]) => {
+        const vs = sp.voices.filter((v) => v.lang === code);
+        return vs.length ? h('div', { class: 'voice-lang' }, h('div', { class: 'tool-label' }, label), vs.map(row)) : null;
+      }));
   }
 
   // ---------- dialogs ----------
@@ -1625,8 +2335,11 @@
     prompt.value = c.systemPrompt || '';
     const sampling = samplingFields(params, !canWrite);
     const thinking = h('input', { type: 'checkbox', checked: params.thinking === true, disabled: !canWrite });
+    const projSel = owner && !c.temporary ? h('select', { class: 'input' }, h('option', { value: '' }, 'No project'), state.projects.filter((p) => !p.locked).map((p) => h('option', { value: p.id, translate: 'no' }, p.name))) : null;
+    if (projSel) projSel.value = c.projectId || '';
     const d = dialog(h('h2', {}, 'Chat options'),
       field('Title', title),
+      projSel && state.projects.length ? field('Project', projSel, 'Chats in a project use its instructions and files.') : null,
       h('label', { class: 'row' }, thinking, 'Use the model’s usual thinking mode'),
       h('p', { class: 'hint' }, 'Leave this off for quicker answers on supported models. Turn it on for harder questions.'),
       field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
@@ -1634,7 +2347,7 @@
       h('div', { class: 'row', style: { marginBottom: '1rem', flexWrap: 'wrap' } },
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export', download: '' }, icon('down'), 'Save as Markdown'),
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export?format=json', download: '' }, icon('down'), 'Save as JSON'),
-        owner ? h('button', { class: 'btn small', onclick: safe(async () => { state.chat = await api('PATCH', '/api/chats/' + c.id, { pinned: !c.pinned }); d.close(); refreshChats(); }) }, icon('pin'), c.pinned ? 'Unpin' : 'Pin') : null),
+        owner && !c.temporary ? h('button', { class: 'btn small', onclick: safe(async () => { state.chat = await api('PATCH', '/api/chats/' + c.id, { pinned: !c.pinned }); d.close(); refreshChats(); }) }, icon('pin'), c.pinned ? 'Unpin' : 'Pin') : null),
       h('div', { class: 'row' },
         owner ? h('button', { class: 'btn danger', onclick: safe(async () => {
           if (!(await confirmDialog('Delete this chat?', 'It will be gone for everyone it’s shared with. This can’t be undone.', 'Delete', true))) return;
@@ -1644,7 +2357,7 @@
         h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
         canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
           const p = sampling.read({ ...params, thinking: thinking.checked });
-          state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p });
+          state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p, ...(projSel ? { projectId: projSel.value } : {}) });
           d.close(); drawChat(); refreshChats(); toast('Saved', 'good');
         }) }, 'Save') : null));
   }
@@ -1799,8 +2512,8 @@
         }) }, 'Save')));
   }
 
-  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '' };
-  const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open' };
+  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '', embedding: 'grey' };
+  const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open', embedding: 'for knowledge bases' };
   async function freeModels() {
     const cat = await api('GET', '/api/catalog');
     const jobs = await api('GET', '/api/downloads');
@@ -1907,7 +2620,7 @@
             d.close(); showAssistants();
           }) }, 'Save')));
     };
-    page('Assistants',
+    page('Assistants', assistantTabs('assistants'),
       sectionTitle('Your assistants', h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
       h('p', { class: 'hint' }, 'Assistants are saved instructions, like a coffee-roasting coach or a Norwegian tutor. They’re private to your account.'),
       state.assistants.length ? h('div', { class: 'grid' }, state.assistants.map((a) => h('div', { class: 'card model-card' },
@@ -1915,6 +2628,156 @@
         a.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
         h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
+  }
+
+  function assistantTabs(on) {
+    return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge']].map(([id, label, href]) =>
+      h('button', { class: on === id ? 'on' : '', role: 'tab', 'aria-selected': String(on === id), onclick: () => { location.hash = href; } }, label)));
+  }
+
+  // ---------- knowledge bases ----------
+  // Collections of a person's documents. Chats that use one get the passages that best match each
+  // question, and the model says which ones its answer came from.
+  async function refreshKnowledge() { state.knowledge = await api('GET', '/api/knowledge'); drawKnowledgeButton(); }
+  async function showKnowledge(id) {
+    if (id) return showKnowledgeBase(id);
+    await refreshKnowledge();
+    const make = safe(async () => {
+      const name = await promptDialog(tr('New knowledge base'), '');
+      if (name === null || !name.trim()) return;
+      const kb = await api('POST', '/api/knowledge', { name: name.trim() });
+      location.hash = '#/assistants/knowledge/' + kb.id;
+    });
+    page('Assistants', assistantTabs('knowledge'),
+      sectionTitle('Your knowledge bases', h('button', { class: 'btn primary', onclick: make }, icon('plus'), 'New knowledge base')),
+      h('p', { class: 'hint' }, 'Put manuals, notes, papers and other documents in a knowledge base, then choose it for a chat with the book button by the message box. With each question, CoffeeTalk finds the passages that match best and the model cites them, like [1], so you can check where the answer came from. Only you can see your knowledge bases.'),
+      state.knowledge.length ? h('div', { class: 'grid' }, state.knowledge.map((k) => h('div', { class: 'card model-card' },
+        h('div', { style: { fontSize: '2rem' } }, '📚'), h('h3', { style: { margin: 0 }, translate: 'no' }, k.name),
+        k.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.')
+          : h('p', { class: 'hint' }, plural(k.docs, '1 document', '{0} documents') + ' · ' + fmtBytes(k.size) + ' · ' + (k.embedModel ? tr('searches by meaning') : tr('searches by words'))),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary small', disabled: !!k.locked, onclick: () => { state.pendingKnowledge = [k.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat'),
+          h('a', { class: 'btn small', href: '#/assistants/knowledge/' + k.id }, icon('edit'), 'Open')))))
+        : h('div', { class: 'empty' }, h('p', {}, 'No knowledge bases yet.'), h('button', { class: 'btn warm', onclick: make }, 'Make one')));
+  }
+
+  async function showKnowledgeBase(id) {
+    let d;
+    try { d = await api('GET', '/api/knowledge/' + encodeURIComponent(id)); } catch (e) { toast(e.message, 'err'); location.hash = '#/assistants/knowledge'; return; }
+    const kb = d.knowledge;
+    const embedders = state.models.filter(isEmbedding);
+    const progress = h('div', { class: 'kb-progress', 'aria-live': 'polite' });
+    const docsBox = h('div', { class: 'list' });
+    const total = d.docs.reduce((a, x) => a + x.chunks, 0), vectors = d.docs.reduce((a, x) => a + x.vectors, 0);
+    const reload = () => showKnowledgeBase(id);
+    let busy = false;
+    // Gives passages their search vectors, a batch at a time, showing how far along it is.
+    const prepare = async () => {
+      for (;;) {
+        progress.replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), ' ', tr('Getting it ready to search by meaning…'));
+        const r = await api('POST', '/api/knowledge/' + kb.id + '/embed');
+        progress.replaceChildren(h('div', { class: 'progress' }, h('i', { style: { width: (r.total ? 100 * r.done / r.total : 100) + '%' } })), h('div', { class: 'hint' }, tr('{0} of {1} passages ready', r.done, r.total)));
+        if (r.done >= r.total || !r.now) break;
+      }
+    };
+    const fileIn = h('input', { type: 'file', accept: DOC_TYPES, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
+    const addFiles = safe(async (files) => {
+      if (busy) return;
+      busy = true;
+      try {
+        for (const file of files) {
+          const ext = (file.name.split('.').pop() || '').toLowerCase();
+          progress.replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), ' ', tr('Reading {0}…', file.name));
+          let text;
+          try {
+            if (ext === 'pdf') {
+              const r = await readPDF(file);
+              text = r.text;
+              if (!text && r.empty.length) { toast(tr('{0} is scanned pages, with no text in it, so it can’t be searched. CoffeeTalk can’t read text in pictures yet.', file.name), 'err'); continue; }
+              if (r.empty.length) toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out.', file.name) : tr('{0}: {1} scanned pages have no text and were left out.', file.name, r.empty.length), 'good');
+            } else text = await readDocument(file, ext);
+          } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); continue; }
+          text = (text || '').replace(/\r\n?/g, '\n').trim();
+          if (!text) { toast(tr('No text found in {0}', file.name), 'err'); continue; }
+          await api('POST', '/api/knowledge/' + kb.id + '/docs', { name: file.name, text });
+        }
+        if (kb.embedModel) await prepare();
+      } finally { busy = false; progress.replaceChildren(); }
+      await refreshKnowledge();
+      reload();
+    });
+    fileIn.addEventListener('change', () => { const f = [...fileIn.files]; fileIn.value = ''; addFiles(f); });
+
+    const modelSel = h('select', { class: 'input', 'aria-label': 'Search by meaning with' },
+      h('option', { value: '' }, 'Words only'),
+      embedders.map((m) => h('option', { value: m.id }, m.name)));
+    modelSel.value = embedders.some((m) => m.id === kb.embedModel) ? kb.embedModel : '';
+    modelSel.addEventListener('change', safe(async () => {
+      await api('PUT', '/api/knowledge/' + kb.id, { embedModel: modelSel.value });
+      if (modelSel.value && total) await prepare().catch((e) => toast(e.message, 'err'));
+      await refreshKnowledge();
+      reload();
+    }));
+
+    d.docs.forEach((doc) => docsBox.append(h('div', { class: 'card kb-doc' },
+      h('div', { class: 'row' }, icon('file'), h('b', { class: 'grow', translate: 'no' }, doc.name),
+        h('span', { class: 'hint' }, fmtBytes(doc.size) + ' · ' + plural(doc.chunks, '1 passage', '{0} passages')),
+        h('button', { class: 'btn ghost icon small', 'aria-label': tr('Remove {0}', doc.name), title: tr('Remove {0}', doc.name), onclick: safe(async () => {
+          if (!(await confirmDialog(tr('Remove {0}?', doc.name), 'It’s taken out of this knowledge base. Replies that already cited it keep their quotes.', 'Remove', true))) return;
+          await api('DELETE', '/api/knowledge/' + kb.id + '/docs/' + doc.id);
+          await refreshKnowledge(); reload();
+        }) }, icon('trash'))))));
+
+    const q = h('input', { class: 'input', type: 'search', placeholder: tr('For example: how long does the battery last?') });
+    const results = h('div', { class: 'list' });
+    const search = safe(async () => {
+      if (!q.value.trim()) { results.replaceChildren(); return; }
+      const r = await api('GET', '/api/knowledge/' + kb.id + '/search?q=' + encodeURIComponent(q.value));
+      results.replaceChildren(...(r.results.length ? r.results.map((x, i) => h('div', { class: 'card kb-hit' },
+        h('div', { class: 'row' }, h('span', { class: 'pill' }, String(i + 1)), h('b', { class: 'grow', translate: 'no' }, sourceLabel(x)),
+          h('span', { class: 'hint' }, (x.words > 0 ? tr('words {0}', x.words.toFixed(1)) : '') + (x.meaning >= 0 ? (x.words > 0 ? ' · ' : '') + tr('meaning {0}', x.meaning.toFixed(2)) : ''))),
+        h('p', { class: 'kb-hit-text', translate: 'no' }, x.text.length > 500 ? x.text.slice(0, 500) + '…' : x.text)))
+        : [h('p', { class: 'hint' }, 'Nothing matched. Try other words, or turn on searching by meaning.')]),
+        r.meaningError ? h('p', { class: 'error-text' }, r.meaningError) : '');
+    });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') search(); });
+
+    const rename = safe(async () => {
+      const name = await promptDialog(tr('Rename'), kb.name);
+      if (name === null || !name.trim()) return;
+      await api('PUT', '/api/knowledge/' + kb.id, { name: name.trim() });
+      await refreshKnowledge(); reload();
+    });
+    const del = safe(async () => {
+      if (!(await confirmDialog(tr('Delete “{0}”?', kb.name), 'Its documents are deleted. Chats that used it keep their answers and quotes.', 'Delete', true))) return;
+      await api('DELETE', '/api/knowledge/' + kb.id);
+      await refreshKnowledge();
+      location.hash = '#/assistants/knowledge';
+    });
+    const dropTarget = h('div', { class: 'card kb-drop' },
+      h('p', { style: { margin: 0 } }, 'Add PDF, Word, PowerPoint, OpenDocument, text, Markdown, CSV and code files. Scanned pages need their text first: CoffeeTalk can’t read text in pictures yet.'),
+      h('div', { class: 'row', style: { marginTop: '.8rem' } }, h('button', { class: 'btn primary', onclick: () => fileIn.click() }, icon('plus'), 'Add files'), fileIn),
+      progress);
+    dropTarget.addEventListener('dragover', (e) => { e.preventDefault(); dropTarget.classList.add('over'); });
+    dropTarget.addEventListener('dragleave', () => dropTarget.classList.remove('over'));
+    dropTarget.addEventListener('drop', (e) => { e.preventDefault(); dropTarget.classList.remove('over'); addFiles([...e.dataTransfer.files]); });
+
+    page('Assistants', assistantTabs('knowledge'),
+      h('div', { class: 'row', style: { marginBottom: '.6rem' } },
+        h('a', { class: 'btn ghost small', href: '#/assistants/knowledge' }, '← ', 'Knowledge bases'), h('span', { class: 'spacer' }),
+        h('button', { class: 'btn primary small', onclick: () => { state.pendingKnowledge = [kb.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat with it')),
+      sectionTitle(h('span', { translate: 'no' }, '📚 ' + kb.name),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Rename', title: tr('Rename'), onclick: rename }, icon('edit')),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Delete', title: tr('Delete'), onclick: del }, icon('trash'))),
+      h('div', { class: 'card' },
+        h('h3', { style: { marginTop: 0 } }, 'How it searches'),
+        h('p', { class: 'hint' }, 'By words, it finds passages that use the words of the question. With an embedding model it also finds passages that mean the same thing in other words, in any language.'),
+        field('Search by meaning with', modelSel, embedders.length ? null
+          : h('span', {}, 'No embedding model yet. ', h('a', { href: '#/models/free' }, 'Download EmbeddingGemma'), ' (300 MB) from Free models, or turn on “Embedding model” in a model’s settings.')),
+        kb.embedModel && total && vectors < total ? h('div', { class: 'row' }, h('span', { class: 'hint grow' }, tr('{0} of {1} passages ready', vectors, total)),
+          h('button', { class: 'btn small', onclick: safe(async () => { await prepare(); reload(); }) }, 'Get them ready')) : null),
+      sectionTitle(tr('Documents ({0})', d.docs.length)), dropTarget, docsBox,
+      d.docs.length ? [sectionTitle('Try a search'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), h('button', { class: 'btn', onclick: search }, icon('search'), 'Search')), results] : null);
   }
 
   // ---------- tools (MCP servers) ----------
@@ -2103,6 +2966,8 @@
           ['The first question after opening CoffeeTalk or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
           [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
           [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
+          ['Attach PDFs like any document. Scanned pages go to the model as pictures when it can see (🖼).'],
+          [link('#/assistants/knowledge', 'Knowledge bases'), ' hold your own documents. Choose one for a chat with the book button by the message box: answers cite the passages they used, like [1], and tapping a number shows the passage.'],
           ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
       { id: 'models', title: 'Models', body: [
         ul(['Download free models in ', link('#/models/free', 'Models → Free models'), ', or search all of Hugging Face for any GGUF model.'],
@@ -2116,7 +2981,8 @@
       { id: 'voice', title: 'Talking to CoffeeTalk', body: [
         ul([b('🎤 Dictate: '), 'tap the microphone in the message box, talk, and your words appear.'],
           [b('〰️ Talk mode: '), 'tap the wave button for a spoken back-and-forth. Say “goodbye” to finish.'],
-          [b('👂 “Hey CoffeeTalk”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever CoffeeTalk is running, even in the tray.']),
+          [b('👂 “Hey CoffeeTalk”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever CoffeeTalk is running, even in the tray.'],
+          [b('🗣️ Natural voices: '), 'an admin downloads them under ', link('#/settings/voice', 'Settings → Voice'), '. Replies on this computer, your phone and your watch are then read in a voice recorded from a real person.']),
         p('Speech is turned into text on this computer. Nothing you say leaves the device until it hears “Hey CoffeeTalk”, and then only goes to this computer.')] },
       { id: 'tools', title: 'Tools', body: [
         p('Tools let a model search the web, read pages, check the time, work with files and more.'),
@@ -2225,7 +3091,7 @@
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
     const mode = h('select', { class: 'input' },
-      h('option', { value: 'auto' }, u.canInstall ? 'Install updates by themselves (when nobody is chatting)' : 'Check for updates and tell me'),
+      h('option', { value: 'auto' }, u.canInstall ? 'Install them when nobody is chatting' : 'Check for updates and tell me'),
       h('option', { value: 'ask' }, 'Download, but ask me before installing'),
       h('option', { value: 'off' }, 'Don’t check'));
     mode.value = u.mode;
@@ -2241,7 +3107,7 @@
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
     box.replaceChildren(h('div', { class: 'card' },
-      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1 } }, line),
+      h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1, minWidth: 0 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
@@ -2679,11 +3545,12 @@
     return h('div', { class: 'qr' }, h('img', { src: q.createDataURL(6, 2), alt: 'QR code for ' + text }));
   }
   let remoteSig = '';
+  let twoStepRule = null; // the admin's two-step sign-in rule, once the Accounts card has read it
   async function drawRemote() {
     const box = $('#remote-box');
     if (!box) return;
     const r = await api('GET', '/api/remote');
-    const sig = JSON.stringify(r) + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
+    const sig = JSON.stringify(r) + twoStepRule + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
     if (sig === remoteSig || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON')) return;
     remoteSig = sig;
     const ts = r.tailscale, cf = r.cloudflare;
@@ -2737,6 +3604,9 @@
     const cfCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🌐 Cloudflare Tunnel (web address)'), h('label', { class: 'switch' }, cfOn, cf.enabled ? 'On' : 'Off')),
       h('p', { class: 'hint' }, 'Gives CoffeeTalk an https address that works from any phone or browser with no VPN. Anyone can reach the sign-in page, so use strong passwords.'),
+      cf.enabled && twoStepRule !== null && twoStepRule !== 'all' ? h('div', { class: 'callout', style: { margin: '.6rem 0' } }, state.user.twoStep
+        ? 'Anyone on the internet can reach the sign-in page. Consider requiring two-step sign-in for everyone, under Accounts below.'
+        : 'Anyone on the internet can reach the sign-in page. Turn on two-step sign-in under Account, or require it for everyone under Accounts below.') : null,
       cf.enabled ? h('div', { class: 'row' }, h('span', { class: 'dot ' + (cf.state === 'Running' ? 'on' : cf.error ? 'bad' : 'warn') }), h('b', {}, cf.state || 'Starting…')) : null,
       cf.error ? h('p', { class: 'error-text' }, cf.error) : null,
       cf.enabled && cf.publicUrl ? urlBlock(cf.publicUrl) : null,
@@ -2748,8 +3618,17 @@
   async function drawUsers() {
     const box = $('#users-box');
     if (!box) return;
-    const [users, settings] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings')]);
+    const [users, settings, signIns] = await Promise.all([api('GET', '/api/admin/users'), api('GET', '/api/admin/settings'), api('GET', '/api/admin/sign-ins')]);
     const signup = h('input', { type: 'checkbox', checked: settings['accounts.signup'] === '1' });
+    const require2 = h('select', { class: 'input' }, h('option', { value: '' }, 'Each person chooses'), h('option', { value: 'admins' }, 'Required for admins'), h('option', { value: 'all' }, 'Required for everyone'));
+    require2.value = settings['accounts.twoStep'] || '';
+    twoStepRule = require2.value;
+    require2.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.twoStep': require2.value }); toast('Saved', 'good'); drawUsers(); }));
+    const WHAT = { password: 'password', code: 'app code', recovery: 'recovery code', blocked: 'too many tries' };
+    const activity = h('details', { style: { marginTop: '1rem' }, open: signIns.failedToday >= 5 }, h('summary', {}, tr('Recent sign-in attempts') + (signIns.failedToday ? ' · ' + tr('{0} failed in the last day', signIns.failedToday) : '')),
+      h('p', { class: 'hint' }, 'After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes.'),
+      h('div', { class: 'list' }, signIns.events.slice(0, 30).map((e) => h('div', { class: 'list-row' }, h('span', { class: 'dot ' + (e.ok ? 'on' : 'bad') }),
+        h('div', { class: 'grow' }, h('b', {}, '@' + e.username), ' · ', tr(e.ok ? 'Signed in' : 'Didn’t get in'), ' · ', tr(WHAT[e.what] || e.what), h('div', { class: 'sub' }, ago(e.at) + ' · ' + e.ip))))));
     signup.addEventListener('change', safe(async () => { await api('PUT', '/api/admin/settings', { 'accounts.signup': signup.checked ? '1' : '0' }); toast('Saved', 'good'); }));
     const add = () => {
       const f = h('form', {}, h('h2', {}, 'Add an account'),
@@ -2765,13 +3644,16 @@
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Each account has its own private chats and assistants. Admins can’t read anyone’s chats either; people choose what to share.'),
       h('div', { class: 'list' }, users.map((x) => h('div', { class: 'list-row' },
         h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
-        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, h('div', { class: 'sub' }, '@' + x.username)),
+        h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, ' ', x.twoStep ? h('span', { class: 'pill' }, 'two-step') : null, h('div', { class: 'sub' }, '@' + x.username)),
         x.id !== state.user.id ? [
+          x.twoStep ? h('button', { class: 'btn small', title: tr('Turn off two-step sign-in (for a lost phone)'), onclick: safe(async () => { if (!await confirmDialog(tr('Turn off two-step sign-in for {0}?', x.displayName), 'For a lost phone. They can sign in with just their password and turn it on again under Account (or set it up as they sign in, if it’s required).', 'Turn off', true)) return; await api('PATCH', '/api/admin/users/' + x.id, { twoStep: false }); toast(tr('Two-step sign-in is off for {0}', x.displayName), 'good'); drawUsers(); }) }, icon('lock'), 'Reset two-step') : null,
           h('button', { class: 'btn small', onclick: safe(async () => { if (!await confirmDialog('New password for ' + x.displayName + '?', 'Chats are encrypted with each person’s own password. If ' + x.displayName + ' hasn’t used CoffeeTalk since it was last started, their chats that nobody else can open will be lost for good. If they still remember their password, they can change it themselves under Account instead.', 'Set a new password', true)) return; const pw = await promptDialog('New password for ' + x.displayName, ''); if (pw) { await api('PATCH', '/api/admin/users/' + x.id, { password: pw }); toast('Password changed', 'good'); } }) }, icon('key')),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { isAdmin: !x.isAdmin }); drawUsers(); }) }, x.isAdmin ? 'Make regular' : 'Make admin'),
           h('button', { class: 'btn small', onclick: safe(async () => { await api('PATCH', '/api/admin/users/' + x.id, { disabled: !x.disabled }); drawUsers(); }) }, x.disabled ? 'Turn on' : 'Turn off'),
           h('button', { class: 'btn small danger', 'aria-label': 'Delete account', onclick: safe(async () => { if (await confirmDialog('Delete ' + x.displayName + '’s account?', 'Their chats and assistants are deleted too. This can’t be undone.', 'Delete', true)) { await api('DELETE', '/api/admin/users/' + x.id); drawUsers(); } }) }, icon('trash'))] : h('span', { class: 'pill grey' }, 'you')))),
-      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts'))));
+      h('div', { class: 'row', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: add }, icon('plus'), 'Add account'), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, signup, 'Let people make their own accounts')),
+      h('div', { style: { marginTop: '1rem' } }, field('Two-step sign-in', require2, 'When it’s required, people without it set it up the next time they sign in. Someone who loses their phone and recovery codes can be reset here, or with coffeetalk reset-two-step NAME on this computer.')),
+      activity));
   }
 
   async function drawGeneral() {
@@ -2882,6 +3764,8 @@
       sectionTitle('Password'),
       h('div', { class: 'card' }, field('Current password', oldPw), field('New password', newPw, 'At least 10 characters. Other devices get signed out. Your chats are encrypted with your password, so keep it somewhere safe: if it’s lost, an admin can set a new one, but chats only you could open can’t be recovered.'), h('div', { class: 'row end' },
         h('button', { class: 'btn primary', onclick: safe(async () => { await api('POST', '/api/me/password', { old: oldPw.value, new: newPw.value }); oldPw.value = newPw.value = ''; toast('Password changed', 'good'); }) }, 'Change password'))),
+      sectionTitle('Two-step sign-in'),
+      await twoStepCard(),
       sectionTitle('Share all my chats'),
       h('div', { class: 'card' }, h('p', { class: 'hint', style: { marginTop: 0 } }, 'People you tick here can read every chat you have, now and later (they can’t add to them or delete them). To share just one chat, use the share button inside it.'),
         people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),

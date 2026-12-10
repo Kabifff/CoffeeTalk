@@ -62,6 +62,54 @@ object Asker {
         return Reply(o.optString("chatId"), o.optString("question"), o.optString("answer"), viaPhone, o.optString("title"))
     }
 
+    /** When natural voices last failed for a server, so the watch doesn't keep asking in vain. */
+    private val speechFailed = mutableMapOf<String, Long>()
+
+    /**
+     * A sentence or two read aloud by the computer's natural voice, as a WAV file, or null when
+     * it can't (no natural voice there, or the watch reaches the computer only through the phone,
+     * which carries text but not sound). The watch's own voice reads instead then.
+     */
+    suspend fun speech(ctx: Context, s: Server, text: String): ByteArray? = withContext(Dispatchers.IO) {
+        if (Saved.route(ctx, s) == "phone") return@withContext null
+        val failed = synchronized(speechFailed) { speechFailed[s.url] ?: 0L }
+        if (System.currentTimeMillis() - failed < 10 * 60_000) return@withContext null
+        val wav = runCatching { directAnyBytes(s) { base -> speechFrom(s, base, text) } }.getOrNull()
+        if (wav == null) synchronized(speechFailed) { speechFailed[s.url] = System.currentTimeMillis() }
+        wav
+    }
+
+    private suspend fun speechFrom(s: Server, base: String, text: String): ByteArray = runInterruptible {
+        val c = (URL(base + "api/voice/speak").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"; doOutput = true; connectTimeout = 3500; readTimeout = 60_000
+            setRequestProperty("Authorization", "Bearer ${s.token}")
+            setRequestProperty("Content-Type", "application/json")
+        }
+        try {
+            try {
+                c.outputStream.use { it.write(JSONObject().put("text", text).toString().toByteArray(Charsets.UTF_8)) }
+            } catch (e: IOException) {
+                throw NotReached(e.message ?: "no connection")
+            }
+            if (c.responseCode != 200) throw IOException("no natural voice (${c.responseCode})")
+            c.inputStream.use { it.readBytes() }.also { if (it.size < 44) throw IOException("empty sound") }
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    private suspend fun directAnyBytes(s: Server, use: suspend (base: String) -> ByteArray): ByteArray {
+        var first: NotReached? = null
+        for (u in s.urls.filterNot { it.contains(".ts.net") || Regex("""^https?://100\.""").containsMatchIn(it) }) {
+            try {
+                return use(u)
+            } catch (e: NotReached) {
+                if (first == null) first = e
+            }
+        }
+        throw first ?: NotReached("no address the watch can reach by itself")
+    }
+
     /** Your conversations, newest first (the same list as on the phone and computer). */
     suspend fun chats(ctx: Context, s: Server): List<ChatInfo> = Chats.list(read(ctx, s, "api/chats?brief=1&limit=${Chats.SHOWN}"))
 

@@ -247,7 +247,7 @@ func (s *Server) handleEngineLimits(w http.ResponseWriter, r *http.Request, u *s
 // --- settings ---
 
 // Settings an admin may read and change. Secrets are write-only.
-var publicSettings = []string{"accounts.signup", "chat.systemPrompt", "models.default", "api.ollamaLocal"}
+var publicSettings = []string{"accounts.signup", "accounts.twoStep", "chat.systemPrompt", "models.default", "api.ollamaLocal"}
 var secretSettings = []string{"hf.token"}
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *store.User) {

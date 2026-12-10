@@ -247,6 +247,8 @@ func (m *Manager) run(ctx context.Context, job *Job, id, name, repo string, file
 	settings := "{}"
 	if old, err := m.st.GetModel(id); err == nil {
 		settings = old.Settings
+	} else if isEmbedding(catalogID) {
+		settings = `{"embedding":true}` // ready for knowledge bases
 	}
 	return m.st.SaveModel(&store.Model{ID: id, Name: name, Source: map[bool]string{true: "catalog", false: "huggingface"}[catalogID != ""],
 		Repo: repo, Path: first, MMProj: mm, Size: size, CatalogID: catalogID, Settings: settings})
@@ -452,4 +454,18 @@ func isGGUF(path string) bool {
 		return false
 	}
 	return string(b) == "GGUF"
+}
+
+// isEmbedding reports whether a catalog model is an embedding model (for knowledge bases).
+func isEmbedding(catalogID string) bool {
+	for _, e := range Catalog() {
+		if e.ID == catalogID {
+			for _, t := range e.Tags {
+				if t == "embedding" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
