@@ -91,6 +91,10 @@ func (s *Server) handleSignup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if s.twoStepRequired(u) {
+		s.askForCode(w, u, c.Password, c.Device)
+		return
+	}
 	s.startSession(w, r, u, c.Device)
 }
 
@@ -124,6 +128,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	ip, name := "ip:"+clientIP(r), "user:"+strings.ToLower(strings.TrimSpace(c.Username))
 	if s.limiter.Blocked(ip, name) {
+		s.St.LogSignIn(store.SignInEvent{Username: strings.TrimSpace(c.Username), IP: clientIP(r), What: "blocked"})
 		writeErr(w, http.StatusTooManyRequests, "too many wrong tries; wait 15 minutes and try again")
 		return
 	}
@@ -131,11 +136,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		auth.CheckDummy(c.Password)
 		s.limiter.Fail(ip, name)
+		s.St.LogSignIn(store.SignInEvent{Username: strings.TrimSpace(c.Username), IP: clientIP(r), What: "password"})
 		writeErr(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
 	if !auth.CheckPassword(c.Password, u.PwHash) {
 		s.limiter.Fail(ip, name)
+		s.St.LogSignIn(store.SignInEvent{UserID: u.ID, Username: u.Username, IP: clientIP(r), What: "password"})
 		writeErr(w, http.StatusUnauthorized, "wrong username or password")
 		return
 	}
@@ -143,7 +150,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "this account is turned off; ask the admin")
 		return
 	}
+	if u.TwoStep || s.twoStepRequired(u) {
+		// The password was right; the wrong tries against this name are only forgotten once the
+		// code is right too.
+		s.askForCode(w, u, c.Password, c.Device)
+		return
+	}
 	s.limiter.Reset(name)
+	s.St.LogSignIn(store.SignInEvent{UserID: u.ID, Username: u.Username, IP: clientIP(r), OK: true, What: "password"})
 	// Opens the account's keys (and on the first sign-in since encryption arrived, makes them and
 	// encrypts the chats saved before).
 	if err := s.St.UnlockWithPassword(u.ID, c.Password); err != nil {
@@ -153,6 +167,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.User, device string) {
+	s.startSessionWith(w, r, u, device, nil)
+}
+
+// startSessionWith starts a session, adding extra to the answer (like new recovery codes).
+func (s *Server) startSessionWith(w http.ResponseWriter, r *http.Request, u *store.User, device string, extra map[string]any) {
 	tok := auth.NewToken("kps_")
 	if device == "" {
 		device = deviceLabel(r)
@@ -167,7 +186,11 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u *store.U
 	s.St.UnlockWithSession(u.ID, auth.HashToken(tok), tok) // the device's own copy of the account key
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: tok, Path: "/", HttpOnly: true, Secure: isSecure(r),
 		SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds())})
-	writeJSON(w, http.StatusOK, map[string]any{"user": u, "token": tok})
+	out := map[string]any{"user": u, "token": tok}
+	for k, v := range extra {
+		out[k] = v
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func deviceLabel(r *http.Request) string {
@@ -397,6 +420,7 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, admin 
 		IsAdmin     *bool   `json:"isAdmin"`
 		Disabled    *bool   `json:"disabled"`
 		Password    string  `json:"password"`
+		TwoStep     *bool   `json:"twoStep"` // false: turn off two-step sign-in (a lost phone)
 	}
 	if err := readJSON(r, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -409,6 +433,13 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request, admin 
 	if removingAdmin && s.St.CountAdmins() <= 1 {
 		writeErr(w, http.StatusBadRequest, "there must always be at least one admin")
 		return
+	}
+	if in.TwoStep != nil && !*in.TwoStep && u.TwoStep {
+		if err := s.St.TurnOffTwoStep(u.ID); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		u.TwoStep = false
 	}
 	if in.IsAdmin != nil {
 		u.IsAdmin = *in.IsAdmin

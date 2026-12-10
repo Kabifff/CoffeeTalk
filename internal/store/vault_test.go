@@ -63,7 +63,7 @@ func TestChatsAreEncryptedAtRest(t *testing.T) {
 	if err := st.UpdateMessage(am); err != nil {
 		t.Fatal(err)
 	}
-	for _, s := range []string{"Secret plans", "Be secretive", "treasure", "oak", "image/png"} {
+	for _, s := range []string{"Secret plans", "Be secretive", "treasure", "the oak", "image/png"} { // "the oak": encrypted text has no spaces, so it can't turn up there by chance
 		if rawContains(t, st, s) {
 			t.Errorf("%q is stored as plain text", s)
 		}
