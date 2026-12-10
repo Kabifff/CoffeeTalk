@@ -32,7 +32,7 @@ const ProtocolVersion = "2025-06-18"
 type Config struct {
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
-	Transport   string            `json:"transport"` // "stdio" (a program) or "http" (an address)
+	Transport   string            `json:"transport"` // "stdio" (a program), "http" (an address) or "builtin" (part of CoffeeTalk)
 	Command     string            `json:"command,omitempty"`
 	Args        []string          `json:"args,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
@@ -175,6 +175,10 @@ func (m *Manager) SaveConfigs(list []Config) ([]Config, error) {
 		case "http":
 			if !strings.HasPrefix(c.URL, "http://") && !strings.HasPrefix(c.URL, "https://") {
 				return nil, fmt.Errorf("%q needs an address starting with http:// or https://", c.Name)
+			}
+		case "builtin":
+			if !IsBuiltin(c.Command) {
+				return nil, fmt.Errorf("%q isn't one of CoffeeTalk's built-in tools", c.Name)
 			}
 		case "stdio", "":
 			c.Transport = "stdio"

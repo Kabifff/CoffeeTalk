@@ -195,51 +195,120 @@ func (s *Store) DeleteUserSessions(userID int64, keepHash string) {
 	_, _ = s.DB.Exec(`DELETE FROM sessions WHERE user_id=? AND token_hash<>?`, userID, keepHash)
 }
 
-// APIKey is a personal key for other programs (OpenAI-compatible tools, Claude Code, scripts).
+// APIKey is a personal key for other programs (OpenAI-compatible tools, Claude Code, scripts, the
+// watch). Its scope says what it may do (see the Scope constants); a key past ExpiresAt stops working.
 type APIKey struct {
-	ID        int64  `json:"id"`
-	Name      string `json:"name"`
-	Prefix    string `json:"prefix"`
-	CreatedAt int64  `json:"createdAt"`
-	LastUsed  int64  `json:"lastUsed"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	Prefix     string `json:"prefix"`
+	Scope      string `json:"scope"`
+	ExpiresAt  int64  `json:"expiresAt"` // 0: never
+	CreatedAt  int64  `json:"createdAt"`
+	LastUsed   int64  `json:"lastUsed"`
+	LastIP     string `json:"lastIP"`
+	LastClient string `json:"lastClient"`
+	Uses       int64  `json:"uses"`
+	UserID     int64  `json:"-"`
 }
+
+// What an API key may do.
+const (
+	ScopeModels = "models" // only the OpenAI-, Anthropic- and Ollama-style model APIs
+	ScopeRead   = "read"   // the model APIs, and reading everything else the account can see
+	ScopeFull   = "full"   // everything the account can do, except managing its own security
+)
+
+// ValidScope reports whether s is one of the scopes.
+func ValidScope(s string) bool { return s == ScopeModels || s == ScopeRead || s == ScopeFull }
 
 // CreateAPIKey stores a hashed key.
 func (s *Store) CreateAPIKey(userID int64, name, prefix, keyHash string) (*APIKey, error) {
-	res, err := s.DB.Exec(`INSERT INTO api_keys(user_id,name,prefix,key_hash,created_at) VALUES(?,?,?,?,?)`, userID, name, prefix, keyHash, now())
+	return s.CreateScopedAPIKey(userID, name, prefix, keyHash, ScopeFull, 0)
+}
+
+// CreateScopedAPIKey stores a hashed key that may do only what scope allows, until expiresAt (0: always).
+func (s *Store) CreateScopedAPIKey(userID int64, name, prefix, keyHash, scope string, expiresAt int64) (*APIKey, error) {
+	if !ValidScope(scope) {
+		scope = ScopeModels
+	}
+	t := now()
+	res, err := s.DB.Exec(`INSERT INTO api_keys(user_id,name,prefix,key_hash,created_at,scope,expires_at) VALUES(?,?,?,?,?,?,?)`,
+		userID, name, prefix, keyHash, t, scope, expiresAt)
 	if err != nil {
 		return nil, err
 	}
 	id, _ := res.LastInsertId()
-	return &APIKey{ID: id, Name: name, Prefix: prefix, CreatedAt: now()}, nil
+	return &APIKey{ID: id, Name: name, Prefix: prefix, Scope: scope, ExpiresAt: expiresAt, CreatedAt: t, UserID: userID}, nil
+}
+
+const apiKeyCols = `id,user_id,name,prefix,scope,expires_at,created_at,last_used,last_ip,last_client,uses`
+
+func scanAPIKey(r interface{ Scan(...any) error }) (*APIKey, error) {
+	var k APIKey
+	err := r.Scan(&k.ID, &k.UserID, &k.Name, &k.Prefix, &k.Scope, &k.ExpiresAt, &k.CreatedAt, &k.LastUsed, &k.LastIP, &k.LastClient, &k.Uses)
+	return &k, err
+}
+
+// APIKeyByHash finds a key that still works (not expired).
+func (s *Store) APIKeyByHash(keyHash string) (*APIKey, error) {
+	k, err := scanAPIKey(s.DB.QueryRow(`SELECT `+apiKeyCols+` FROM api_keys WHERE key_hash=?`, keyHash))
+	if err != nil {
+		return nil, ErrNotFound
+	}
+	if k.ExpiresAt > 0 && now() >= k.ExpiresAt {
+		return nil, ErrNotFound
+	}
+	return k, nil
+}
+
+// TouchAPIKey records a use of a key: when, from which address and which program.
+func (s *Store) TouchAPIKey(id int64, ip, client string) {
+	if len(client) > 120 {
+		client = client[:120]
+	}
+	_, _ = s.DB.Exec(`UPDATE api_keys SET last_used=?,last_ip=?,last_client=?,uses=uses+1 WHERE id=?`, now(), ip, client, id)
 }
 
 // APIKeyUser finds the owner of a key hash.
 func (s *Store) APIKeyUser(keyHash string) (*User, error) {
-	var uid, id int64
-	if err := s.DB.QueryRow(`SELECT id,user_id FROM api_keys WHERE key_hash=?`, keyHash).Scan(&id, &uid); err != nil {
-		return nil, ErrNotFound
+	k, err := s.APIKeyByHash(keyHash)
+	if err != nil {
+		return nil, err
 	}
-	_, _ = s.DB.Exec(`UPDATE api_keys SET last_used=? WHERE id=?`, now(), id)
-	return s.UserByID(uid)
+	return s.UserByID(k.UserID)
 }
 
 // ListAPIKeys lists a user's keys.
 func (s *Store) ListAPIKeys(userID int64) ([]APIKey, error) {
-	rows, err := s.DB.Query(`SELECT id,name,prefix,created_at,last_used FROM api_keys WHERE user_id=? ORDER BY id`, userID)
+	rows, err := s.DB.Query(`SELECT `+apiKeyCols+` FROM api_keys WHERE user_id=? ORDER BY id`, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []APIKey{}
 	for rows.Next() {
-		var k APIKey
-		if err := rows.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedAt, &k.LastUsed); err != nil {
+		k, err := scanAPIKey(rows)
+		if err != nil {
 			return nil, err
 		}
-		out = append(out, k)
+		out = append(out, *k)
 	}
 	return out, rows.Err()
+}
+
+// UpdateAPIKey renames a key and changes what it may do and when it stops working.
+func (s *Store) UpdateAPIKey(userID, id int64, name, scope string, expiresAt int64) error {
+	if !ValidScope(scope) {
+		return errors.New("unknown permission")
+	}
+	res, err := s.DB.Exec(`UPDATE api_keys SET name=?,scope=?,expires_at=? WHERE id=? AND user_id=?`, name, scope, expiresAt, id, userID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // DeleteAPIKey removes one of the user's keys.

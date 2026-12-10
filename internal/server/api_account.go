@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/auth"
 	"github.com/Kabifff/CoffeeTalk/internal/config"
@@ -304,21 +305,81 @@ func (s *Server) handleKeys(w http.ResponseWriter, r *http.Request, u *store.Use
 
 func (s *Server) handleCreateKey(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var in struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		Scope     string `json:"scope"`     // models, read or full (full when left out, as before permissions)
+		ExpiresAt int64  `json:"expiresAt"` // Unix seconds; 0: never
 	}
 	_ = readJSON(r, &in)
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
 		in.Name = "My key"
 	}
+	if len([]rune(in.Name)) > 80 {
+		writeErr(w, http.StatusBadRequest, "that name is too long")
+		return
+	}
+	if in.Scope == "" {
+		in.Scope = store.ScopeFull
+	}
+	if !store.ValidScope(in.Scope) {
+		writeErr(w, http.StatusBadRequest, "permission must be models, read or full")
+		return
+	}
+	if in.ExpiresAt != 0 && in.ExpiresAt <= time.Now().Unix() {
+		writeErr(w, http.StatusBadRequest, "that expiry date has passed")
+		return
+	}
 	tok := auth.NewToken("kp_")
-	k, err := s.St.CreateAPIKey(u.ID, in.Name, tok[:9]+"…", auth.HashToken(tok))
+	k, err := s.St.CreateScopedAPIKey(u.ID, in.Name, tok[:9]+"…", auth.HashToken(tok), in.Scope, in.ExpiresAt)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	s.St.UnlockWithAPIKey(u.ID, auth.HashToken(tok), tok)
 	writeJSON(w, http.StatusOK, map[string]any{"key": k, "secret": tok})
+}
+
+// handleUpdateKey renames a key, or changes its permission or expiry date.
+func (s *Server) handleUpdateKey(w http.ResponseWriter, r *http.Request, u *store.User) {
+	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	var in struct {
+		Name      *string `json:"name"`
+		Scope     *string `json:"scope"`
+		ExpiresAt *int64  `json:"expiresAt"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	keys, _ := s.St.ListAPIKeys(u.ID)
+	var k *store.APIKey
+	for i := range keys {
+		if keys[i].ID == id {
+			k = &keys[i]
+		}
+	}
+	if k == nil {
+		writeErr(w, http.StatusNotFound, "key not found")
+		return
+	}
+	if in.Name != nil {
+		k.Name = strings.TrimSpace(*in.Name)
+	}
+	if in.Scope != nil {
+		k.Scope = *in.Scope
+	}
+	if in.ExpiresAt != nil {
+		k.ExpiresAt = *in.ExpiresAt
+	}
+	if k.Name == "" || len([]rune(k.Name)) > 80 {
+		writeErr(w, http.StatusBadRequest, "give the key a name of up to 80 characters")
+		return
+	}
+	if err := s.St.UpdateAPIKey(u.ID, id, k.Name, k.Scope, k.ExpiresAt); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, k)
 }
 
 func (s *Server) handleDeleteKey(w http.ResponseWriter, r *http.Request, u *store.User) {
