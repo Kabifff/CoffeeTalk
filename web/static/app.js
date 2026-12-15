@@ -2513,7 +2513,7 @@
         }) }, 'Save')));
   }
 
-  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '', embedding: 'grey' };
+  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '', embedding: 'grey', uncensored: 'grey' };
   const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open', embedding: 'for knowledge bases' };
   async function freeModels() {
     const cat = await api('GET', '/api/catalog');
@@ -2541,23 +2541,79 @@
     return h('div', {}, h('p', { class: 'hint' }, 'Hand-picked open models that are free to download and use. Sizes are for the recommended version; you can pick others under “Search Hugging Face”.'), filter, grid);
   }
 
+  // Hugging Face search, shown as the same cards as the free models list (maker, name, what it can
+  // do, about how big it is, whether it fits the graphics card, license) with LM Studio's sorting.
+  const HUB_SORTS = [['downloads', 'Most downloaded'], ['trending', 'Trending'], ['likes', 'Most liked'], ['updated', 'Recently updated']];
+  // About how big the usual 4-bit download is: GGUF files at Q4_K_M use roughly 4.8 bits a weight.
+  const hubSizeBytes = (m) => (m.params ? m.params * 0.6 : 0);
+  const prettyRepo = (repo) => { const n = repo.split('/').pop().replace(/[-_.]?gguf$/i, '').replace(/[-_]+/g, ' ').trim(); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const fmtParams = (n) => (n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B' : Math.round(n / 1e6) + 'M');
   function hubSearch() {
     const q = h('input', { class: 'input', type: 'search', placeholder: 'Search, e.g. qwen, gemma, llama, mistral, coder…' });
-    const results = h('div', { class: 'list', style: { marginTop: '1rem' } });
+    const sortSel = h('select', { class: 'input', 'aria-label': tr('Sort by') }, HUB_SORTS.map(([v, l]) => h('option', { value: v }, l)));
+    const filter = h('div', { class: 'tabs' });
+    const grid = h('div', { class: 'grid' });
+    const status = h('div');
+    let list = [], current = 'all';
+    const sizeTag = (m) => { const b = hubSizeBytes(m); return !b ? null : b < 5e9 ? 'phone' : b > 26e9 ? 'big' : 'desktop'; };
+    const tagsOf = (m) => [sizeTag(m), ...(m.tags || [])].filter(Boolean);
+    const card = (m) => {
+      const bytes = hubSizeBytes(m), gb = bytes / 1073741824;
+      const about = [m.baseModel ? tr('Made from {0}.', m.baseModel) : null,
+        m.context ? tr('Remembers up to {0} tokens of conversation.', m.context.toLocaleString(KPI18N.locale)) : null].filter(Boolean).join(' ');
+      return h('div', { class: 'card model-card' },
+        h('div', { class: 'maker' }, m.author || m.repo.split('/')[0]),
+        h('h3', { style: { margin: 0 }, title: m.repo }, prettyRepo(m.repo)),
+        h('div', { class: 'tags' }, tagsOf(m).map((t) => h('span', { class: 'pill ' + (TAG_STYLE[t] || '') }, TAG_LABEL[t] || t)),
+          m.gated ? h('span', { class: 'pill brick' }, 'needs license approval') : null, fitPill(bytes)),
+        h('p', {}, about || tr('GGUF files from {0}.', m.repo)),
+        h('div', { class: 'facts' }, bytes ? h('span', {}, 'Download ', h('b', {}, '~' + gb.toFixed(1) + ' GB')) : null,
+          bytes ? h('span', {}, 'Needs ', h('b', {}, '~' + Math.ceil(gb * 1.15 + 2) + ' GB'), ' memory') : null,
+          m.params ? h('span', {}, 'Size ', h('b', {}, fmtParams(m.params))) : null),
+        h('div', { class: 'facts' }, h('span', {}, '⬇️ ', h('b', {}, (m.downloads || 0).toLocaleString(KPI18N.locale))), h('span', {}, '♥ ', h('b', {}, (m.likes || 0).toLocaleString(KPI18N.locale))),
+          m.updated ? h('span', {}, tr('Updated {0}', new Date(m.updated).toLocaleDateString(KPI18N.locale))) : null),
+        h('div', { class: 'facts' }, h('span', {}, 'License: ', h('a', { href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, m.license || tr('see its page')))),
+        h('div', { class: 'row', style: { flexWrap: 'wrap' } },
+          m.installed ? h('span', { class: 'pill' }, icon('check'), 'Installed') : null,
+          h('button', { class: 'btn primary', onclick: () => pickFiles(m.repo) }, icon('down'), m.installed ? 'Other sizes' : 'Choose a size'),
+          h('button', { class: 'btn ghost', onclick: () => modelCard(m.repo) }, 'About it')));
+    };
+    const draw = () => {
+      const kinds = [['all', 'All'], ['phone', 'Phones & laptops'], ['desktop', 'Desktop graphics cards'], ['fits', 'Fits my graphics card'], ['vision', 'Sees pictures'], ['coding', 'Coding'], ['reasoning', 'Reasoning']];
+      filter.replaceChildren(...kinds.filter(([id]) => id !== 'fits' || gpuBytes()).map(([id, l]) =>
+        h('button', { class: current === id ? 'on' : '', onclick: () => { current = id; draw(); } }, l)));
+      const shown = list.filter((m) => current === 'all' || (current === 'fits' ? hubSizeBytes(m) && hubSizeBytes(m) < gpuBytes() * 0.85 : tagsOf(m).includes(current)));
+      grid.replaceChildren(...shown.map(card));
+      status.replaceChildren(list.length && !shown.length ? h('p', { class: 'hint' }, 'None of these match that filter. Try another, or search for something else.') : '');
+    };
     const run = safe(async () => {
-      results.replaceChildren(h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching Hugging Face…'));
-      const list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value));
-      results.replaceChildren(...(list.length ? list : []).map((m) => h('div', { class: 'list-row' },
-        h('div', { class: 'grow' }, h('b', {}, m.repo), m.gated ? h('span', { class: 'pill brick', style: { marginLeft: '.4em' } }, 'needs license approval') : null,
-          h('div', { class: 'sub' }, tr('{0} downloads · {1} likes', (m.downloads || 0).toLocaleString(), (m.likes || 0).toLocaleString()))),
-        h('a', { class: 'btn small ghost', href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, icon('globe')),
-        h('button', { class: 'btn small primary', onclick: () => pickFiles(m.repo) }, 'See files'))));
-      if (!list.length) results.append(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
+      grid.replaceChildren();
+      status.replaceChildren(h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching Hugging Face…'));
+      if (!state.engine) state.engine = await api('GET', '/api/engine').catch(() => null);
+      list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value) + '&sort=' + sortSel.value);
+      draw();
+      if (!list.length) status.replaceChildren(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
     });
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+    sortSel.addEventListener('change', run);
     run();
-    return h('div', {}, h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, q), h('button', { class: 'btn primary', onclick: run }, icon('search'), 'Search')),
-      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. CoffeeTalk runs any model in GGUF format. Check each model’s license on its page.'), results);
+    return h('div', {},
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } }, h('div', { style: { flex: 3, minWidth: '14em' } }, q), h('div', { style: { flex: 1, minWidth: '10em' } }, sortSel), h('button', { class: 'btn primary', onclick: run }, icon('search'), 'Search')),
+      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. CoffeeTalk runs any model in GGUF format. Sizes are for the usual 4-bit version; “Choose a size” shows them all. Check each model’s license on its page.'),
+      filter, status, grid);
+  }
+  // A repository's model card (README), like LM Studio shows before downloading.
+  async function modelCard(repo) {
+    const body = h('div', { class: 'md', style: { maxHeight: '60vh', overflow: 'auto' } }, h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Loading…'));
+    const d = dialog(h('h2', { translate: 'no' }, repo), body,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('a', { class: 'btn ghost', href: 'https://huggingface.co/' + repo, target: '_blank', rel: 'noopener' }, icon('globe'), 'Open on Hugging Face'),
+        h('button', { class: 'btn primary', onclick: () => { d.close(); pickFiles(repo); } }, icon('down'), 'Choose a size'),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+    try {
+      const r = await api('GET', '/api/hub/readme?repo=' + encodeURIComponent(repo));
+      if (r.readme) renderMD(body, r.readme); else body.replaceChildren(h('p', { class: 'hint' }, 'This model has no description on Hugging Face.'));
+    } catch (e) { body.replaceChildren(h('p', { class: 'error-text' }, e.message)); }
   }
   async function pickFiles(repo) {
     const files = await api('GET', '/api/hub/files?repo=' + encodeURIComponent(repo));

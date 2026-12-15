@@ -189,12 +189,39 @@ func (s *Server) handleImportFile(w http.ResponseWriter, r *http.Request, u *sto
 }
 
 func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request, u *store.User) {
-	res, err := s.Models.SearchHub(r.Context(), r.URL.Query().Get("q"))
+	res, err := s.Models.SearchHub(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("sort"))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	// Mark repositories a model was already downloaded from, like "Installed" on the free list.
+	have := map[string]bool{}
+	if list, err := s.St.ListModels(); err == nil {
+		for _, m := range list {
+			if m.Repo != "" {
+				have[strings.ToLower(m.Repo)] = true
+			}
+		}
+	}
+	type result struct {
+		models.HubModel
+		Installed bool `json:"installed"`
+	}
+	out := make([]result, 0, len(res))
+	for _, m := range res {
+		out = append(out, result{m, have[strings.ToLower(m.Repo)]})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleHubReadme returns a repository's model card, to read before downloading (like LM Studio).
+func (s *Server) handleHubReadme(w http.ResponseWriter, r *http.Request, u *store.User) {
+	text, err := s.Models.HubReadme(r.Context(), r.URL.Query().Get("repo"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"readme": text})
 }
 
 func (s *Server) handleHubFiles(w http.ResponseWriter, r *http.Request, u *store.User) {

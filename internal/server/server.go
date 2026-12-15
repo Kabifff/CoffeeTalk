@@ -174,6 +174,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/models/import-file", s.admin(s.handleImportFile))
 	m.HandleFunc("GET /api/hub/search", s.user(s.handleHubSearch))
 	m.HandleFunc("GET /api/hub/files", s.user(s.handleHubFiles))
+	m.HandleFunc("GET /api/hub/readme", s.user(s.handleHubReadme))
 	// Engine, settings, accounts, remote access (admins)
 	m.HandleFunc("GET /api/engine", s.user(s.handleEngine))
 	m.HandleFunc("POST /api/engine/install", s.admin(s.handleEngineInstall))
