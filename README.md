@@ -12,7 +12,8 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 ## What it does
 
 - **Chat with free AI models** that run entirely on your hardware, with streaming replies, “thinking” view for reasoning models, picture input for models that can see, editing, retrying, search and export.
-- **One-click model downloads.** A built-in catalog of free models (Qwen, Gemma, gpt-oss, Mistral, Llama, Phi, SmolLM and more) with plain-language notes on size and memory, plus search across all of Hugging Face for any GGUF model.
+- **One-click model downloads.** A built-in catalog of free models (Qwen, Gemma, gpt-oss, Mistral, Llama, Phi, SmolLM and more) with plain-language notes on size and memory, plus search across all of Hugging Face for any GGUF model, shown as the same cards, sorted by downloads, trending, likes or newest, filtered by what fits your graphics card, with each model's description a click away.
+- **Know your models:** see what a model can do (use tools, think, see pictures), its size, quantization, layers and how long a conversation it was trained for, and read its chat template, like LM Studio's model inspector and `ollama show`. **Duplicate** a model to keep the same file with other settings (like `ollama cp`).
 - **Reuse your Ollama models** without downloading them again.
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
@@ -26,16 +27,17 @@ No subscriptions. No ads. No usage limits. No accounts with big companies.</p>
 - **Branch a chat** from any message to try a different direction without losing the original.
 - **Fine-tune replies** per chat or assistant: temperature, length, top-p, top-k, min-p, repeat penalty, seed and stop words.
 - **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download.
-- **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, and embedding models.
+- **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, embedding models, processor threads, batch size, mixture-of-experts layers on the processor, RoPE settings, a rolling conversation window, your own chat template, and how long each model stays loaded.
+- **Replies in JSON** (structured output, with or without a schema) and **how much to think** for models that take a thinking level, per chat.
 - **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp), the wake word and natural voices (Piper) all run on your own devices.
 - **Natural voices:** replies can be read in voices recorded from real people instead of the robot voices most devices have, in English, Spanish, French, Norwegian and German, on the computer, phone and watch. A reply in another language gets a voice for that language. An admin downloads them in Settings → Voice (about 60 MB each, plus Piper itself the first time).
 - **Galaxy Watch app** (Wear OS 3 and newer): talk or type a question and hear the answer, and read and carry on your conversations. Works straight over Wi-Fi or LTE, or through your phone.
-- **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Add free tool servers with one click, or any of the thousands of MCP servers out there. CoffeeTalk asks before each tool runs unless you say it's fine.
+- **Tools (MCP), like Jan:** let models search the web, read pages, check the time, work with files and more. Over 50 tool servers add with one click (search, docs, documents, your accounts, programming, Home Assistant, Meshtastic radios and more), and a search box finds thousands more in the official MCP Registry. A **troubleshooter** works out why a tool won't work and says what to do. CoffeeTalk asks before each tool runs unless you say it's fine.
 - **Keeps thinking while you do something else.** Switch to another app on the phone, minimize the window or close it to the tray, or let the watch screen turn off: the computer finishes the answer and saves it, and the app shows it (or the rest of it, word by word) when you come back. Only **Stop**, from any of your devices, ends an answer early. While an answer is being written, Windows is kept from going to sleep and from slowing CoffeeTalk down in the background.
-- **Updates itself** from this page's Releases, on Windows (installer and portable) and Android.
+- **Updates** from this page's Releases, on Windows (installer and portable) and Android: check, download and install with a click, or turn on each step to happen by itself (opt-in).
 - **Reach your desktop from anywhere** with the Android app, three ways: home Wi-Fi, Tailscale (private network), or a Cloudflare Tunnel address such as `ai.stpaulmesh.com`.
 - **Run models on the phone itself**, offline once downloaded.
-- **Works with other apps:** OpenAI-compatible API (`/v1`), Anthropic-compatible API (for Claude Code), and an Ollama-compatible API, all with per-person API keys.
+- **Works with other apps:** OpenAI-compatible API (`/v1`), Anthropic-compatible API (for Claude Code), LM Studio's REST API (`/api/v0`) and an Ollama-compatible API, all with per-person API keys, and CORS for web apps if you allow it.
 - **Windows app** (installer or portable), **Android app**, and it also runs on Linux and macOS as a server you open in a browser.
 
 It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
@@ -100,7 +102,7 @@ Then:
 1. Open CoffeeTalk and make your account. You're the admin.
 2. The engine comes with the app (Vulkan build, which works on AMD Radeon, NVIDIA and Intel graphics). You can switch to ROCm or CUDA under **Settings → Engine**.
 3. Open **Models → Free models** and download one. With a 16 GB graphics card, **Qwen 3.5 9B** or **Gemma 4 12B** are great starts; **Mistral Small 3.2 24B** and **Qwen 3.8 27B** also fit.
-4. Start chatting. Closing the window keeps CoffeeTalk in the tray (bottom-right, near the clock) so your phone can still reach it. Choose **Quit** there to stop it and free the graphics card.
+4. Start chatting. To have CoffeeTalk ready whenever the computer is on, tick **Settings → General → Start CoffeeTalk when I sign in to Windows**. Closing the window keeps CoffeeTalk in the tray (bottom-right, near the clock) so your phone can still reach it. Choose **Quit** there to stop it and free the graphics card.
 
 ## Use it from your phone, anywhere
 
@@ -191,8 +193,14 @@ Tools let a model do more than talk. CoffeeTalk speaks the [Model Context Protoc
    - **Your accounts and devices** (web addresses, work on phones too): **Home Assistant** (turn on its *Model Context Protocol Server* integration, then give CoffeeTalk its address and a long-lived access token), **GitHub** (a fine-grained personal access token: repositories, files, issues, pull requests, Actions and releases), **Cloudflare** (an API token: the whole Cloudflare API, including DNS, Workers, Pages, R2, D1, KV, rules and analytics), **Programming docs** (Context7) and **Ask about GitHub projects** (DeepWiki).
    - **Programs on the computer:** **Web search** (DuckDuckGo, no account), **Read web pages**, **Time and time zones**, **Files in a folder**, **SQLite database**, **Git repository**, **Web browser** (Playwright), **Wikipedia**, **Memory** and **Step-by-step thinking**.
 
+   - **And many more**, grouped in the Add window: Brave, Exa, Tavily, SearXNG, Kagi and Perplexity search, Firecrawl, YouTube transcripts, Reddit, Airbnb, stock prices, arXiv, Hugging Face, Microsoft Learn, Cloudflare and AWS docs, GitMCP, MarkItDown (read PDF, Word, Excel, PowerPoint and more), Excel, Obsidian, Everything file search, Notion, Todoist, GitLab, Slack, Zapier, PostgreSQL, Desktop Commander, Run code, Chrome DevTools, Control Windows, Kubernetes, **Meshtastic radios**, Blender, and a test server. Type in the search box to find one.
+
+   The same search box also looks through the **MCP Registry** (registry.modelcontextprotocol.io), the official list of thousands of tool servers, and sets up the one you pick the same way (asking for any keys it needs). Anyone can publish there, so check a server's page first.
+
    Or add your own (a program like `npx …`/`uvx …`, or a web address), or paste the `mcpServers` JSON from Claude Desktop, Jan, Cursor or a tool's instructions.
 3. Chat as usual. The wrench in the message box turns tools on or off. When a model wants to use a tool, CoffeeTalk shows what it's asking for and waits for **Allow once**, **Always allow** or **Don't allow** (unless the server is set to run without asking, which suits read-only tools like search).
+
+**Tools not working?** Press **🩺 Troubleshoot** (at the top of Tool servers, or on one server's card). It checks whether each server is on, whether its program or package can be found or downloaded, whether its web address answers and accepts your key, starts a test copy and reads its messages, and checks that your model knows how to use tools, then says what to do about anything wrong. **Copy the results** to share them when asking for help.
 
 Notes:
 - Tools that can change things (GitHub, Cloudflare, Home Assistant, SQLite, Git) ask before each use unless you change that. A token only gives the model what you allowed the token to do, so make GitHub and Cloudflare tokens with just the permissions you want. Tokens are kept on the CoffeeTalk computer and only sent to that service.
@@ -203,10 +211,10 @@ Notes:
 
 ## Updates
 
-CoffeeTalk checks this page's [Releases](https://github.com/Kabifff/CoffeeTalk/releases) every few hours.
+Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/releases). Nothing happens by itself until you say so: the first time an admin opens CoffeeTalk it asks whether to keep itself up to date.
 
-- **Windows (installer or portable):** by default it downloads the new version, checks it against the checksum published with the release, and installs it when nobody has chatted for 10 minutes. It restarts on its own and comes back the way it was (window or tray). Your chats, accounts and models aren't touched. Change this under **Settings → Updates**: install by themselves, ask first, or don't check.
-- **Android phone:** the **Updates** card on the start screen works the same way. The first update shows Android's **Update** button (and may ask you to allow CoffeeTalk to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app.
+- **Windows (installer or portable):** **Settings → Updates** has **Check for updates**, **Download**, **Download and install** and **Install now**, and three opt-in switches: **check by itself** (every few hours), **download by itself** and **install by itself** (when nobody has chatted for 10 minutes). Each download is checked against the checksum published with the release. CoffeeTalk restarts on its own and comes back the way it was (window or tray). Your chats, accounts and models aren't touched. Copies that had chosen a setting before keep it.
+- **Android phone:** the **Updates** card on the start screen has **Check now** and **Update now**, and a choice: only when I check (the usual for new installs), check and download by itself, or check, download and install by itself. The first update shows Android's **Update** button (and may ask you to allow CoffeeTalk to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app if you chose that.
 - **Galaxy Watch:** when the phone has a newer version, the watch shows **Update to …** at the bottom of its home screen. Tap it: the phone gets the watch app from the same release, checks its checksum and sends it over, and the watch installs it after you confirm. The first time, the watch asks you to allow CoffeeTalk to install apps. No computer or Wi-Fi debugging is needed. Some watches hide that setting; on those, install the new watch file the same way as the first time.
 - **Linux and macOS** (running the server yourself): CoffeeTalk tells you when there's a new version.
 
@@ -247,7 +255,9 @@ No key can manage keys, passwords, two-step sign-in, devices or accounts. Each k
 Then:
 
 - **OpenAI-style apps:** base URL `http://127.0.0.1:11500/v1`, your key, and a model ID from the Models page.
-- **Ollama-style apps:** server `http://127.0.0.1:11500` (no key needed from the same computer). Chat, generate, embeddings, JSON output (`format`), `think` and `keep_alive` work, and admins can `pull` (catalog names or `hf.co/owner/repo:QUANT`) and `delete` models.
+- **Ollama-style apps:** server `http://127.0.0.1:11500` (no key needed from the same computer). Chat, generate, embeddings, JSON output (`format`), `think`, `keep_alive` and `show` (with capabilities, template and model info) work, and admins can `pull` (catalog names or `hf.co/owner/repo:QUANT`), `copy` and `delete` models.
+- **LM Studio-style apps:** `http://127.0.0.1:11500/api/v0` (`models`, `chat/completions`, `completions`, `embeddings`), with your key.
+- **Web apps in a browser:** turn on **Settings → General → Web pages on other sites using the model APIs (CORS)** for just the sites you list (or any site). Your chats and settings stay closed to other sites either way.
 - **Claude Code:** run `coffeetalk launch claude` on the CoffeeTalk computer.
 
 ## Command line
@@ -259,6 +269,12 @@ coffeetalk models               list the catalog and installed models
 coffeetalk pull qwen3.5-9b      download a catalog model
 coffeetalk engine               install or update llama.cpp
 coffeetalk launch claude        run Claude Code on your local models
+coffeetalk run qwen3.5-9b       chat in the terminal (add a question to answer just that), like ollama run
+coffeetalk ps                   which models are loaded
+coffeetalk stop qwen3.5-9b      unload a model
+coffeetalk show qwen3.5-9b      size, context length, abilities and license
+coffeetalk cp qwen3.5-9b "Qwen long memory"   another entry for the same file, with its own settings
+coffeetalk rm qwen3.5-9b        remove a model
 coffeetalk reset-password NAME  if someone forgets their password
 coffeetalk reset-two-step NAME  if someone loses their phone and recovery codes
 ```
