@@ -18,6 +18,14 @@ type modelView struct {
 	Loaded  bool            `json:"loaded"`
 	Loading *engine.Loading `json:"loading,omitempty"` // set while it's being loaded
 	Vision  bool            `json:"vision"`
+	// What its GGUF file says it can do, like LM Studio's model badges and Ollama's capabilities.
+	Tools     bool   `json:"tools"`
+	Thinking  bool   `json:"thinking"`
+	Params    int64  `json:"params,omitempty"`
+	Context   int64  `json:"context,omitempty"`
+	Arch      string `json:"arch,omitempty"`
+	Quant     string `json:"quant,omitempty"`
+	SizeLabel string `json:"sizeLabel,omitempty"`
 }
 
 func (s *Server) installedModels() []modelView {
@@ -26,12 +34,35 @@ func (s *Server) installedModels() []modelView {
 	out := []modelView{}
 	for _, m := range list {
 		v := modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""}
+		if info, err := models.CachedInfo(m.Path); err == nil {
+			v.Tools, v.Thinking, v.Params, v.Context, v.Arch, v.Quant, v.SizeLabel = info.Tools, info.Thinking, info.Params, info.Context, info.Arch, info.FileType, info.SizeLabel
+		}
 		if l, ok := loading[m.ID]; ok {
 			v.Loading = &l
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// handleModelInfo shows what a model's file says about it, like LM Studio's model inspector and
+// `ollama show`: family, size, context length, layers, chat template and what it can do.
+func (s *Server) handleModelInfo(w http.ResponseWriter, r *http.Request, u *store.User) {
+	m, err := s.St.GetModel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no such model")
+		return
+	}
+	info, err := models.ReadGGUF(m.Path)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "couldn't read the model file: "+err.Error())
+		return
+	}
+	out := map[string]any{"info": info, "vision": m.MMProj != "", "size": m.Size, "name": m.Name, "source": m.Source, "repo": m.Repo}
+	if u.IsAdmin {
+		out["path"], out["mmproj"] = m.Path, m.MMProj
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request, u *store.User) {

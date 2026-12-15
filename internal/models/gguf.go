@@ -13,6 +13,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // GGUFInfo is what a GGUF file says about its model, like LM Studio's model inspector and
@@ -226,4 +227,35 @@ func TemplateAbilities(tmpl, arch string) (tools, thinking bool) {
 	thinking = strings.Contains(t, "<think>") || strings.Contains(t, "enable_thinking") || strings.Contains(t, "reasoning_content") ||
 		strings.Contains(t, "reasoning_effort") || strings.Contains(t, "thinking") || strings.HasPrefix(arch, "gpt-oss")
 	return tools, thinking
+}
+
+var (
+	infoMu    sync.Mutex
+	infoCache = map[string]cachedInfo{}
+)
+
+type cachedInfo struct {
+	mod  int64
+	size int64
+	info GGUFInfo
+	err  error
+}
+
+// CachedInfo is ReadGGUF remembered until the file changes, for lists that show every model.
+func CachedInfo(path string) (GGUFInfo, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return GGUFInfo{}, err
+	}
+	infoMu.Lock()
+	c, ok := infoCache[path]
+	infoMu.Unlock()
+	if ok && c.mod == st.ModTime().UnixNano() && c.size == st.Size() {
+		return c.info, c.err
+	}
+	info, err := ReadGGUF(path)
+	infoMu.Lock()
+	infoCache[path] = cachedInfo{st.ModTime().UnixNano(), st.Size(), info, err}
+	infoMu.Unlock()
+	return info, err
 }

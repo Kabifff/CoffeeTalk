@@ -2307,6 +2307,8 @@
       repeat_penalty: num('repeat_penalty', { step: '0.05', min: '0', max: '2' }),
       dry_multiplier: num('dry_multiplier', { step: '0.1', min: '0', max: '5', placeholder: 'off' }),
       seed: num('seed', { step: '1', placeholder: 'random' }),
+      presence_penalty: num('presence_penalty', { step: '0.1', min: '-2', max: '2', placeholder: 'off' }),
+      frequency_penalty: num('frequency_penalty', { step: '0.1', min: '-2', max: '2', placeholder: 'off' }),
     };
     const stop = h('textarea', { class: 'input', rows: 2, placeholder: 'One per line', disabled });
     stop.value = (Array.isArray(params.stop) ? params.stop : params.stop ? [params.stop] : []).join('\n');
@@ -2317,6 +2319,7 @@
         pair(field('Top P', f.top_p, 'Only the likeliest words adding up to this share'), field('Top K', f.top_k, 'Only the K likeliest words')),
         pair(field('Min P', f.min_p, 'Skip words much less likely than the best'), field('Repeat penalty', f.repeat_penalty, 'Above 1 repeats less')),
         pair(field('Repeated passages', f.dry_multiplier, 'About 0.8 stops it repeating whole sentences. Can make copying code harder.'), field('Seed', f.seed, 'The same seed gives the same reply')),
+        pair(field('New topics (presence penalty)', f.presence_penalty, 'Above 0 nudges it toward words it hasn’t used yet'), field('Fewer repeats (frequency penalty)', f.frequency_penalty, 'Above 0 uses often-repeated words less')),
         field('Stop at', stop, 'The reply ends where one of these appears')));
     const read = (p) => {
       for (const [k, input] of Object.entries(f)) { if (input.value === '') delete p[k]; else p[k] = Number(input.value); }
@@ -2336,6 +2339,19 @@
     prompt.value = c.systemPrompt || '';
     const sampling = samplingFields(params, !canWrite);
     const thinking = h('input', { type: 'checkbox', checked: params.thinking === true, disabled: !canWrite });
+    const effort = h('select', { class: 'input', disabled: !canWrite }, [['', 'The model’s usual amount'], ['low', 'A little'], ['medium', 'Medium'], ['high', 'A lot']].map(([v, l]) => h('option', { value: v }, l)));
+    effort.value = params.effort || '';
+    const fmt0 = params.format ? (params.format === 'json' ? 'json' : 'schema') : '';
+    const fmtSel = h('select', { class: 'input', disabled: !canWrite }, [['', 'Ordinary writing'], ['json', 'JSON (any shape)'], ['schema', 'JSON following a schema']].map(([v, l]) => h('option', { value: v }, l)));
+    fmtSel.value = fmt0;
+    const schema = h('textarea', { class: 'input mono', rows: 6, disabled: !canWrite, placeholder: '{\n  "type": "object",\n  "properties": { "answer": { "type": "string" } },\n  "required": ["answer"]\n}' });
+    schema.value = fmt0 === 'schema' ? (typeof params.format === 'string' ? params.format : JSON.stringify(params.format, null, 2)) : '';
+    const schemaBox = h('div', {}, field('Schema', schema, 'A JSON Schema the reply must match. Tools are off while replies are held to JSON.'));
+    const syncFmt = () => { schemaBox.hidden = fmtSel.value !== 'schema'; };
+    fmtSel.addEventListener('change', syncFmt); syncFmt();
+    const effortBox = h('div', {}, field('How much to think', effort, 'For models that take a thinking level, like gpt-oss.'));
+    const syncThink = () => { effortBox.hidden = !thinking.checked; };
+    thinking.addEventListener('change', syncThink); syncThink();
     const projSel = owner && !c.temporary ? h('select', { class: 'input' }, h('option', { value: '' }, 'No project'), state.projects.filter((p) => !p.locked).map((p) => h('option', { value: p.id, translate: 'no' }, p.name))) : null;
     if (projSel) projSel.value = c.projectId || '';
     const d = dialog(h('h2', {}, 'Chat options'),
@@ -2343,8 +2359,11 @@
       projSel && state.projects.length ? field('Project', projSel, 'Chats in a project use its instructions and files.') : null,
       h('label', { class: 'row' }, thinking, 'Use the model’s usual thinking mode'),
       h('p', { class: 'hint' }, 'Leave this off for quicker answers on supported models. Turn it on for harder questions.'),
+      effortBox,
       field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
       sampling.el,
+      h('details', { class: 'more' }, h('summary', {}, 'Reply format (structured output)'),
+        field('Replies are', fmtSel, 'JSON replies suit other programs that read them, like LM Studio’s and Ollama’s structured output.'), schemaBox),
       h('div', { class: 'row', style: { marginBottom: '1rem', flexWrap: 'wrap' } },
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export', download: '' }, icon('down'), 'Save as Markdown'),
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export?format=json', download: '' }, icon('down'), 'Save as JSON'),
@@ -2358,6 +2377,10 @@
         h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
         canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
           const p = sampling.read({ ...params, thinking: thinking.checked });
+          if (thinking.checked && effort.value) p.effort = effort.value; else delete p.effort;
+          if (fmtSel.value === 'json') p.format = 'json';
+          else if (fmtSel.value === 'schema') { try { p.format = JSON.parse(schema.value); } catch (e) { throw new Error(tr('The schema isn’t valid JSON: {0}', e.message)); } }
+          else delete p.format;
           state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p, ...(projSel ? { projectId: projSel.value } : {}) });
           d.close(); drawChat(); refreshChats(); toast('Saved', 'good');
         }) }, 'Save') : null));
@@ -2452,7 +2475,10 @@
     wrap.append(h('div', { class: 'list' }, state.models.map((m) => h('div', { class: 'list-row' },
       h('span', { class: 'dot ' + (m.loaded ? 'on' : m.loading ? 'warn' : ''), title: m.loaded ? tr('Loaded') : m.loading ? tr('Loading') : tr('Not loaded') }),
       h('div', { class: 'grow' }, h('b', {}, m.name), ' ', m.id === state.defaultModel ? h('span', { class: 'pill gold' }, 'default') : null, ' ', m.vision ? h('span', { class: 'pill river' }, 'sees pictures') : null,
-        h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
+        ' ', m.tools ? h('span', { class: 'pill grey', title: tr('Its chat template knows how to call tools') }, 'uses tools') : null, ' ', m.thinking ? h('span', { class: 'pill brick' }, 'thinks') : null,
+        h('div', { class: 'sub' }, [fmtBytes(m.size), m.sizeLabel || (m.params ? fmtParams(m.params) : ''), m.quant, m.context ? tr('{0} tokens', m.context.toLocaleString(KPI18N.locale)) : '',
+          tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source), m.repo].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn small ghost', 'aria-label': tr('About {0}', m.name), title: tr('About {0}', m.name), onclick: () => modelInfo(m) }, 'ⓘ'),
       m.loading ? [h('span', { class: 'pill river' }, loadingText(m.loading)),
         state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : null]
       : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Unload')) : null)
@@ -2471,6 +2497,24 @@
     return wrap;
   }
 
+  // What the model's file says about it, like LM Studio's model inspector and `ollama show`.
+  async function modelInfo(m) {
+    const r = await api('GET', '/api/models/' + m.id + '/info').catch((e) => ({ error: e.message }));
+    if (r.error) { toast(r.error, 'err'); return; }
+    const i = r.info, row = (k, v) => (v || v === 0) && v !== '' ? h('div', { class: 'list-row' }, h('div', { class: 'grow' }, k), h('b', { translate: 'no' }, String(v))) : null;
+    const yes = (b) => tr(b ? 'Yes' : 'No');
+    dialog(h('h2', { translate: 'no' }, m.name),
+      h('div', { class: 'list' },
+        row(tr('Family'), i.arch), row(tr('Name in the file'), i.name), row(tr('Size'), i.sizeLabel || fmtParams(i.params)),
+        row(tr('Weights'), i.params ? i.params.toLocaleString(KPI18N.locale) : ''), row(tr('Quantization'), i.fileType),
+        row(tr('File size'), fmtBytes(r.size)), row(tr('Longest conversation it was trained for'), i.context ? tr('{0} tokens', i.context.toLocaleString(KPI18N.locale)) : ''),
+        row(tr('Layers'), i.layers), row(tr('Attention heads'), i.heads ? i.heads + (i.kvHeads && i.kvHeads !== i.heads ? ' (' + i.kvHeads + ' ' + tr('for memory') + ')' : '') : ''),
+        i.experts ? row(tr('Experts (mixture of experts)'), tr('{0}, {1} used for each word', i.experts, i.expertsUsed)) : null,
+        row(tr('Uses tools'), yes(i.tools)), row(tr('Thinks before answering'), yes(i.thinking)), row(tr('Sees pictures'), yes(r.vision)),
+        row(tr('License'), i.license), row(tr('Parts'), i.parts > 1 ? i.parts : ''), row(tr('Tokenizer'), i.tokenizer)),
+      r.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, tr('File: {0}', r.path)) : null,
+      i.chatTemplate ? h('details', {}, h('summary', {}, 'Chat template'), h('div', { class: 'code-box', style: { maxHeight: '40vh', overflow: 'auto', whiteSpace: 'pre-wrap' } }, i.chatTemplate)) : null);
+  }
   function modelSettings(m) {
     let s = {};
     try { s = JSON.parse(m.settings || '{}'); } catch (_) { /* ignore */ }
@@ -2486,6 +2530,19 @@
     const draft = opt([['', 'None']].concat(state.models.filter((x) => x.id !== m.id).map((x) => [x.id, x.name + ' · ' + fmtBytes(x.size)])), s.draft);
     const keep = h('input', { type: 'checkbox', checked: !!s.keepInRam });
     const embed = h('input', { type: 'checkbox', checked: !!s.embedding });
+    // More of LM Studio's load options.
+    const numIn = (v, attrs) => h('input', { class: 'input', type: 'number', placeholder: 'Automatic', value: v || '', ...attrs });
+    const threads = numIn(s.threads, { min: '0', step: '1' });
+    const batch = numIn(s.batch, { min: '0', step: '64' });
+    const ropeBase = numIn(s.ropeBase, { min: '0', step: 'any', placeholder: 'From the model' });
+    const ropeScale = numIn(s.ropeScale, { min: '0', step: 'any', placeholder: 'From the model' });
+    const cpuMoe = opt([['', 'None (all on the graphics card)'], ['-1', 'All of them']].concat([4, 8, 12, 16, 24, 32, 48].map((n) => [String(n), tr('{0} layers', n)])), s.cpuMoe ? String(s.cpuMoe) : '');
+    const nkvo = h('input', { type: 'checkbox', checked: !!s.noKvOffload });
+    const nommap = h('input', { type: 'checkbox', checked: !!s.noMmap });
+    const shift = h('input', { type: 'checkbox', checked: !!s.contextShift });
+    const idle = opt([['', 'As in Settings → Engine'], ['-1', 'Never'], ['5', 'After 5 minutes unused'], ['15', 'After 15 minutes unused'], ['30', 'After 30 minutes unused'], ['60', 'After 1 hour unused'], ['240', 'After 4 hours unused']], s.idleMinutes ? String(s.idleMinutes) : '');
+    const tmpl = h('textarea', { class: 'input mono', rows: 6, placeholder: 'Leave empty to use the model’s own chat template.' });
+    tmpl.value = s.chatTemplate || '';
     const d = dialog(h('h2', {}, m.name),
       field('Name', name),
       field('Memory for conversation (context, tokens)', ctx, 'Leave empty to let the engine fit it to your graphics card. Bigger remembers more but uses more memory.'),
@@ -2498,17 +2555,33 @@
         h('label', { class: 'switch' }, keep, 'Keep in memory (never moved out to disk)'),
         h('p', { class: 'hint' }, 'Stops Windows from moving parts of the model out of memory when other programs need it, so it never slows down. Needs enough free memory.'),
         h('label', { class: 'switch' }, embed, 'Embedding model'),
-        h('p', { class: 'hint' }, 'For models made to turn text into numbers (like nomic-embed-text), used by search and document apps through the API. These can’t chat.')),
+        h('p', { class: 'hint' }, 'For models made to turn text into numbers (like nomic-embed-text), used by search and document apps through the API. These can’t chat.'),
+        field('Unload this model', idle, 'Overrides Settings → Engine for this model only.')),
+      h('details', { class: 'more' }, h('summary', {}, 'Advanced (like LM Studio)'),
+        h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { style: { flex: 1 } }, field('Processor threads', threads, 'Empty lets the engine pick.')), h('div', { style: { flex: 1 } }, field('Batch size', batch, 'Words read at once from a question. Bigger reads long questions faster but uses more memory.'))),
+        field('Mixture-of-experts layers on the processor', cpuMoe, 'For models like Qwen 30B-A3B or gpt-oss: keeping some expert layers in computer memory lets a model bigger than your graphics card run at a good speed.'),
+        h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { style: { flex: 1 } }, field('RoPE frequency base', ropeBase)), h('div', { style: { flex: 1 } }, field('RoPE frequency scale', ropeScale))),
+        h('p', { class: 'hint' }, 'RoPE settings stretch how much conversation a model can follow. Only change them if the model’s page says to.'),
+        h('label', { class: 'switch' }, shift, 'When the conversation is full, forget the oldest words (rolling window)'),
+        h('p', { class: 'hint' }, 'Otherwise a reply stops when the conversation memory is full.'),
+        h('label', { class: 'switch' }, nkvo, 'Keep conversation memory in computer memory, not on the graphics card'),
+        h('p', { class: 'hint' }, 'Leaves more room on the graphics card for the model itself, but answers more slowly.'),
+        h('label', { class: 'switch' }, nommap, 'Read the whole model in when loading (don’t memory-map it)'),
+        field('Chat template (Jinja)', tmpl, 'Replaces the template in the model file, for models whose own template is broken or missing. Tool use needs a template that supports tools.')),
       field('Extra llama.cpp options', extra, 'For advanced users.'),
       h('label', { class: 'switch', style: { marginBottom: '1rem' } }, def, 'Use this model for new chats'),
       m.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, 'File: ' + m.path) : null,
       h('div', { class: 'row end' },
         h('button', { class: 'btn', onclick: async () => { const r = await api('GET', '/api/models/' + m.id + '/logs').catch(() => ({ log: '' })); dialog(h('h2', {}, 'Engine output'), h('div', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, r.log || 'Not loaded right now.')); } }, 'Engine output'),
+        h('button', { class: 'btn', onclick: () => modelInfo(m) }, 'About the model'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: safe(async () => {
           await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim(),
-            flashAttn: fa.value, cacheType: cache.value, draft: draft.value, keepInRam: keep.checked, embedding: embed.checked } });
+            flashAttn: fa.value, cacheType: cache.value, draft: draft.value, keepInRam: keep.checked, embedding: embed.checked,
+            threads: Number(threads.value) || 0, batch: Number(batch.value) || 0, ropeBase: Number(ropeBase.value) || 0, ropeScale: Number(ropeScale.value) || 0,
+            cpuMoe: Number(cpuMoe.value) || 0, noKvOffload: nkvo.checked, noMmap: nommap.checked, contextShift: shift.checked, chatTemplate: tmpl.value.trim() ? tmpl.value : '',
+            idleMinutes: Number(idle.value) || 0 } });
           d.close(); toast('Saved. The model reloads with the new settings next time.', 'good'); showModels();
         }) }, 'Save')));
   }

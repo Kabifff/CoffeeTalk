@@ -514,6 +514,10 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		return nil, err
 	}
 	tools := s.toolsFor(ctx, o, emit)
+	var cp map[string]any
+	if json.Unmarshal([]byte(c.Params), &cp) == nil && chatFormat(cp) != nil {
+		tools = nil // a reply held to a JSON shape can't stop to call tools
+	}
 	sources := s.chatSources(ctx, c, history, func(t string) { emit(event{Type: "status", Text: t}) })
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)
@@ -777,8 +781,34 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 	// the first visible word. Each chat can opt back into the model default.
 	if p["thinking"] != true {
 		body["chat_template_kwargs"] = quickThinking
+	} else if e, _ := p["effort"].(string); e == "low" || e == "medium" || e == "high" {
+		// How hard to think (gpt-oss and others that take a reasoning effort), like Ollama's think levels.
+		body["chat_template_kwargs"] = map[string]any{"enable_thinking": true, "reasoning_effort": e}
+	}
+	if rf := chatFormat(p); rf != nil {
+		body["response_format"] = rf
 	}
 	return body
+}
+
+// chatFormat is a chat's structured-output setting ("format": "json" or a JSON schema, as text or
+// an object) as the engine's response_format, or nil.
+func chatFormat(p map[string]any) map[string]any {
+	switch f := p["format"].(type) {
+	case string:
+		f = strings.TrimSpace(f)
+		if f == "" {
+			return nil
+		}
+		if f == "json" {
+			return ollamaFormat(json.RawMessage(`"json"`))
+		}
+		return ollamaFormat(json.RawMessage(f))
+	case map[string]any:
+		b, _ := json.Marshal(f)
+		return ollamaFormat(b)
+	}
+	return nil
 }
 
 // quickThinking asks models that think before answering to keep it short: Qwen, Gemma and

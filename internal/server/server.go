@@ -170,6 +170,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/models/{id}/load", s.user(s.handleLoadModel))
 	m.HandleFunc("POST /api/models/{id}/unload", s.admin(s.handleUnloadModel))
 	m.HandleFunc("GET /api/models/{id}/logs", s.admin(s.handleModelLogs))
+	m.HandleFunc("GET /api/models/{id}/info", s.user(s.handleModelInfo))
 	m.HandleFunc("POST /api/models/import-ollama", s.admin(s.handleImportOllama))
 	m.HandleFunc("POST /api/models/import-file", s.admin(s.handleImportFile))
 	m.HandleFunc("GET /api/hub/search", s.user(s.handleHubSearch))
