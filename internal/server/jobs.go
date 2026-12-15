@@ -107,10 +107,10 @@ func (s *Server) handleStopReply(w http.ResponseWriter, r *http.Request, u *stor
 // networks), it asks again for the same question by name and gets the answer, instead of losing it.
 
 type askResult struct {
-	done    chan struct{}
-	status  int
-	body    []byte
-	created time.Time
+	done       chan struct{}
+	status     int
+	body       []byte
+	finishedAt time.Time
 }
 
 type askResults struct {
@@ -134,15 +134,19 @@ func (a *askResults) begin(key string) (*askResult, bool) {
 	if a.m == nil {
 		a.m = map[string]*askResult{}
 	}
-	for k, r := range a.m { // answers are kept 15 minutes
-		if time.Since(r.created) > 15*time.Minute {
-			delete(a.m, k)
+	for k, r := range a.m { // keep completed answers for 15 minutes
+		select {
+		case <-r.done:
+			if time.Since(r.finishedAt) > 15*time.Minute {
+				delete(a.m, k)
+			}
+		default:
 		}
 	}
 	if r := a.m[key]; r != nil {
 		return r, false
 	}
-	r := &askResult{done: make(chan struct{}), created: time.Now()}
+	r := &askResult{done: make(chan struct{})}
 	a.m[key] = r
 	return r, true
 }
@@ -156,6 +160,7 @@ func (a *askResults) get(key string) *askResult {
 func (r *askResult) finish(status int, v any) {
 	r.status = status
 	r.body, _ = json.Marshal(v)
+	r.finishedAt = time.Now()
 	close(r.done)
 }
 
