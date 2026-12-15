@@ -2568,15 +2568,14 @@
           m.gated ? h('span', { class: 'pill brick' }, 'needs license approval') : null, fitPill(bytes)),
         h('p', {}, about || tr('GGUF files from {0}.', m.repo)),
         h('div', { class: 'facts' }, bytes ? h('span', {}, 'Download ', h('b', {}, '~' + gb.toFixed(1) + ' GB')) : null,
-          bytes ? h('span', {}, 'Needs ', h('b', {}, '~' + Math.ceil(gb * 1.15 + 2) + ' GB'), ' memory') : null,
-          m.params ? h('span', {}, 'Size ', h('b', {}, fmtParams(m.params))) : null),
-        h('div', { class: 'facts' }, h('span', {}, '⬇️ ', h('b', {}, (m.downloads || 0).toLocaleString(KPI18N.locale))), h('span', {}, '♥ ', h('b', {}, (m.likes || 0).toLocaleString(KPI18N.locale))),
+          bytes ? h('span', {}, 'Needs ', h('b', {}, '~' + Math.ceil(gb * 1.15 + 2) + ' GB'), ' memory') : null),
+        h('div', { class: 'facts' }, m.params ? h('span', {}, 'Size ', h('b', {}, fmtParams(m.params))) : null,
+          h('span', {}, '⬇️ ', h('b', {}, (m.downloads || 0).toLocaleString(KPI18N.locale))), h('span', {}, '♥ ', h('b', {}, (m.likes || 0).toLocaleString(KPI18N.locale))),
           m.updated ? h('span', {}, tr('Updated {0}', new Date(m.updated).toLocaleDateString(KPI18N.locale))) : null),
-        h('div', { class: 'facts' }, h('span', {}, 'License: ', h('a', { href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, m.license || tr('see its page')))),
-        h('div', { class: 'row', style: { flexWrap: 'wrap' } },
-          m.installed ? h('span', { class: 'pill' }, icon('check'), 'Installed') : null,
-          h('button', { class: 'btn primary', onclick: () => pickFiles(m.repo) }, icon('down'), m.installed ? 'Other sizes' : 'Choose a size'),
-          h('button', { class: 'btn ghost', onclick: () => modelCard(m.repo) }, 'About it')));
+        h('div', { class: 'facts' }, h('span', {}, 'License: ', h('a', { href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, m.license || tr('see its page'))),
+          h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); modelCard(m.repo); } }, 'About this model')),
+        m.installed ? h('span', { class: 'pill', style: { alignSelf: 'flex-start' } }, icon('check'), 'Installed') : null,
+        h('button', { class: 'btn primary', onclick: () => pickFiles(m.repo) }, icon('down'), m.installed ? 'Get another size' : 'Choose a size'));
     };
     const draw = () => {
       const kinds = [['all', 'All'], ['phone', 'Phones & laptops'], ['desktop', 'Desktop graphics cards'], ['fits', 'Fits my graphics card'], ['vision', 'Sees pictures'], ['coding', 'Coding'], ['reasoning', 'Reasoning']];
@@ -2854,7 +2853,7 @@
       h('p', { class: 'hint' }, 'Tools let models do more than talk: search the web, read pages, check the time, work with files and more. They use MCP (Model Context Protocol), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work here.'),
       sectionTitle('Your tools'), mineBox,
     ];
-    if (state.user.isAdmin) kids.push(sectionTitle('Tool servers', h('button', { class: 'btn primary', onclick: () => addToolServer() }, icon('plus'), 'Add')), h('div', { id: 'mcp-box' }));
+    if (state.user.isAdmin) kids.push(sectionTitle('Tool servers', h('button', { class: 'btn', onclick: () => troubleshootTools() }, '🩺 ', 'Troubleshoot'), h('button', { class: 'btn primary', onclick: () => addToolServer() }, icon('plus'), 'Add')), h('div', { id: 'mcp-box' }));
     page('Tools', ...kids);
     drawMine();
     if (state.user.isAdmin) every(3000, safe(drawMCP));
@@ -2888,6 +2887,7 @@
           h('span', { class: 'pill' + (c.autoApprove ? ' gold' : ' grey') }, c.autoApprove ? 'Runs without asking' : 'Asks first'),
           h('span', { class: 'spacer' }),
           c.enabled ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/mcp/' + c.id + '/restart'); toast(tr('Restarting {0}', c.name), 'good'); setTimeout(drawMCP, 800); }) }, icon('refresh'), 'Restart') : null,
+          h('button', { class: 'btn small' + (st.state === 'error' ? ' warm' : ''), onclick: () => troubleshootTools(c) }, '🩺 ', 'Troubleshoot'),
           h('button', { class: 'btn small', onclick: () => editToolServer(c, (n) => { const list = mcpState.servers.slice(); list[i] = n; return save(list); }) }, icon('edit'), 'Edit'),
           h('button', { class: 'btn ghost small', onclick: safe(async () => { if (!(await confirmDialog(tr('Remove {0}?', c.name), 'Its tools stop being available.', 'Remove', true))) return; await save(mcpState.servers.filter((x) => x.id !== c.id)); }) }, icon('trash'))));
     });
@@ -2895,6 +2895,8 @@
       ...(mcpState.mobile ? [h('p', { class: 'hint' }, 'On a phone, only tool servers with a web address work. Programs need the CoffeeTalk computer.')] : []));
   }
 
+  // The Add tools window: CoffeeTalk's own one-click tools by category, a search box over them,
+  // and below that search results from the official MCP Registry (thousands of tool servers).
   function addToolServer() {
     if (!mcpState) return;
     const have = new Set(mcpState.servers.map((c) => c.preset).filter(Boolean));
@@ -2904,29 +2906,133 @@
       const fill = (x) => (x || '').replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
       const usesEmpty = (x) => (p.inputs || []).some((inp) => inp.optional && !values[inp.key] && x.includes('{' + inp.key + '}'));
       const headers = Object.fromEntries(Object.entries(p.headers || {}).filter(([, v]) => !usesEmpty(v)).map(([k, v]) => [k, fill(v)]));
-      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).map(fill), env: Object.fromEntries(Object.entries(p.env || {}).map(([k, v]) => [k, fill(v)])), url: fill(p.url), headers, enabled: true, everyone: p.transport === 'builtin', autoApprove: p.autoApprove, preset: p.id };
+      const env = Object.fromEntries(Object.entries(p.env || {}).filter(([, v]) => !usesEmpty(v)).map(([k, v]) => [k, fill(v)]));
+      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).filter((x) => !usesEmpty(x)).map(fill), env, url: fill(p.url), headers, enabled: true, everyone: p.transport === 'builtin', autoApprove: p.autoApprove, preset: p.id };
       mcpState = await api('PUT', '/api/mcp', { servers: [...mcpState.servers, c] });
+      have.add(p.id);
       d.close();
       toast(p.transport === 'stdio' ? tr('Added {0}. The first start downloads it, which can take a minute.', p.name) : tr('Added {0}.', p.name), 'good');
       drawMCP(); setTimeout(loadTools, p.transport === 'stdio' ? 3000 : 800);
     });
     const needsComputer = (p) => mcpState.mobile && p.transport === 'stdio';
-    const d = dialog(h('h2', {}, 'Add tools'),
-      h('p', { class: 'hint' }, 'One click adds them. Built-in tools work right away; tools for your accounts ask for a token; programs download the first time they start (CoffeeTalk fetches Node or Python helpers itself if needed).'),
-      h('div', { class: 'preset-grid' }, mcpState.presets.map((p) => h('div', { class: 'card preset' },
-        h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
-        h('p', { class: 'hint' }, p.about),
+    const otherOS = (p) => p.os && p.os !== mcpState.os;
+    const kindPill = (p) => p.transport === 'builtin' ? h('span', { class: 'pill' }, 'Built in')
+      : p.transport === 'http' ? h('span', { class: 'pill river' }, 'Web address')
+        : h('span', { class: 'pill grey' }, { npx: 'Node.js', uvx: 'Python', docker: 'Docker', dnx: '.NET' }[p.command] || 'Program');
+    const addButton = (p) => have.has(p.id) ? h('span', { class: 'pill' }, icon('check'), 'Added')
+      : otherOS(p) ? h('span', { class: 'pill grey' }, tr('Only on {0}', p.os === 'windows' ? 'Windows' : p.os))
+        : needsComputer(p) ? h('span', { class: 'pill grey' }, 'Needs the computer')
+          : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add');
+    const presetCard = (p) => h('div', { class: 'card preset' },
+      h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
+      h('p', { class: 'hint' }, p.about),
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } }, kindPill(p), p.autoApprove ? h('span', { class: 'pill gold' }, 'read-only') : null,
+        (p.inputs || []).some((i) => i.secret && !i.optional) ? h('span', { class: 'pill grey' }, 'needs a key') : null),
+      h('div', { class: 'row' },
+        h('a', { href: p.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, p.license),
+        h('span', { class: 'spacer' }), addButton(p)));
+    const search = h('input', { class: 'input', type: 'search', placeholder: tr('Search {0} ready-made tools and the MCP Registry…', mcpState.presets.length) });
+    const mine = h('div');
+    const reg = h('div');
+    const words = () => search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (p) => { const text = [p.name, p.about, p.category, p.keywords || ''].join(' ').toLowerCase(); return words().every((w) => text.includes(w)); };
+    const drawMine = () => {
+      const found = mcpState.presets.filter(matches);
+      const cats = (mcpState.categories || []).filter((c) => found.some((p) => p.category === c));
+      mine.replaceChildren(...(found.length ? cats.flatMap((c) => [h('h3', { style: { margin: '1rem 0 .5rem' } }, c), h('div', { class: 'preset-grid' }, found.filter((p) => p.category === c).map(presetCard))])
+        : [h('p', { class: 'hint' }, 'None of CoffeeTalk’s ready-made tools match. See the MCP Registry results below.')]));
+    };
+    let cursor = '', regQuery = null;
+    const regCard = (e) => {
+      const opts = e.options || [];
+      const pick = opts.length > 1 ? h('select', { class: 'input', style: { width: 'auto' } }, opts.map((o, i) => h('option', { value: i }, o.transport === 'http' ? tr('Web address') : ({ npx: 'npm (Node.js)', uvx: 'PyPI (Python)', docker: 'Docker', dnx: 'NuGet (.NET)' }[o.command] || o.command)))) : null;
+      const chosen = () => opts[pick ? Number(pick.value) : 0];
+      const added = opts.length && have.has(opts[0].id);
+      return h('div', { class: 'card preset' },
+        h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, '🧩'), h('h3', { style: { margin: 0, flex: 1 }, translate: 'no' }, e.name)),
+        h('p', { class: 'hint', translate: 'no' }, e.about || e.id),
+        e.note ? h('p', { class: 'hint' }, e.note) : null,
+        h('div', { class: 'row', style: { flexWrap: 'wrap' } }, h('span', { class: 'hint mono', title: e.id }, e.id.length > 40 ? e.id.slice(0, 40) + '…' : e.id), e.version ? h('span', { class: 'pill grey' }, 'v' + e.version) : null),
         h('div', { class: 'row' },
-          h('a', { href: p.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, p.license),
-          h('span', { class: 'spacer' }),
-          have.has(p.id) ? h('span', { class: 'pill' }, 'Added')
-            : needsComputer(p) ? h('span', { class: 'pill grey' }, 'Needs the computer')
-              : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add'))))),
+          e.homepage ? h('a', { href: e.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, 'Its page') : null,
+          h('span', { class: 'spacer' }), pick,
+          added ? h('span', { class: 'pill' }, icon('check'), 'Added')
+            : opts.length ? h('button', { class: 'btn small', onclick: (ev) => { const o = chosen(); if (needsComputer(o)) { toast('That one needs the computer: add it there.', 'err'); return; } addPreset(o)(ev); } }, icon('plus'), 'Add') : null));
+    };
+    const runRegistry = safe(async (more) => {
+      const q = search.value.trim();
+      if (!more) { cursor = ''; regQuery = q; }
+      const status = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching the MCP Registry…');
+      if (!more) reg.replaceChildren(h('h3', { style: { margin: '1.4rem 0 .5rem' } }, 'From the MCP Registry'), status); else reg.append(status);
+      const page = await api('GET', '/api/mcp/registry?q=' + encodeURIComponent(q) + (more ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (q !== regQuery) return; // a newer search started
+      status.remove();
+      reg.querySelector('.reg-more')?.remove();
+      let grid = reg.querySelector('.preset-grid');
+      if (!grid) { grid = h('div', { class: 'preset-grid' }); reg.append(grid, h('p', { class: 'hint' }, 'These come from registry.modelcontextprotocol.io, the official list of MCP servers. Anyone can publish there, so check a server’s page before adding it, and only give it keys it needs.')); }
+      grid.append(...page.servers.map(regCard));
+      if (!page.servers.length && !more) grid.replaceWith(h('p', { class: 'hint' }, 'Nothing in the registry matches. Try another word.'));
+      cursor = page.next || '';
+      if (cursor && page.servers.length) reg.append(h('button', { class: 'btn reg-more', onclick: () => runRegistry(true) }, 'More from the registry'));
+    });
+    let timer;
+    search.addEventListener('input', () => { drawMine(); clearTimeout(timer); timer = setTimeout(() => runRegistry(false), 450); });
+    search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); runRegistry(false); } });
+    drawMine();
+    const d = dialog(h('h2', {}, 'Add tools'),
+      h('p', { class: 'hint' }, 'One click adds them. Built-in tools work right away; tools for your accounts ask for a key; programs download the first time they start (CoffeeTalk fetches Node or Python helpers itself if needed).'),
+      search, mine, reg,
       h('div', { class: 'row', style: { marginTop: '1rem', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: () => { d.close(); editToolServer(null, (n) => api('PUT', '/api/mcp', { servers: [...mcpState.servers, n] }).then((st) => { mcpState = st; drawMCP(); setTimeout(loadTools, 3000); })); } }, icon('plug'), 'Your own server'),
         h('button', { class: 'btn', onclick: () => { d.close(); importToolServers(); } }, 'Paste a config (Claude, Jan, Cursor)'),
+        h('button', { class: 'btn', onclick: () => runRegistry(false) }, icon('search'), 'Browse the MCP Registry'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn ghost', onclick: () => d.close() }, 'Close')));
+    d.classList.add('wide');
+    setTimeout(() => search.focus(), 50);
+  }
+
+  // The tool troubleshooter: checks one server (or everything) and says what to do in plain words.
+  const CHECK_ICON = { ok: '✅', info: 'ℹ️', warn: '⚠️', fail: '❌' };
+  function checksList(checks) {
+    return h('ul', { class: 'check-list' }, checks.map((c) => h('li', { class: 'check ' + c.status },
+      h('span', { class: 'check-icon', 'aria-hidden': 'true' }, CHECK_ICON[c.status] || '•'),
+      h('div', {}, h('b', {}, c.name), ' ', h('span', {}, c.detail), c.fix ? h('div', { class: 'hint' }, '→ ', c.fix) : null))));
+  }
+  function diagnosisText(list, general) {
+    const lines = ['CoffeeTalk tool troubleshooter'];
+    const out = (checks) => checks.forEach((c) => lines.push('  [' + c.status + '] ' + c.name + ': ' + c.detail + (c.fix ? ' → ' + c.fix : '')));
+    if (general) { lines.push('General'); out(general); }
+    list.forEach((dg) => { lines.push(dg.name + ': ' + dg.summary); out(dg.checks); if (dg.log) lines.push('  Messages:\n' + dg.log.split('\n').slice(-25).map((l) => '    ' + l).join('\n')); });
+    return lines.join('\n');
+  }
+  async function troubleshootTools(server) {
+    const body = h('div', {}, h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')),
+      server ? tr('Checking {0}… a test start can take a minute.', server.name) : 'Checking your model and every tool server… a test start can take a minute.'));
+    let text = '';
+    const copyBtn = h('button', { class: 'btn', disabled: true, onclick: () => clip(text).then(() => toast('Copied', 'good')) }, 'Copy the results');
+    const d = dialog(h('h2', {}, server ? tr('Troubleshoot {0}', server.name) : 'Troubleshoot tools'), body,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, copyBtn,
+        server && server.enabled ? h('button', { class: 'btn', onclick: safe(async () => { await api('POST', '/api/mcp/' + server.id + '/restart'); toast(tr('Restarting {0}', server.name), 'good'); }) }, icon('refresh'), 'Restart it') : null,
+        h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+    d.classList.add('wide');
+    try {
+      const sections = [];
+      if (server) {
+        const dg = await api('POST', '/api/mcp/' + server.id + '/diagnose');
+        text = diagnosisText([dg]);
+        sections.push(h('p', {}, h('b', {}, dg.summary)), checksList(dg.checks));
+        if (dg.log) sections.push(h('details', {}, h('summary', {}, 'Messages from the tool itself'), h('div', { class: 'code-box', style: { maxHeight: '40vh', overflow: 'auto' } }, dg.log)));
+      } else {
+        const r = await api('POST', '/api/mcp/diagnose');
+        text = diagnosisText(r.servers, r.general);
+        sections.push(h('h3', {}, 'Your model and settings'), checksList(r.general));
+        r.servers.forEach((dg) => sections.push(h('details', { open: dg.status === 'fail' || dg.status === 'warn' }, h('summary', {}, CHECK_ICON[dg.status] + ' ', h('b', {}, dg.name), ' · ', dg.summary),
+          checksList(dg.checks), dg.log ? h('div', { class: 'code-box', style: { maxHeight: '30vh', overflow: 'auto' } }, dg.log) : null)));
+      }
+      body.replaceChildren(...sections);
+      copyBtn.disabled = false;
+    } catch (e) { body.replaceChildren(h('p', { class: 'error-text' }, e.message)); }
   }
 
   // Asks for everything a preset needs (an address, a token, a file) in one form. Resolves to the

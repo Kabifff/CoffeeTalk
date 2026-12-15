@@ -6,13 +6,16 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
+	"github.com/Kabifff/CoffeeTalk/internal/models"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
@@ -30,11 +33,110 @@ func (s *Server) mcpOn(next func(http.ResponseWriter, *http.Request, *store.User
 
 func (s *Server) mcpState() map[string]any {
 	return map[string]any{
-		"servers": s.MCP.Configs(),
-		"status":  s.MCP.Statuses(),
-		"presets": mcp.Presets,
-		"mobile":  s.MCP.Mobile,
+		"servers":    s.MCP.Configs(),
+		"status":     s.MCP.Statuses(),
+		"presets":    mcp.Presets,
+		"categories": mcp.Categories,
+		"mobile":     s.MCP.Mobile,
+		"os":         runtime.GOOS,
 	}
+}
+
+// handleMCPRegistry searches the official MCP Registry for tool servers to add.
+func (s *Server) handleMCPRegistry(w http.ResponseWriter, r *http.Request, u *store.User) {
+	page, err := mcp.SearchRegistry(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("cursor"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+// handleDiagnoseMCP runs the tool troubleshooter on one server.
+func (s *Server) handleDiagnoseMCP(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+	defer cancel()
+	writeJSON(w, http.StatusOK, s.MCP.Diagnose(ctx, r.PathValue("id")))
+}
+
+// handleDiagnoseAllMCP runs the troubleshooter on everything: the model, and every tool server.
+func (s *Server) handleDiagnoseAllMCP(w http.ResponseWriter, r *http.Request, u *store.User) {
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
+	defer cancel()
+	general := s.toolGeneralChecks(u)
+	cfgs := s.MCP.Configs()
+	out := make([]mcp.Diagnosis, len(cfgs))
+	var wg sync.WaitGroup
+	for i, c := range cfgs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i] = s.MCP.DiagnoseConfig(ctx, c)
+		}()
+	}
+	wg.Wait()
+	writeJSON(w, http.StatusOK, map[string]any{"general": general, "servers": out})
+}
+
+// toolGeneralChecks looks at what tools need beyond their servers: some servers to use, and a
+// model that knows how to call tools.
+func (s *Server) toolGeneralChecks(u *store.User) []mcp.Check {
+	var out []mcp.Check
+	add := func(status, name, detail, fix string) {
+		out = append(out, mcp.Check{Name: name, Status: status, Detail: detail, Fix: fix})
+	}
+	cfgs := s.MCP.Configs()
+	on, shared := 0, 0
+	for _, c := range cfgs {
+		if c.Enabled {
+			on++
+			if c.Everyone {
+				shared++
+			}
+		}
+	}
+	switch {
+	case len(cfgs) == 0:
+		add("fail", "Tool servers", "There are no tool servers yet.", "Press Add and pick some, like Web search or the Calculator.")
+	case on == 0:
+		add("fail", "Tool servers", "Every tool server is turned off.", "Turn on the ones you want with the switch on their cards.")
+	default:
+		add("ok", "Tool servers", fmt.Sprintf("%d of %d tool servers are turned on.", on, len(cfgs)), "")
+		if shared == 0 {
+			add("info", "Shared with everyone", "None of them are shared, so only admins have tools.", "To let others use one, press Edit on it and tick “Everyone with an account can use it”.")
+		}
+	}
+	mod := s.resolveModel("", true)
+	if mod == nil {
+		add("warn", "Model", "There's no model to try tools with yet.", "Download one under Models → Free models. Qwen 3.5, gpt-oss, Mistral Small 3.2 and Gemma 4 use tools well.")
+		return out
+	}
+	info, err := models.ReadGGUF(mod.Path)
+	switch {
+	case err != nil:
+		add("info", "Model", "Couldn't read "+mod.Name+" to see whether it can use tools: "+err.Error()+".", "")
+	case info.Tools:
+		add("ok", "Model", mod.Name+" (the model for new chats) knows how to use tools.", "")
+	default:
+		var good []string
+		if list, err := s.St.ListModels(); err == nil {
+			for _, m := range list {
+				if m.ID == mod.ID {
+					continue
+				}
+				if i, err := models.ReadGGUF(m.Path); err == nil && i.Tools && !i.Pooling {
+					good = append(good, m.Name)
+				}
+			}
+		}
+		fix := "Use a model trained for tools, like Qwen 3.5, gpt-oss, Mistral Small 3.2 or Gemma 4 (Models → Free models)."
+		if len(good) > 0 {
+			fix = "Pick one of your models that can, in the chat's model menu: " + strings.Join(good, ", ") + "."
+		}
+		add("fail", "Model", mod.Name+" (the model for new chats) wasn't made to use tools, so it answers without them.", fix)
+	}
+	add("info", "In each chat", "The wrench button next to the message box turns tools on or off for that chat.", "If a chat isn't using tools, check that the wrench is on.")
+	return out
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request, u *store.User) {

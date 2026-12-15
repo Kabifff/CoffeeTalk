@@ -405,9 +405,35 @@ func (m *Manager) SearchHub(ctx context.Context, q, sortBy string) ([]HubModel, 
 		}
 		out = append(out, HubModel{Repo: r.ID, Author: author, Downloads: r.Downloads, Likes: r.Likes, Updated: r.LastModified, Gated: g,
 			License: firstString(r.CardData.License), BaseModel: firstString(r.CardData.BaseModel), Pipeline: r.Pipeline,
-			Params: r.GGUF.Total, Arch: r.GGUF.Arch, Context: r.GGUF.Context, Tags: hubTags(r.ID, r.Pipeline, r.Tags)})
+			Params: hubParams(r.ID, r.GGUF.Total), Arch: r.GGUF.Arch, Context: r.GGUF.Context, Tags: hubTags(r.ID, r.Pipeline, r.Tags)})
 	}
 	return out, nil
+}
+
+var sizeInName = regexp.MustCompile(`(?i)(?:^|[-_ .])(?:(\d+)x)?(\d+(?:\.\d+)?)([bm])(?:[-_ .]|$)`)
+
+// hubParams works out a model's number of weights: from its name when it says (like "Qwen3-8B"
+// or "Mixtral-8x7B"), since Hugging Face's own count looks at just one file, which may be a
+// picture reader or a helper model. Below 100 million is taken as such a mix-up.
+func hubParams(repo string, total int64) int64 {
+	name := repo[strings.LastIndex(repo, "/")+1:]
+	if m := sizeInName.FindStringSubmatch(name); m != nil {
+		var n float64
+		fmt.Sscan(m[2], &n)
+		if m[1] != "" {
+			var k float64
+			fmt.Sscan(m[1], &k)
+			n *= k
+		}
+		if strings.EqualFold(m[3], "m") {
+			return int64(n * 1e6)
+		}
+		return int64(n * 1e9)
+	}
+	if total >= 1e8 {
+		return total
+	}
+	return 0
 }
 
 // firstString reads a model card field that may be a string or a list of strings.
