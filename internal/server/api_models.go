@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Kabifff/CoffeeTalk/internal/desktop"
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
@@ -305,7 +306,7 @@ func (s *Server) handleEngineLimits(w http.ResponseWriter, r *http.Request, u *s
 // --- settings ---
 
 // Settings an admin may read and change. Secrets are write-only.
-var publicSettings = []string{"accounts.signup", "accounts.twoStep", "chat.systemPrompt", "models.default", "api.ollamaLocal"}
+var publicSettings = []string{"accounts.signup", "accounts.twoStep", "chat.systemPrompt", "models.default", "api.ollamaLocal", "api.cors"}
 var secretSettings = []string{"hf.token"}
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -319,7 +320,25 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *st
 	out["dataDir"] = s.Opts.DataDir
 	out["tempDir"] = s.Opts.TempDir
 	out["listen"] = s.Opts.Listen
+	out["canStartAtLogin"] = desktop.CanStartAtLogin && !s.Opts.Mobile
+	out["startAtLogin"] = desktop.StartAtLogin()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handleStartAtLogin turns starting CoffeeTalk (in the tray) when you sign in to Windows on or off.
+func (s *Server) handleStartAtLogin(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := desktop.SetStartAtLogin(in.On); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"startAtLogin": desktop.StartAtLogin()})
 }
 
 func defaultSetting(k string) string {

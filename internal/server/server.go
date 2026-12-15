@@ -183,6 +183,7 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/engine/limits", s.admin(s.handleEngineLimits))
 	m.HandleFunc("GET /api/admin/settings", s.admin(s.handleGetSettings))
 	m.HandleFunc("PUT /api/admin/settings", s.admin(s.handlePutSettings))
+	m.HandleFunc("PUT /api/admin/start-at-login", s.admin(s.handleStartAtLogin))
 	m.HandleFunc("GET /api/admin/users", s.admin(s.handleListUsers))
 	m.HandleFunc("GET /api/admin/sign-ins", s.admin(s.handleSignIns))
 	m.HandleFunc("POST /api/admin/users", s.admin(s.handleCreateUser))
@@ -271,8 +272,44 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		if s.cors(w, r) {
+			return // a browser asking first; answered
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// cors lets web pages on other sites use the model APIs (OpenAI-, LM Studio- and Ollama-style)
+// when an admin allows it, like LM Studio's "Enable CORS" and Ollama's OLLAMA_ORIGINS. Only those
+// APIs: CoffeeTalk's own (accounts, chats, settings) never answer other sites, which is what keeps
+// them safe from other websites (see fromCoffeeTalk). Sign-in cookies aren't shared either. It
+// reports true when it has answered a browser's preflight request.
+func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || !isModelAPI(r.URL.Path) || s.St == nil {
+		return false
+	}
+	allowed := strings.TrimSpace(s.St.GetSetting("api.cors", ""))
+	ok := allowed == "*"
+	for _, o := range strings.FieldsFunc(allowed, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		if strings.EqualFold(strings.TrimSuffix(o, "/"), origin) {
+			ok = true
+		}
+	}
+	if !ok {
+		return false
+	}
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", origin)
+	h.Add("Vary", "Origin")
+	if r.Method == http.MethodOptions {
+		h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Key, Anthropic-Version, OpenAI-Organization")
+		h.Set("Access-Control-Max-Age", "600")
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
 }
 
 // fromCoffeeTalk reports whether a request that changes something came from CoffeeTalk's own page

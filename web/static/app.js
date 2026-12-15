@@ -2755,15 +2755,73 @@
           }) }, 'Save')));
     };
     page('Assistants', assistantTabs('assistants'),
-      sectionTitle('Your assistants', h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
+      sectionTitle('Your assistants', h('button', { class: 'btn', onclick: () => importAssistants() }, 'Import'), h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
       h('p', { class: 'hint' }, 'Assistants are saved instructions, like a coffee-roasting coach or a Norwegian tutor. They’re private to your account.'),
       state.assistants.length ? h('div', { class: 'grid' }, state.assistants.map((a) => h('div', { class: 'card model-card' },
         h('div', { style: { fontSize: '2rem' } }, a.emoji || '🤖'), h('h3', { style: { margin: 0 } }, a.name),
         a.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit')))))
+        h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit'),
+          a.locked ? null : h('button', { class: 'btn small ghost', title: tr('Save as a preset file (opens in LM Studio too)'), onclick: () => exportAssistant(a) }, icon('down'), 'Export')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
   }
 
+  // Assistants as preset files, in LM Studio's preset format (so LM Studio can open them) with
+  // CoffeeTalk's own details alongside. Import reads both, and a list of them.
+  const LMS_KEYS = { temperature: 'llm.prediction.temperature', top_k: 'llm.prediction.topKSampling', top_p: 'llm.prediction.topPSampling',
+    min_p: 'llm.prediction.minPSampling', repeat_penalty: 'llm.prediction.repeatPenalty', max_tokens: 'llm.prediction.maxPredictedTokens',
+    stop: 'llm.prediction.stopStrings', seed: 'llm.prediction.seed' };
+  const CHECKED = new Set(['top_p', 'min_p', 'repeat_penalty', 'max_tokens']);
+  function exportAssistant(a) {
+    let params = {};
+    try { params = JSON.parse(a.params || '{}'); } catch (_) { /* ignore */ }
+    const fields = [{ key: 'llm.prediction.systemPrompt', value: a.instructions || '' }];
+    for (const [k, key] of Object.entries(LMS_KEYS)) if (params[k] !== undefined) fields.push({ key, value: CHECKED.has(k) ? { checked: true, value: params[k] } : params[k] });
+    const slug = (a.name || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'assistant';
+    const preset = { identifier: '@local:' + slug, name: a.name, changed: false, operation: { fields }, load: { fields: [] },
+      coffeetalk: { version: 1, name: a.name, emoji: a.emoji, instructions: a.instructions, model: a.model, params } };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' }));
+    const link = h('a', { href: url, download: slug + '.preset.json' });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  function presetToAssistant(j) {
+    if (j.coffeetalk) { const c = j.coffeetalk; return { name: c.name || j.name, emoji: c.emoji || '🤖', instructions: c.instructions || '', model: c.model || '', params: JSON.stringify(c.params || {}) }; }
+    const fields = (j.operation && j.operation.fields) || [];
+    const byKey = Object.fromEntries(fields.map((f) => [f.key, f.value]));
+    const params = {};
+    for (const [k, key] of Object.entries(LMS_KEYS)) {
+      let v = byKey[key];
+      if (v && typeof v === 'object' && !Array.isArray(v)) { if (v.checked === false) continue; v = v.value; }
+      if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) params[k] = v;
+    }
+    const ins = byKey['llm.prediction.systemPrompt'] || j.instructions || j.system || '';
+    if (!ins && !Object.keys(params).length && !j.name) return null;
+    return { name: j.name || 'Imported assistant', emoji: j.emoji || '🤖', instructions: ins, model: j.model || '', params: JSON.stringify(params) };
+  }
+  function importAssistants() {
+    const file = h('input', { type: 'file', accept: '.json,application/json', multiple: true });
+    const ta = h('textarea', { class: 'input mono', rows: 8, placeholder: '{ "name": "…", "operation": { "fields": [ … ] } }' });
+    const d = dialog(h('h2', {}, 'Import assistants'),
+      h('p', { class: 'hint' }, 'Pick preset files saved from CoffeeTalk or LM Studio (LM Studio keeps them in its “config-presets” folder), or paste one.'),
+      file, h('div', { style: { margin: '.6rem 0' } }, ta),
+      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const texts = [];
+          for (const f of file.files) texts.push(await f.text());
+          if (ta.value.trim()) texts.push(ta.value);
+          let n = 0;
+          for (const t of texts) {
+            let j;
+            try { j = JSON.parse(t); } catch (e) { throw new Error(tr('That isn’t valid JSON: {0}', e.message)); }
+            for (const one of Array.isArray(j) ? j : [j]) {
+              const a = presetToAssistant(one);
+              if (a) { await api('POST', '/api/assistants', a); n++; }
+            }
+          }
+          if (!n) throw new Error('No assistants found in that.');
+          d.close(); toast(tr('Imported {0}', n), 'good'); showAssistants();
+        }) }, 'Import')));
+  }
   function assistantTabs(on) {
     return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge']].map(([id, label, href]) =>
       h('button', { class: on === id ? 'on' : '', role: 'tab', 'aria-selected': String(on === id), onclick: () => { location.hash = href; } }, label)));
@@ -3966,14 +4024,29 @@
     prompt.value = s['chat.systemPrompt'] || '';
     const hf = h('input', { class: 'input', type: 'password', placeholder: s['hf.token.set'] ? 'Saved — paste a new one to replace it' : 'hf_…' });
     const ollama = h('input', { type: 'checkbox', checked: s['api.ollamaLocal'] === '1' });
+    const corsMode = s['api.cors'] === '*' ? '*' : s['api.cors'] ? 'list' : '';
+    const cors = h('select', { class: 'input' }, [['', 'Off: only apps, not web pages on other sites'], ['list', 'Only the sites I list'], ['*', 'Any website (careful)']].map(([v, l]) => h('option', { value: v }, l)));
+    cors.value = corsMode;
+    const corsList = h('textarea', { class: 'input mono', rows: 2, placeholder: 'https://my-web-app.example.com' });
+    corsList.value = corsMode === 'list' ? s['api.cors'] : '';
+    const corsBox = h('div', {}, field('Sites (one per line)', corsList));
+    const syncCors = () => { corsBox.hidden = cors.value !== 'list'; };
+    cors.addEventListener('change', syncCors); syncCors();
+    const login = h('input', { type: 'checkbox', checked: !!s.startAtLogin });
+    login.addEventListener('change', safe(async () => { const r = await api('PUT', '/api/admin/start-at-login', { on: login.checked }); login.checked = r.startAtLogin; toast('Saved', 'good'); }));
     box.replaceChildren(h('div', { class: 'card' },
+      s.canStartAtLogin ? [h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, login, 'Start CoffeeTalk when I sign in to Windows'),
+        h('p', { class: 'hint' }, 'It starts in the tray, so your phone, watch and other apps can reach it without opening it first.')] : null,
       field('Default instructions for every new chat', prompt),
       field('Hugging Face token (optional)', hf, 'Only needed for models that ask you to accept a license on huggingface.co first.'),
       h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, ollama, 'Let apps on this computer use the Ollama-style API without a key'),
       h('p', { class: 'hint' }, tr('Apps made for Ollama can connect to'), ' ', h('code', {}, location.origin), tr('. From other devices they need an API key.')),
+      field('Web pages on other sites using the model APIs (CORS)', cors, 'Like LM Studio’s “Enable CORS”: lets a web app in your browser use your models through the OpenAI-, LM Studio- and Ollama-style APIs. Your chats and settings stay closed to other sites either way.'),
+      corsBox,
       h('dl', { class: 'kv' }, h('dt', {}, 'Data folder'), h('dd', {}, s.dataDir), h('dt', {}, 'Temporary files'), h('dd', {}, s.tempDir || ''), h('dt', {}, 'Listening on'), h('dd', {}, s.listen)),
       h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
-        const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0' };
+        const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0',
+          'api.cors': cors.value === '*' ? '*' : cors.value === 'list' ? corsList.value.split(/[\s,]+/).filter(Boolean).join('\n') : '' };
         if (hf.value) body['hf.token'] = hf.value;
         await api('PUT', '/api/admin/settings', body); toast('Saved', 'good'); hf.value = '';
       }) }, 'Save'))));

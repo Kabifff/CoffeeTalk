@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/config"
+	"github.com/Kabifff/CoffeeTalk/internal/desktop"
 	"github.com/Kabifff/CoffeeTalk/internal/storage"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
@@ -31,6 +32,9 @@ func uninstallCleanup(opts config.Options) {
 		if err != nil {
 			log.Printf("%s: %v", what, err)
 		}
+	}
+	if desktop.StartAtLogin() {
+		report("starting with Windows", desktop.SetStartAtLogin(false))
 	}
 	// The app window's browser helpers and the engines can hold files open for a few seconds
 	// after CoffeeTalk is closed, so each folder gets a few tries.
