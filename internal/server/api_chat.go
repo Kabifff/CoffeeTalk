@@ -905,7 +905,7 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 		var chunk struct {
 			Choices []struct {
 				FinishReason string `json:"finish_reason"`
-				Delta struct {
+				Delta        struct {
 					Content          string `json:"content"`
 					ReasoningContent string `json:"reasoning_content"`
 					ToolCalls        []struct {
