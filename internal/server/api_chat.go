@@ -891,6 +891,7 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 	var calls []*partial
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 8<<20)
+	complete := false
 	for sc.Scan() {
 		line := sc.Text()
 		if !strings.HasPrefix(line, "data:") {
@@ -898,11 +899,13 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 		}
 		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
 		if data == "[DONE]" {
+			complete = true
 			break
 		}
 		var chunk struct {
 			Choices []struct {
-				Delta struct {
+				FinishReason string `json:"finish_reason"`
+				Delta        struct {
 					Content          string `json:"content"`
 					ReasoningContent string `json:"reasoning_content"`
 					ToolCalls        []struct {
@@ -933,6 +936,7 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 			return res, errors.New(chunk.Error.Message)
 		}
 		for _, ch := range chunk.Choices {
+			complete = complete || ch.FinishReason != ""
 			if ch.Delta.ReasoningContent != "" {
 				emit("reasoning", ch.Delta.ReasoningContent)
 			}
@@ -976,6 +980,9 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 	}
 	if err := sc.Err(); err != nil {
 		return res, err
+	}
+	if !complete {
+		return res, fmt.Errorf("the engine disconnected before finishing its reply: %w", io.ErrUnexpectedEOF)
 	}
 	return res, nil
 }
