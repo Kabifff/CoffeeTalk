@@ -33,19 +33,64 @@ func (s *Server) handleUpdateStatus(w http.ResponseWriter, r *http.Request, u *s
 	writeJSON(w, http.StatusOK, s.Update.Status())
 }
 
+// handleUpdateMode saves which update steps happen by themselves: {"autoCheck", "autoDownload",
+// "autoInstall"} (each opt-in), or the older {"mode": "auto"|"ask"|"off"}.
 func (s *Server) handleUpdateMode(w http.ResponseWriter, r *http.Request, u *store.User) {
 	var in struct {
-		Mode string `json:"mode"`
+		Mode         string `json:"mode"`
+		AutoCheck    *bool  `json:"autoCheck"`
+		AutoDownload *bool  `json:"autoDownload"`
+		AutoInstall  *bool  `json:"autoInstall"`
 	}
 	if err := readJSON(r, &in); err != nil || s.Update == nil {
 		writeErr(w, http.StatusBadRequest, "which setting?")
 		return
 	}
-	if err := s.Update.SetMode(in.Mode); err != nil {
+	var err error
+	if in.AutoCheck != nil || in.AutoDownload != nil || in.AutoInstall != nil {
+		c, d, i, _ := s.Update.Auto()
+		if in.AutoCheck != nil {
+			c = *in.AutoCheck
+			if !c { // no checking means nothing else can happen by itself either
+				d, i = false, false
+			}
+		}
+		if in.AutoDownload != nil {
+			d = *in.AutoDownload
+			if !d {
+				i = false
+			}
+		}
+		if in.AutoInstall != nil {
+			i = *in.AutoInstall
+		}
+		err = s.Update.SetAuto(c, d, i)
+	} else {
+		err = s.Update.SetMode(in.Mode)
+	}
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Update.Status())
+}
+
+// handleUpdateDownload downloads the update and checks it, without installing it; Install now
+// (or automatic installing) puts it in place later.
+func (s *Server) handleUpdateDownload(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if s.Update == nil || !s.Update.Status().CanInstall {
+		writeErr(w, http.StatusBadRequest, "this copy of CoffeeTalk can't update itself; download the new version from GitHub")
+		return
+	}
+	st := s.Update.Status()
+	if !st.Available {
+		writeErr(w, http.StatusBadRequest, "CoffeeTalk is already up to date")
+		return
+	}
+	if st.State != "ready" && st.State != "downloading" {
+		go func() { _ = s.Update.Download(context.Background()) }()
+	}
+	writeJSON(w, http.StatusAccepted, s.Update.Status())
 }
 
 func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request, u *store.User) {

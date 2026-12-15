@@ -95,6 +95,7 @@ type Runner struct {
 	cmd       *exec.Cmd
 	exited    chan struct{}
 	logs      *tail
+	idle      time.Duration // this model's own unload time (0: the engine's; negative: never)
 }
 
 // Base is the runner's local URL.
@@ -472,6 +473,39 @@ type ModelSettings struct {
 	KeepInRAM bool   `json:"keepInRam"` // lock the model in memory so Windows never pages it out
 	Draft     string `json:"draft"`     // a small model of the same family that drafts words (speculative decoding)
 	Embedding bool   `json:"embedding"` // an embedding model, for search and document apps
+	// More of LM Studio's load options:
+	Threads      int     `json:"threads,omitempty"`      // processor threads (0: the engine decides)
+	Batch        int     `json:"batch,omitempty"`        // words read at once while reading a question
+	RopeBase     float64 `json:"ropeBase,omitempty"`     // RoPE frequency base (stretches the context)
+	RopeScale    float64 `json:"ropeScale,omitempty"`    // RoPE frequency scale
+	CPUMoE       int     `json:"cpuMoe,omitempty"`       // mixture-of-experts layers kept on the processor (-1: all)
+	NoKVOffload  bool    `json:"noKvOffload,omitempty"`  // keep the conversation memory in computer memory
+	NoMmap       bool    `json:"noMmap,omitempty"`       // read the whole file in instead of mapping it
+	ContextShift bool    `json:"contextShift,omitempty"` // when the conversation is full, drop the oldest words
+	ChatTemplate string  `json:"chatTemplate,omitempty"` // a Jinja template to use instead of the model's own
+	// IdleMinutes unloads this model after so long unused: 0 follows Settings → Engine, -1 never.
+	IdleMinutes int `json:"idleMinutes,omitempty"`
+}
+
+// tuningArgs turns the extra load options into llama-server flags, leaving out any the person
+// already gave under "Extra llama.cpp options".
+func tuningArgs(set ModelSettings, extra []string, templateFile string) []string {
+	var args []string
+	add := func(on bool, flags []string, names ...string) {
+		if on && !hasFlag(extra, names...) {
+			args = append(args, flags...)
+		}
+	}
+	add(set.Threads > 0, []string{"-t", strconv.Itoa(set.Threads)}, "-t", "--threads")
+	add(set.Batch > 0, []string{"-b", strconv.Itoa(set.Batch)}, "-b", "--batch-size")
+	add(set.RopeBase > 0, []string{"--rope-freq-base", strconv.FormatFloat(set.RopeBase, 'f', -1, 64)}, "--rope-freq-base")
+	add(set.RopeScale > 0, []string{"--rope-freq-scale", strconv.FormatFloat(set.RopeScale, 'f', -1, 64)}, "--rope-freq-scale")
+	add(set.CPUMoE < 0, []string{"--cpu-moe"}, "--cpu-moe", "-cmoe", "--n-cpu-moe", "-ncmoe")
+	add(set.CPUMoE > 0, []string{"--n-cpu-moe", strconv.Itoa(set.CPUMoE)}, "--cpu-moe", "-cmoe", "--n-cpu-moe", "-ncmoe")
+	add(set.NoKVOffload, []string{"-nkvo"}, "-nkvo", "--no-kv-offload")
+	add(set.ContextShift, []string{"--context-shift"}, "--context-shift", "--no-context-shift")
+	add(templateFile != "", []string{"--chat-template-file", templateFile}, "--chat-template", "--chat-template-file")
+	return args
 }
 
 // ParseSettings reads a model's settings JSON.
@@ -699,6 +733,18 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 			}
 		}
 	}
+	tmpl := ""
+	if strings.TrimSpace(set.ChatTemplate) != "" {
+		tmpl = filepath.Join(m.Dir, "templates", model.ID+".jinja")
+		if err := os.MkdirAll(filepath.Dir(tmpl), 0o755); err == nil {
+			if os.WriteFile(tmpl, []byte(set.ChatTemplate), 0o644) != nil {
+				tmpl = ""
+			}
+		} else {
+			tmpl = ""
+		}
+	}
+	args = append(args, tuningArgs(set, extra, tmpl)...)
 	args = append(args, extra...)
 	if m.FixedBinary == "" && !hasDevice(extra) {
 		if dev := pickDevices(m.Devices()); dev != "" {
@@ -712,6 +758,9 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 	// piece by piece in a scattered order, which on a spinning disk crawls along at a few MB/s:
 	// a 15 GB model then takes the best part of an hour to load. Plain reads take minutes.
 	// (Not on Android, where mapping keeps memory use down.)
+	if set.NoMmap && !set.KeepInRAM && !hasLoadMode(extra) && !hasFlag(extra, "--no-mmap", "--mmap") && (m.FixedBinary != "" || !supportsLoadMode(bin)) {
+		args = append(args, "--no-mmap")
+	}
 	if m.FixedBinary == "" && !hasLoadMode(extra) && supportsLoadMode(bin) {
 		if set.KeepInRAM {
 			args = append(args, "-lm", "mlock")
@@ -732,7 +781,8 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 		return nil, fmt.Errorf("couldn't start the engine: %w", err)
 	}
 	proc.NoThrottle(cmd.Process.Pid) // full speed even with CoffeeTalk minimized
-	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), Embedding: set.Embedding, cmd: cmd, exited: make(chan struct{}), logs: logs}
+	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), Embedding: set.Embedding, cmd: cmd, exited: make(chan struct{}), logs: logs,
+		idle: time.Duration(set.IdleMinutes) * time.Minute}
 	go func() {
 		werr := cmd.Wait()
 		close(r.exited)
@@ -846,7 +896,12 @@ func (m *Manager) reaper() {
 	for range time.Tick(30 * time.Second) {
 		m.mu.Lock()
 		for id, r := range m.runners {
-			if m.IdleTimeout > 0 && time.Since(r.LastUsed) > m.IdleTimeout {
+			// A model's own setting wins over Settings → Engine (negative: never unload it).
+			limit := m.IdleTimeout
+			if r.idle != 0 {
+				limit = r.idle
+			}
+			if limit > 0 && time.Since(r.LastUsed) > limit {
 				m.stopLocked(id)
 			}
 		}

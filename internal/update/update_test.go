@@ -174,3 +174,41 @@ func TestChecksumMismatchIsRefused(t *testing.T) {
 		t.Fatal("should report an error")
 	}
 }
+
+func TestAutomaticUpdatesAreOptIn(t *testing.T) {
+	st := &memSettings{m: map[string]string{}}
+	m := &Manager{st: st, kick: make(chan struct{}, 1)}
+	if c, d, i, chosen := m.Auto(); c || d || i || chosen {
+		t.Fatalf("a new copy should do nothing by itself until asked: %v %v %v %v", c, d, i, chosen)
+	}
+	if m.Mode() != "off" {
+		t.Fatalf("mode = %q, want off", m.Mode())
+	}
+	// Copies that chose under the older single setting keep their choice.
+	st.m["update.mode"] = "auto"
+	if c, d, i, chosen := m.Auto(); !c || !d || !i || !chosen {
+		t.Fatal("an older \"auto\" choice should keep installing by itself")
+	}
+	st.m["update.mode"] = "ask"
+	if c, d, i, _ := m.Auto(); !c || d || i {
+		t.Fatal("an older \"ask\" choice should only check")
+	}
+	// Installing needs downloading, which needs checking.
+	if err := m.SetAuto(false, false, true); err != nil {
+		t.Fatal(err)
+	}
+	if c, d, i, _ := m.Auto(); !c || !d || !i {
+		t.Fatal("turning on installing should turn on the steps before it")
+	}
+	if err := m.SetAuto(true, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if m.Mode() != "ask" {
+		t.Fatalf("mode = %q, want ask", m.Mode())
+	}
+	// A broken combination saved by hand still can't install without checking.
+	st.m["update.autoCheck"], st.m["update.autoDownload"], st.m["update.autoInstall"] = "0", "1", "1"
+	if _, d, i, _ := m.Auto(); d || i {
+		t.Fatal("nothing should download or install without checking")
+	}
+}

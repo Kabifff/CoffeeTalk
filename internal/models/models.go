@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -268,7 +269,7 @@ func (m *Manager) Delete(id string) error {
 	if err != nil {
 		return err
 	}
-	if mod.Source == "catalog" || mod.Source == "huggingface" {
+	if (mod.Source == "catalog" || mod.Source == "huggingface") && !m.pathShared(mod) {
 		inModels := func(p string) bool {
 			rel, err := filepath.Rel(m.Dir, p)
 			return err == nil && !strings.HasPrefix(rel, "..")
@@ -305,15 +306,63 @@ func (m *Manager) mmprojShared(mod *store.Model) bool {
 	return false
 }
 
+// pathShared says whether another installed model (a copy with other settings) uses the same file.
+func (m *Manager) pathShared(mod *store.Model) bool {
+	list, _ := m.st.ListModels()
+	for _, o := range list {
+		if o.ID != mod.ID && o.Path == mod.Path {
+			return true
+		}
+	}
+	return false
+}
+
+// Copy makes another entry for the same model file under a new name, with its own settings (like
+// `ollama cp`): for example the same model with a longer conversation memory. Nothing is copied
+// on disk, and the file stays until the last entry using it is removed.
+func (m *Manager) Copy(id, name string) (*store.Model, error) {
+	src, err := m.st.GetModel(id)
+	if err != nil {
+		return nil, errors.New("model not found")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = src.Name + " (copy)"
+	}
+	slug := strings.Trim(regexp.MustCompile(`[^a-z0-9._-]+`).ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if slug == "" {
+		slug = "copy"
+	}
+	newID := slug
+	for i := 2; ; i++ {
+		if _, err := m.st.GetModel(newID); err != nil {
+			break
+		}
+		newID = fmt.Sprintf("%s-%d", slug, i)
+	}
+	c := *src
+	c.ID, c.Name, c.AddedAt = newID, name, time.Now().Unix()
+	return &c, m.st.SaveModel(&c)
+}
+
 // --- Hugging Face search ---
 
-// HubModel is a search result from Hugging Face.
+// HubModel is a search result from Hugging Face, with enough about it to show the same kind of
+// card as the free models list: who made it, what it can do, about how big it is and its license.
 type HubModel struct {
-	Repo      string `json:"repo"`
-	Downloads int64  `json:"downloads"`
-	Likes     int64  `json:"likes"`
-	Updated   string `json:"updated"`
-	Gated     bool   `json:"gated"`
+	Repo      string   `json:"repo"`
+	Author    string   `json:"author"`
+	Downloads int64    `json:"downloads"`
+	Likes     int64    `json:"likes"`
+	Updated   string   `json:"updated"`
+	Gated     bool     `json:"gated"`
+	License   string   `json:"license,omitempty"`
+	Pipeline  string   `json:"pipeline,omitempty"`  // e.g. image-text-to-text (it sees pictures)
+	BaseModel string   `json:"baseModel,omitempty"` // the original model these files were made from
+	Params    int64    `json:"params,omitempty"`    // number of weights, from the GGUF header
+	Arch      string   `json:"arch,omitempty"`
+	Context   int64    `json:"context,omitempty"` // longest conversation it was trained for, in tokens
+	Tags      []string `json:"tags"`
 }
 
 // HubFile is a .gguf file inside a repository (split files are grouped).
@@ -344,16 +393,39 @@ func (m *Manager) hubGet(ctx context.Context, path string, v any) error {
 	return json.NewDecoder(resp.Body).Decode(v)
 }
 
-// SearchHub finds GGUF models on Hugging Face, most downloaded first.
-func (m *Manager) SearchHub(ctx context.Context, q string) ([]HubModel, error) {
+// HubSorts are the orders Hugging Face search results can come in.
+var HubSorts = map[string]string{"downloads": "downloads", "trending": "trendingScore", "likes": "likes", "updated": "lastModified"}
+
+// SearchHub finds GGUF models on Hugging Face, most downloaded first unless sort says otherwise
+// (downloads, trending, likes or updated).
+func (m *Manager) SearchHub(ctx context.Context, q, sortBy string) ([]HubModel, error) {
 	var raw []struct {
-		ID           string `json:"id"`
-		Downloads    int64  `json:"downloads"`
-		Likes        int64  `json:"likes"`
-		LastModified string `json:"lastModified"`
-		Gated        any    `json:"gated"`
+		ID           string   `json:"id"`
+		Author       string   `json:"author"`
+		Downloads    int64    `json:"downloads"`
+		Likes        int64    `json:"likes"`
+		LastModified string   `json:"lastModified"`
+		Gated        any      `json:"gated"`
+		Pipeline     string   `json:"pipeline_tag"`
+		Tags         []string `json:"tags"`
+		CardData     struct {
+			License   any `json:"license"`
+			BaseModel any `json:"base_model"`
+		} `json:"cardData"`
+		GGUF struct {
+			Total   int64  `json:"total"`
+			Arch    string `json:"architecture"`
+			Context int64  `json:"context_length"`
+		} `json:"gguf"`
 	}
-	v := url.Values{"filter": {"gguf"}, "sort": {"downloads"}, "direction": {"-1"}, "limit": {"40"}}
+	field := HubSorts[sortBy]
+	if field == "" {
+		field = "downloads"
+	}
+	v := url.Values{"filter": {"gguf"}, "sort": {field}, "direction": {"-1"}, "limit": {"40"}}
+	for _, e := range []string{"author", "downloads", "likes", "lastModified", "gated", "pipeline_tag", "tags", "cardData", "gguf"} {
+		v.Add("expand[]", e)
+	}
 	if q = strings.TrimSpace(q); q != "" {
 		v.Set("search", q)
 	}
@@ -366,9 +438,113 @@ func (m *Manager) SearchHub(ctx context.Context, q string) ([]HubModel, error) {
 		if s, ok := r.Gated.(string); ok && s != "" && s != "false" {
 			g = true
 		}
-		out = append(out, HubModel{Repo: r.ID, Downloads: r.Downloads, Likes: r.Likes, Updated: r.LastModified, Gated: g})
+		author := r.Author
+		if author == "" {
+			author, _, _ = strings.Cut(r.ID, "/")
+		}
+		out = append(out, HubModel{Repo: r.ID, Author: author, Downloads: r.Downloads, Likes: r.Likes, Updated: r.LastModified, Gated: g,
+			License: firstString(r.CardData.License), BaseModel: firstString(r.CardData.BaseModel), Pipeline: r.Pipeline,
+			Params: hubParams(r.ID, r.GGUF.Total), Arch: r.GGUF.Arch, Context: r.GGUF.Context, Tags: hubTags(r.ID, r.Pipeline, r.Tags)})
 	}
 	return out, nil
+}
+
+var sizeInName = regexp.MustCompile(`(?i)(?:^|[-_ .])(?:(\d+)x)?(\d+(?:\.\d+)?)([bm])(?:[-_ .]|$)`)
+
+// hubParams works out a model's number of weights: from its name when it says (like "Qwen3-8B"
+// or "Mixtral-8x7B"), since Hugging Face's own count looks at just one file, which may be a
+// picture reader or a helper model. Below 100 million is taken as such a mix-up.
+func hubParams(repo string, total int64) int64 {
+	name := repo[strings.LastIndex(repo, "/")+1:]
+	if m := sizeInName.FindStringSubmatch(name); m != nil {
+		var n float64
+		fmt.Sscan(m[2], &n)
+		if m[1] != "" {
+			var k float64
+			fmt.Sscan(m[1], &k)
+			n *= k
+		}
+		if strings.EqualFold(m[3], "m") {
+			return int64(n * 1e6)
+		}
+		return int64(n * 1e9)
+	}
+	if total >= 1e8 {
+		return total
+	}
+	return 0
+}
+
+// firstString reads a model card field that may be a string or a list of strings.
+func firstString(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case []any:
+		if len(x) > 0 {
+			s, _ := x[0].(string)
+			return s
+		}
+	}
+	return ""
+}
+
+// hubTags works out the same kinds of tags the free models list uses (sees pictures, coding,
+// reasoning, embedding) from a repository's name and Hugging Face tags.
+func hubTags(repo, pipeline string, tags []string) []string {
+	name := strings.ToLower(repo)
+	has := map[string]bool{}
+	for _, t := range tags {
+		has[strings.ToLower(t)] = true
+	}
+	out := []string{}
+	add := func(t string, yes bool) {
+		if yes {
+			out = append(out, t)
+		}
+	}
+	add("vision", pipeline == "image-text-to-text" || pipeline == "any-to-any" || has["vision"] || has["multimodal"] || strings.Contains(name, "-vl-") || strings.Contains(name, "vision"))
+	add("coding", strings.Contains(name, "coder") || strings.Contains(name, "code") || strings.Contains(name, "devstral") || has["code"])
+	add("reasoning", strings.Contains(name, "reason") || strings.Contains(name, "think") || strings.Contains(name, "-r1") || strings.Contains(name, "qwq") || strings.Contains(name, "gpt-oss") || has["reasoning"])
+	add("embedding", pipeline == "feature-extraction" || pipeline == "sentence-similarity" || strings.Contains(name, "embed"))
+	add("tools", has["tool-use"] || has["function-calling"] || has["tool_calling"])
+	add("uncensored", strings.Contains(name, "uncensored") || strings.Contains(name, "abliterat") || has["uncensored"])
+	return out
+}
+
+// HubReadme returns a repository's model card (its README), for reading before downloading.
+func (m *Manager) HubReadme(ctx context.Context, repo string) (string, error) {
+	if !safeRepo.MatchString(repo) {
+		return "", errors.New("not a repository name")
+	}
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, HFBase+"/"+repo+"/raw/main/README.md", nil)
+	req.Header.Set("User-Agent", download.UserAgent)
+	for k, val := range m.headers() {
+		req.Header.Set(k, val)
+	}
+	resp, err := hubClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("couldn't reach Hugging Face: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("Hugging Face answered %s", resp.Status)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+	if err != nil {
+		return "", err
+	}
+	text := string(b)
+	// The YAML block at the top is for machines.
+	if strings.HasPrefix(text, "---") {
+		if i := strings.Index(text[3:], "\n---"); i >= 0 {
+			text = strings.TrimLeft(text[3+i+4:], "\r\n")
+		}
+	}
+	return text, nil
 }
 
 var quantRe = regexp.MustCompile(`(?i)(UD-)?(IQ\d_[A-Z]+|Q\d_K(_[SMLX]+)?|Q\d_\d|Q\d_K_XL|MXFP4(_MOE)?|BF16|F16|F32|TQ\d_\d)`)

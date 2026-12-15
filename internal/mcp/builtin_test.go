@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -247,6 +248,9 @@ func TestPresetsAreComplete(t *testing.T) {
 			t.Fatalf("preset %+v is missing something", p)
 		}
 		seen[p.ID] = true
+		if !slices.Contains(Categories, p.Category) {
+			t.Fatalf("%s has no category (or one that isn't listed in Categories)", p.ID)
+		}
 		keys := map[string]bool{}
 		for _, in := range p.Inputs {
 			keys[in.Key] = true

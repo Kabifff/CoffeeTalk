@@ -2307,6 +2307,8 @@
       repeat_penalty: num('repeat_penalty', { step: '0.05', min: '0', max: '2' }),
       dry_multiplier: num('dry_multiplier', { step: '0.1', min: '0', max: '5', placeholder: 'off' }),
       seed: num('seed', { step: '1', placeholder: 'random' }),
+      presence_penalty: num('presence_penalty', { step: '0.1', min: '-2', max: '2', placeholder: 'off' }),
+      frequency_penalty: num('frequency_penalty', { step: '0.1', min: '-2', max: '2', placeholder: 'off' }),
     };
     const stop = h('textarea', { class: 'input', rows: 2, placeholder: 'One per line', disabled });
     stop.value = (Array.isArray(params.stop) ? params.stop : params.stop ? [params.stop] : []).join('\n');
@@ -2317,6 +2319,7 @@
         pair(field('Top P', f.top_p, 'Only the likeliest words adding up to this share'), field('Top K', f.top_k, 'Only the K likeliest words')),
         pair(field('Min P', f.min_p, 'Skip words much less likely than the best'), field('Repeat penalty', f.repeat_penalty, 'Above 1 repeats less')),
         pair(field('Repeated passages', f.dry_multiplier, 'About 0.8 stops it repeating whole sentences. Can make copying code harder.'), field('Seed', f.seed, 'The same seed gives the same reply')),
+        pair(field('New topics (presence penalty)', f.presence_penalty, 'Above 0 nudges it toward words it hasn’t used yet'), field('Fewer repeats (frequency penalty)', f.frequency_penalty, 'Above 0 uses often-repeated words less')),
         field('Stop at', stop, 'The reply ends where one of these appears')));
     const read = (p) => {
       for (const [k, input] of Object.entries(f)) { if (input.value === '') delete p[k]; else p[k] = Number(input.value); }
@@ -2336,6 +2339,19 @@
     prompt.value = c.systemPrompt || '';
     const sampling = samplingFields(params, !canWrite);
     const thinking = h('input', { type: 'checkbox', checked: params.thinking === true, disabled: !canWrite });
+    const effort = h('select', { class: 'input', disabled: !canWrite }, [['', 'The model’s usual amount'], ['low', 'A little'], ['medium', 'Medium'], ['high', 'A lot']].map(([v, l]) => h('option', { value: v }, l)));
+    effort.value = params.effort || '';
+    const fmt0 = params.format ? (params.format === 'json' ? 'json' : 'schema') : '';
+    const fmtSel = h('select', { class: 'input', disabled: !canWrite }, [['', 'Ordinary writing'], ['json', 'JSON (any shape)'], ['schema', 'JSON following a schema']].map(([v, l]) => h('option', { value: v }, l)));
+    fmtSel.value = fmt0;
+    const schema = h('textarea', { class: 'input mono', rows: 6, disabled: !canWrite, placeholder: '{\n  "type": "object",\n  "properties": { "answer": { "type": "string" } },\n  "required": ["answer"]\n}' });
+    schema.value = fmt0 === 'schema' ? (typeof params.format === 'string' ? params.format : JSON.stringify(params.format, null, 2)) : '';
+    const schemaBox = h('div', {}, field('Schema', schema, 'A JSON Schema the reply must match. Tools are off while replies are held to JSON.'));
+    const syncFmt = () => { schemaBox.hidden = fmtSel.value !== 'schema'; };
+    fmtSel.addEventListener('change', syncFmt); syncFmt();
+    const effortBox = h('div', {}, field('How much to think', effort, 'For models that take a thinking level, like gpt-oss.'));
+    const syncThink = () => { effortBox.hidden = !thinking.checked; };
+    thinking.addEventListener('change', syncThink); syncThink();
     const projSel = owner && !c.temporary ? h('select', { class: 'input' }, h('option', { value: '' }, 'No project'), state.projects.filter((p) => !p.locked).map((p) => h('option', { value: p.id, translate: 'no' }, p.name))) : null;
     if (projSel) projSel.value = c.projectId || '';
     const d = dialog(h('h2', {}, 'Chat options'),
@@ -2343,8 +2359,11 @@
       projSel && state.projects.length ? field('Project', projSel, 'Chats in a project use its instructions and files.') : null,
       h('label', { class: 'row' }, thinking, 'Use the model’s usual thinking mode'),
       h('p', { class: 'hint' }, 'Leave this off for quicker answers on supported models. Turn it on for harder questions.'),
+      effortBox,
       field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
       sampling.el,
+      h('details', { class: 'more' }, h('summary', {}, 'Reply format (structured output)'),
+        field('Replies are', fmtSel, 'JSON replies suit other programs that read them, like LM Studio’s and Ollama’s structured output.'), schemaBox),
       h('div', { class: 'row', style: { marginBottom: '1rem', flexWrap: 'wrap' } },
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export', download: '' }, icon('down'), 'Save as Markdown'),
         h('a', { class: 'btn small', href: '/api/chats/' + c.id + '/export?format=json', download: '' }, icon('down'), 'Save as JSON'),
@@ -2358,6 +2377,10 @@
         h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
         canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
           const p = sampling.read({ ...params, thinking: thinking.checked });
+          if (thinking.checked && effort.value) p.effort = effort.value; else delete p.effort;
+          if (fmtSel.value === 'json') p.format = 'json';
+          else if (fmtSel.value === 'schema') { try { p.format = JSON.parse(schema.value); } catch (e) { throw new Error(tr('The schema isn’t valid JSON: {0}', e.message)); } }
+          else delete p.format;
           state.chat = await api('PATCH', '/api/chats/' + c.id, { title: title.value, systemPrompt: prompt.value, params: p, ...(projSel ? { projectId: projSel.value } : {}) });
           d.close(); drawChat(); refreshChats(); toast('Saved', 'good');
         }) }, 'Save') : null));
@@ -2452,7 +2475,10 @@
     wrap.append(h('div', { class: 'list' }, state.models.map((m) => h('div', { class: 'list-row' },
       h('span', { class: 'dot ' + (m.loaded ? 'on' : m.loading ? 'warn' : ''), title: m.loaded ? tr('Loaded') : m.loading ? tr('Loading') : tr('Not loaded') }),
       h('div', { class: 'grow' }, h('b', {}, m.name), ' ', m.id === state.defaultModel ? h('span', { class: 'pill gold' }, 'default') : null, ' ', m.vision ? h('span', { class: 'pill river' }, 'sees pictures') : null,
-        h('div', { class: 'sub' }, fmtBytes(m.size) + ' · ' + tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source) + (m.repo ? ' · ' + m.repo : ''))),
+        ' ', m.tools ? h('span', { class: 'pill grey', title: tr('Its chat template knows how to call tools') }, 'uses tools') : null, ' ', m.thinking ? h('span', { class: 'pill brick' }, 'thinks') : null,
+        h('div', { class: 'sub' }, [fmtBytes(m.size), m.sizeLabel || (m.params ? fmtParams(m.params) : ''), m.quant, m.context ? tr('{0} tokens', m.context.toLocaleString(KPI18N.locale)) : '',
+          tr({ catalog: 'Free catalog', huggingface: 'Hugging Face', ollama: 'From Ollama', file: 'Your file' }[m.source] || m.source), m.repo].filter(Boolean).join(' · '))),
+      h('button', { class: 'btn small ghost', 'aria-label': tr('About {0}', m.name), title: tr('About {0}', m.name), onclick: () => modelInfo(m) }, 'ⓘ'),
       m.loading ? [h('span', { class: 'pill river' }, loadingText(m.loading)),
         state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : null]
       : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Unload')) : null)
@@ -2471,6 +2497,24 @@
     return wrap;
   }
 
+  // What the model's file says about it, like LM Studio's model inspector and `ollama show`.
+  async function modelInfo(m) {
+    const r = await api('GET', '/api/models/' + m.id + '/info').catch((e) => ({ error: e.message }));
+    if (r.error) { toast(r.error, 'err'); return; }
+    const i = r.info, row = (k, v) => (v || v === 0) && v !== '' ? h('div', { class: 'list-row' }, h('div', { class: 'grow' }, k), h('b', { translate: 'no' }, String(v))) : null;
+    const yes = (b) => tr(b ? 'Yes' : 'No');
+    dialog(h('h2', { translate: 'no' }, m.name),
+      h('div', { class: 'list' },
+        row(tr('Family'), i.arch), row(tr('Name in the file'), i.name), row(tr('Size'), i.sizeLabel || fmtParams(i.params)),
+        row(tr('Weights'), i.params ? i.params.toLocaleString(KPI18N.locale) : ''), row(tr('Quantization'), i.fileType),
+        row(tr('File size'), fmtBytes(r.size)), row(tr('Longest conversation it was trained for'), i.context ? tr('{0} tokens', i.context.toLocaleString(KPI18N.locale)) : ''),
+        row(tr('Layers'), i.layers), row(tr('Attention heads'), i.heads ? i.heads + (i.kvHeads && i.kvHeads !== i.heads ? ' (' + i.kvHeads + ' ' + tr('for memory') + ')' : '') : ''),
+        i.experts ? row(tr('Experts (mixture of experts)'), tr('{0}, {1} used for each word', i.experts, i.expertsUsed)) : null,
+        row(tr('Uses tools'), yes(i.tools)), row(tr('Thinks before answering'), yes(i.thinking)), row(tr('Sees pictures'), yes(r.vision)),
+        row(tr('License'), i.license), row(tr('Parts'), i.parts > 1 ? i.parts : ''), row(tr('Tokenizer'), i.tokenizer)),
+      r.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, tr('File: {0}', r.path)) : null,
+      i.chatTemplate ? h('details', {}, h('summary', {}, 'Chat template'), h('div', { class: 'code-box', style: { maxHeight: '40vh', overflow: 'auto', whiteSpace: 'pre-wrap' } }, i.chatTemplate)) : null);
+  }
   function modelSettings(m) {
     let s = {};
     try { s = JSON.parse(m.settings || '{}'); } catch (_) { /* ignore */ }
@@ -2486,6 +2530,19 @@
     const draft = opt([['', 'None']].concat(state.models.filter((x) => x.id !== m.id).map((x) => [x.id, x.name + ' · ' + fmtBytes(x.size)])), s.draft);
     const keep = h('input', { type: 'checkbox', checked: !!s.keepInRam });
     const embed = h('input', { type: 'checkbox', checked: !!s.embedding });
+    // More of LM Studio's load options.
+    const numIn = (v, attrs) => h('input', { class: 'input', type: 'number', placeholder: 'Automatic', value: v || '', ...attrs });
+    const threads = numIn(s.threads, { min: '0', step: '1' });
+    const batch = numIn(s.batch, { min: '0', step: '64' });
+    const ropeBase = numIn(s.ropeBase, { min: '0', step: 'any', placeholder: 'From the model' });
+    const ropeScale = numIn(s.ropeScale, { min: '0', step: 'any', placeholder: 'From the model' });
+    const cpuMoe = opt([['', 'None (all on the graphics card)'], ['-1', 'All of them']].concat([4, 8, 12, 16, 24, 32, 48].map((n) => [String(n), tr('{0} layers', n)])), s.cpuMoe ? String(s.cpuMoe) : '');
+    const nkvo = h('input', { type: 'checkbox', checked: !!s.noKvOffload });
+    const nommap = h('input', { type: 'checkbox', checked: !!s.noMmap });
+    const shift = h('input', { type: 'checkbox', checked: !!s.contextShift });
+    const idle = opt([['', 'As in Settings → Engine'], ['-1', 'Never'], ['5', 'After 5 minutes unused'], ['15', 'After 15 minutes unused'], ['30', 'After 30 minutes unused'], ['60', 'After 1 hour unused'], ['240', 'After 4 hours unused']], s.idleMinutes ? String(s.idleMinutes) : '');
+    const tmpl = h('textarea', { class: 'input mono', rows: 6, placeholder: 'Leave empty to use the model’s own chat template.' });
+    tmpl.value = s.chatTemplate || '';
     const d = dialog(h('h2', {}, m.name),
       field('Name', name),
       field('Memory for conversation (context, tokens)', ctx, 'Leave empty to let the engine fit it to your graphics card. Bigger remembers more but uses more memory.'),
@@ -2498,22 +2555,43 @@
         h('label', { class: 'switch' }, keep, 'Keep in memory (never moved out to disk)'),
         h('p', { class: 'hint' }, 'Stops Windows from moving parts of the model out of memory when other programs need it, so it never slows down. Needs enough free memory.'),
         h('label', { class: 'switch' }, embed, 'Embedding model'),
-        h('p', { class: 'hint' }, 'For models made to turn text into numbers (like nomic-embed-text), used by search and document apps through the API. These can’t chat.')),
+        h('p', { class: 'hint' }, 'For models made to turn text into numbers (like nomic-embed-text), used by search and document apps through the API. These can’t chat.'),
+        field('Unload this model', idle, 'Overrides Settings → Engine for this model only.')),
+      h('details', { class: 'more' }, h('summary', {}, 'Advanced (like LM Studio)'),
+        h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { style: { flex: 1 } }, field('Processor threads', threads, 'Empty lets the engine pick.')), h('div', { style: { flex: 1 } }, field('Batch size', batch, 'Words read at once from a question. Bigger reads long questions faster but uses more memory.'))),
+        field('Mixture-of-experts layers on the processor', cpuMoe, 'For models like Qwen 30B-A3B or gpt-oss: keeping some expert layers in computer memory lets a model bigger than your graphics card run at a good speed.'),
+        h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { style: { flex: 1 } }, field('RoPE frequency base', ropeBase)), h('div', { style: { flex: 1 } }, field('RoPE frequency scale', ropeScale))),
+        h('p', { class: 'hint' }, 'RoPE settings stretch how much conversation a model can follow. Only change them if the model’s page says to.'),
+        h('label', { class: 'switch' }, shift, 'When the conversation is full, forget the oldest words (rolling window)'),
+        h('p', { class: 'hint' }, 'Otherwise a reply stops when the conversation memory is full.'),
+        h('label', { class: 'switch' }, nkvo, 'Keep conversation memory in computer memory, not on the graphics card'),
+        h('p', { class: 'hint' }, 'Leaves more room on the graphics card for the model itself, but answers more slowly.'),
+        h('label', { class: 'switch' }, nommap, 'Read the whole model in when loading (don’t memory-map it)'),
+        field('Chat template (Jinja)', tmpl, 'Replaces the template in the model file, for models whose own template is broken or missing. Tool use needs a template that supports tools.')),
       field('Extra llama.cpp options', extra, 'For advanced users.'),
       h('label', { class: 'switch', style: { marginBottom: '1rem' } }, def, 'Use this model for new chats'),
       m.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, 'File: ' + m.path) : null,
       h('div', { class: 'row end' },
         h('button', { class: 'btn', onclick: async () => { const r = await api('GET', '/api/models/' + m.id + '/logs').catch(() => ({ log: '' })); dialog(h('h2', {}, 'Engine output'), h('div', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, r.log || 'Not loaded right now.')); } }, 'Engine output'),
+        h('button', { class: 'btn', onclick: () => modelInfo(m) }, 'About the model'),
+        h('button', { class: 'btn', title: tr('Another entry for the same file, with its own settings (like ollama cp)'), onclick: safe(async () => {
+          const n = await promptDialog(tr('Name for the copy'), m.name + ' ' + tr('(long memory)'));
+          if (!n) return;
+          await api('POST', '/api/models/' + m.id + '/copy', { name: n }); d.close(); toast(tr('Made {0}. It uses the same file, so it takes no extra space.', n), 'good'); showModels();
+        }) }, 'Duplicate'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: safe(async () => {
           await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim(),
-            flashAttn: fa.value, cacheType: cache.value, draft: draft.value, keepInRam: keep.checked, embedding: embed.checked } });
+            flashAttn: fa.value, cacheType: cache.value, draft: draft.value, keepInRam: keep.checked, embedding: embed.checked,
+            threads: Number(threads.value) || 0, batch: Number(batch.value) || 0, ropeBase: Number(ropeBase.value) || 0, ropeScale: Number(ropeScale.value) || 0,
+            cpuMoe: Number(cpuMoe.value) || 0, noKvOffload: nkvo.checked, noMmap: nommap.checked, contextShift: shift.checked, chatTemplate: tmpl.value.trim() ? tmpl.value : '',
+            idleMinutes: Number(idle.value) || 0 } });
           d.close(); toast('Saved. The model reloads with the new settings next time.', 'good'); showModels();
         }) }, 'Save')));
   }
 
-  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '', embedding: 'grey' };
+  const TAG_STYLE = { phone: 'river', desktop: '', vision: 'lilac', fast: 'gold', recommended: 'gold', reasoning: 'brick', coding: 'river', writing: 'lilac', big: 'brick', tools: 'grey', math: 'grey', 'open-data': '', embedding: 'grey', uncensored: 'grey' };
   const TAG_LABEL = { phone: 'phone-friendly', vision: 'sees pictures', 'open-data': 'fully open', embedding: 'for knowledge bases' };
   async function freeModels() {
     const cat = await api('GET', '/api/catalog');
@@ -2541,23 +2619,78 @@
     return h('div', {}, h('p', { class: 'hint' }, 'Hand-picked open models that are free to download and use. Sizes are for the recommended version; you can pick others under “Search Hugging Face”.'), filter, grid);
   }
 
+  // Hugging Face search, shown as the same cards as the free models list (maker, name, what it can
+  // do, about how big it is, whether it fits the graphics card, license) with LM Studio's sorting.
+  const HUB_SORTS = [['downloads', 'Most downloaded'], ['trending', 'Trending'], ['likes', 'Most liked'], ['updated', 'Recently updated']];
+  // About how big the usual 4-bit download is: GGUF files at Q4_K_M use roughly 4.8 bits a weight.
+  const hubSizeBytes = (m) => (m.params ? m.params * 0.6 : 0);
+  const prettyRepo = (repo) => { const n = repo.split('/').pop().replace(/[-_.]?gguf$/i, '').replace(/[-_]+/g, ' ').trim(); return n.charAt(0).toUpperCase() + n.slice(1); };
+  const fmtParams = (n) => (n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1) + 'B' : Math.round(n / 1e6) + 'M');
   function hubSearch() {
     const q = h('input', { class: 'input', type: 'search', placeholder: 'Search, e.g. qwen, gemma, llama, mistral, coder…' });
-    const results = h('div', { class: 'list', style: { marginTop: '1rem' } });
+    const sortSel = h('select', { class: 'input', 'aria-label': tr('Sort by') }, HUB_SORTS.map(([v, l]) => h('option', { value: v }, l)));
+    const filter = h('div', { class: 'tabs' });
+    const grid = h('div', { class: 'grid' });
+    const status = h('div');
+    let list = [], current = 'all';
+    const sizeTag = (m) => { const b = hubSizeBytes(m); return !b ? null : b < 5e9 ? 'phone' : b > 26e9 ? 'big' : 'desktop'; };
+    const tagsOf = (m) => [sizeTag(m), ...(m.tags || [])].filter(Boolean);
+    const card = (m) => {
+      const bytes = hubSizeBytes(m), gb = bytes / 1073741824;
+      const about = [m.baseModel ? tr('Made from {0}.', m.baseModel) : null,
+        m.context ? tr('Remembers up to {0} tokens of conversation.', m.context.toLocaleString(KPI18N.locale)) : null].filter(Boolean).join(' ');
+      return h('div', { class: 'card model-card' },
+        h('div', { class: 'maker' }, m.author || m.repo.split('/')[0]),
+        h('h3', { style: { margin: 0 }, title: m.repo }, prettyRepo(m.repo)),
+        h('div', { class: 'tags' }, tagsOf(m).map((t) => h('span', { class: 'pill ' + (TAG_STYLE[t] || '') }, TAG_LABEL[t] || t)),
+          m.gated ? h('span', { class: 'pill brick' }, 'needs license approval') : null, fitPill(bytes)),
+        h('p', {}, about || tr('GGUF files from {0}.', m.repo)),
+        h('div', { class: 'facts' }, bytes ? h('span', {}, 'Download ', h('b', {}, '~' + gb.toFixed(1) + ' GB')) : null,
+          bytes ? h('span', {}, 'Needs ', h('b', {}, '~' + Math.ceil(gb * 1.15 + 2) + ' GB'), ' memory') : null),
+        h('div', { class: 'facts' }, m.params ? h('span', {}, 'Size ', h('b', {}, fmtParams(m.params))) : null,
+          h('span', {}, '⬇️ ', h('b', {}, (m.downloads || 0).toLocaleString(KPI18N.locale))), h('span', {}, '♥ ', h('b', {}, (m.likes || 0).toLocaleString(KPI18N.locale))),
+          m.updated ? h('span', {}, tr('Updated {0}', new Date(m.updated).toLocaleDateString(KPI18N.locale))) : null),
+        h('div', { class: 'facts' }, h('span', {}, 'License: ', h('a', { href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, m.license || tr('see its page'))),
+          h('a', { href: '#', onclick: (ev) => { ev.preventDefault(); modelCard(m.repo); } }, 'About this model')),
+        m.installed ? h('span', { class: 'pill', style: { alignSelf: 'flex-start' } }, icon('check'), 'Installed') : null,
+        h('button', { class: 'btn primary', onclick: () => pickFiles(m.repo) }, icon('down'), m.installed ? 'Get another size' : 'Choose a size'));
+    };
+    const draw = () => {
+      const kinds = [['all', 'All'], ['phone', 'Phones & laptops'], ['desktop', 'Desktop graphics cards'], ['fits', 'Fits my graphics card'], ['vision', 'Sees pictures'], ['coding', 'Coding'], ['reasoning', 'Reasoning']];
+      filter.replaceChildren(...kinds.filter(([id]) => id !== 'fits' || gpuBytes()).map(([id, l]) =>
+        h('button', { class: current === id ? 'on' : '', onclick: () => { current = id; draw(); } }, l)));
+      const shown = list.filter((m) => current === 'all' || (current === 'fits' ? hubSizeBytes(m) && hubSizeBytes(m) < gpuBytes() * 0.85 : tagsOf(m).includes(current)));
+      grid.replaceChildren(...shown.map(card));
+      status.replaceChildren(list.length && !shown.length ? h('p', { class: 'hint' }, 'None of these match that filter. Try another, or search for something else.') : '');
+    };
     const run = safe(async () => {
-      results.replaceChildren(h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching Hugging Face…'));
-      const list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value));
-      results.replaceChildren(...(list.length ? list : []).map((m) => h('div', { class: 'list-row' },
-        h('div', { class: 'grow' }, h('b', {}, m.repo), m.gated ? h('span', { class: 'pill brick', style: { marginLeft: '.4em' } }, 'needs license approval') : null,
-          h('div', { class: 'sub' }, tr('{0} downloads · {1} likes', (m.downloads || 0).toLocaleString(), (m.likes || 0).toLocaleString()))),
-        h('a', { class: 'btn small ghost', href: 'https://huggingface.co/' + m.repo, target: '_blank', rel: 'noopener' }, icon('globe')),
-        h('button', { class: 'btn small primary', onclick: () => pickFiles(m.repo) }, 'See files'))));
-      if (!list.length) results.append(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
+      grid.replaceChildren();
+      status.replaceChildren(h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching Hugging Face…'));
+      if (!state.engine) state.engine = await api('GET', '/api/engine').catch(() => null);
+      list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value) + '&sort=' + sortSel.value);
+      draw();
+      if (!list.length) status.replaceChildren(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
     });
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+    sortSel.addEventListener('change', run);
     run();
-    return h('div', {}, h('div', { class: 'row' }, h('div', { style: { flex: 1 } }, q), h('button', { class: 'btn primary', onclick: run }, icon('search'), 'Search')),
-      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. CoffeeTalk runs any model in GGUF format. Check each model’s license on its page.'), results);
+    return h('div', {},
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } }, h('div', { style: { flex: 3, minWidth: '14em' } }, q), h('div', { style: { flex: 1, minWidth: '10em' } }, sortSel), h('button', { class: 'btn primary', onclick: run }, icon('search'), 'Search')),
+      h('p', { class: 'hint' }, 'Hugging Face hosts thousands of free models. CoffeeTalk runs any model in GGUF format. Sizes are for the usual 4-bit version; “Choose a size” shows them all. Check each model’s license on its page.'),
+      filter, status, grid);
+  }
+  // A repository's model card (README), like LM Studio shows before downloading.
+  async function modelCard(repo) {
+    const body = h('div', { class: 'md', style: { maxHeight: '60vh', overflow: 'auto' } }, h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Loading…'));
+    const d = dialog(h('h2', { translate: 'no' }, repo), body,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } },
+        h('a', { class: 'btn ghost', href: 'https://huggingface.co/' + repo, target: '_blank', rel: 'noopener' }, icon('globe'), 'Open on Hugging Face'),
+        h('button', { class: 'btn primary', onclick: () => { d.close(); pickFiles(repo); } }, icon('down'), 'Choose a size'),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+    try {
+      const r = await api('GET', '/api/hub/readme?repo=' + encodeURIComponent(repo));
+      if (r.readme) renderMD(body, r.readme); else body.replaceChildren(h('p', { class: 'hint' }, 'This model has no description on Hugging Face.'));
+    } catch (e) { body.replaceChildren(h('p', { class: 'error-text' }, e.message)); }
   }
   async function pickFiles(repo) {
     const files = await api('GET', '/api/hub/files?repo=' + encodeURIComponent(repo));
@@ -2622,15 +2755,73 @@
           }) }, 'Save')));
     };
     page('Assistants', assistantTabs('assistants'),
-      sectionTitle('Your assistants', h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
+      sectionTitle('Your assistants', h('button', { class: 'btn', onclick: () => importAssistants() }, 'Import'), h('button', { class: 'btn primary', onclick: () => edit() }, icon('plus'), 'New assistant')),
       h('p', { class: 'hint' }, 'Assistants are saved instructions, like a coffee-roasting coach or a Norwegian tutor. They’re private to your account.'),
       state.assistants.length ? h('div', { class: 'grid' }, state.assistants.map((a) => h('div', { class: 'card model-card' },
         h('div', { style: { fontSize: '2rem' } }, a.emoji || '🤖'), h('h3', { style: { margin: 0 } }, a.name),
         a.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : h('p', {}, (a.instructions || '').slice(0, 160) + ((a.instructions || '').length > 160 ? '…' : '')),
-        h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit')))))
+        h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit'),
+          a.locked ? null : h('button', { class: 'btn small ghost', title: tr('Save as a preset file (opens in LM Studio too)'), onclick: () => exportAssistant(a) }, icon('down'), 'Export')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
   }
 
+  // Assistants as preset files, in LM Studio's preset format (so LM Studio can open them) with
+  // CoffeeTalk's own details alongside. Import reads both, and a list of them.
+  const LMS_KEYS = { temperature: 'llm.prediction.temperature', top_k: 'llm.prediction.topKSampling', top_p: 'llm.prediction.topPSampling',
+    min_p: 'llm.prediction.minPSampling', repeat_penalty: 'llm.prediction.repeatPenalty', max_tokens: 'llm.prediction.maxPredictedTokens',
+    stop: 'llm.prediction.stopStrings', seed: 'llm.prediction.seed' };
+  const CHECKED = new Set(['top_p', 'min_p', 'repeat_penalty', 'max_tokens']);
+  function exportAssistant(a) {
+    let params = {};
+    try { params = JSON.parse(a.params || '{}'); } catch (_) { /* ignore */ }
+    const fields = [{ key: 'llm.prediction.systemPrompt', value: a.instructions || '' }];
+    for (const [k, key] of Object.entries(LMS_KEYS)) if (params[k] !== undefined) fields.push({ key, value: CHECKED.has(k) ? { checked: true, value: params[k] } : params[k] });
+    const slug = (a.name || 'assistant').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'assistant';
+    const preset = { identifier: '@local:' + slug, name: a.name, changed: false, operation: { fields }, load: { fields: [] },
+      coffeetalk: { version: 1, name: a.name, emoji: a.emoji, instructions: a.instructions, model: a.model, params } };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(preset, null, 2)], { type: 'application/json' }));
+    const link = h('a', { href: url, download: slug + '.preset.json' });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }
+  function presetToAssistant(j) {
+    if (j.coffeetalk) { const c = j.coffeetalk; return { name: c.name || j.name, emoji: c.emoji || '🤖', instructions: c.instructions || '', model: c.model || '', params: JSON.stringify(c.params || {}) }; }
+    const fields = (j.operation && j.operation.fields) || [];
+    const byKey = Object.fromEntries(fields.map((f) => [f.key, f.value]));
+    const params = {};
+    for (const [k, key] of Object.entries(LMS_KEYS)) {
+      let v = byKey[key];
+      if (v && typeof v === 'object' && !Array.isArray(v)) { if (v.checked === false) continue; v = v.value; }
+      if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) params[k] = v;
+    }
+    const ins = byKey['llm.prediction.systemPrompt'] || j.instructions || j.system || '';
+    if (!ins && !Object.keys(params).length && !j.name) return null;
+    return { name: j.name || 'Imported assistant', emoji: j.emoji || '🤖', instructions: ins, model: j.model || '', params: JSON.stringify(params) };
+  }
+  function importAssistants() {
+    const file = h('input', { type: 'file', accept: '.json,application/json', multiple: true });
+    const ta = h('textarea', { class: 'input mono', rows: 8, placeholder: '{ "name": "…", "operation": { "fields": [ … ] } }' });
+    const d = dialog(h('h2', {}, 'Import assistants'),
+      h('p', { class: 'hint' }, 'Pick preset files saved from CoffeeTalk or LM Studio (LM Studio keeps them in its “config-presets” folder), or paste one.'),
+      file, h('div', { style: { margin: '.6rem 0' } }, ta),
+      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: safe(async () => {
+          const texts = [];
+          for (const f of file.files) texts.push(await f.text());
+          if (ta.value.trim()) texts.push(ta.value);
+          let n = 0;
+          for (const t of texts) {
+            let j;
+            try { j = JSON.parse(t); } catch (e) { throw new Error(tr('That isn’t valid JSON: {0}', e.message)); }
+            for (const one of Array.isArray(j) ? j : [j]) {
+              const a = presetToAssistant(one);
+              if (a) { await api('POST', '/api/assistants', a); n++; }
+            }
+          }
+          if (!n) throw new Error('No assistants found in that.');
+          d.close(); toast(tr('Imported {0}', n), 'good'); showAssistants();
+        }) }, 'Import')));
+  }
   function assistantTabs(on) {
     return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge']].map(([id, label, href]) =>
       h('button', { class: on === id ? 'on' : '', role: 'tab', 'aria-selected': String(on === id), onclick: () => { location.hash = href; } }, label)));
@@ -2798,7 +2989,7 @@
       h('p', { class: 'hint' }, 'Tools let models do more than talk: search the web, read pages, check the time, work with files and more. They use MCP (Model Context Protocol), the same standard Jan, Claude and many other apps use, so thousands of free tool servers work here.'),
       sectionTitle('Your tools'), mineBox,
     ];
-    if (state.user.isAdmin) kids.push(sectionTitle('Tool servers', h('button', { class: 'btn primary', onclick: () => addToolServer() }, icon('plus'), 'Add')), h('div', { id: 'mcp-box' }));
+    if (state.user.isAdmin) kids.push(sectionTitle('Tool servers', h('button', { class: 'btn', onclick: () => troubleshootTools() }, '🩺 ', 'Troubleshoot'), h('button', { class: 'btn primary', onclick: () => addToolServer() }, icon('plus'), 'Add')), h('div', { id: 'mcp-box' }));
     page('Tools', ...kids);
     drawMine();
     if (state.user.isAdmin) every(3000, safe(drawMCP));
@@ -2832,6 +3023,7 @@
           h('span', { class: 'pill' + (c.autoApprove ? ' gold' : ' grey') }, c.autoApprove ? 'Runs without asking' : 'Asks first'),
           h('span', { class: 'spacer' }),
           c.enabled ? h('button', { class: 'btn small', onclick: safe(async () => { await api('POST', '/api/mcp/' + c.id + '/restart'); toast(tr('Restarting {0}', c.name), 'good'); setTimeout(drawMCP, 800); }) }, icon('refresh'), 'Restart') : null,
+          h('button', { class: 'btn small' + (st.state === 'error' ? ' warm' : ''), onclick: () => troubleshootTools(c) }, '🩺 ', 'Troubleshoot'),
           h('button', { class: 'btn small', onclick: () => editToolServer(c, (n) => { const list = mcpState.servers.slice(); list[i] = n; return save(list); }) }, icon('edit'), 'Edit'),
           h('button', { class: 'btn ghost small', onclick: safe(async () => { if (!(await confirmDialog(tr('Remove {0}?', c.name), 'Its tools stop being available.', 'Remove', true))) return; await save(mcpState.servers.filter((x) => x.id !== c.id)); }) }, icon('trash'))));
     });
@@ -2839,6 +3031,8 @@
       ...(mcpState.mobile ? [h('p', { class: 'hint' }, 'On a phone, only tool servers with a web address work. Programs need the CoffeeTalk computer.')] : []));
   }
 
+  // The Add tools window: CoffeeTalk's own one-click tools by category, a search box over them,
+  // and below that search results from the official MCP Registry (thousands of tool servers).
   function addToolServer() {
     if (!mcpState) return;
     const have = new Set(mcpState.servers.map((c) => c.preset).filter(Boolean));
@@ -2848,29 +3042,133 @@
       const fill = (x) => (x || '').replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
       const usesEmpty = (x) => (p.inputs || []).some((inp) => inp.optional && !values[inp.key] && x.includes('{' + inp.key + '}'));
       const headers = Object.fromEntries(Object.entries(p.headers || {}).filter(([, v]) => !usesEmpty(v)).map(([k, v]) => [k, fill(v)]));
-      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).map(fill), env: Object.fromEntries(Object.entries(p.env || {}).map(([k, v]) => [k, fill(v)])), url: fill(p.url), headers, enabled: true, everyone: p.transport === 'builtin', autoApprove: p.autoApprove, preset: p.id };
+      const env = Object.fromEntries(Object.entries(p.env || {}).filter(([, v]) => !usesEmpty(v)).map(([k, v]) => [k, fill(v)]));
+      const c = { name: p.name, transport: p.transport, command: p.command, args: (p.args || []).filter((x) => !usesEmpty(x)).map(fill), env, url: fill(p.url), headers, enabled: true, everyone: p.transport === 'builtin', autoApprove: p.autoApprove, preset: p.id };
       mcpState = await api('PUT', '/api/mcp', { servers: [...mcpState.servers, c] });
+      have.add(p.id);
       d.close();
       toast(p.transport === 'stdio' ? tr('Added {0}. The first start downloads it, which can take a minute.', p.name) : tr('Added {0}.', p.name), 'good');
       drawMCP(); setTimeout(loadTools, p.transport === 'stdio' ? 3000 : 800);
     });
     const needsComputer = (p) => mcpState.mobile && p.transport === 'stdio';
-    const d = dialog(h('h2', {}, 'Add tools'),
-      h('p', { class: 'hint' }, 'One click adds them. Built-in tools work right away; tools for your accounts ask for a token; programs download the first time they start (CoffeeTalk fetches Node or Python helpers itself if needed).'),
-      h('div', { class: 'preset-grid' }, mcpState.presets.map((p) => h('div', { class: 'card preset' },
-        h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
-        h('p', { class: 'hint' }, p.about),
+    const otherOS = (p) => p.os && p.os !== mcpState.os;
+    const kindPill = (p) => p.transport === 'builtin' ? h('span', { class: 'pill' }, 'Built in')
+      : p.transport === 'http' ? h('span', { class: 'pill river' }, 'Web address')
+        : h('span', { class: 'pill grey' }, { npx: 'Node.js', uvx: 'Python', docker: 'Docker', dnx: '.NET' }[p.command] || 'Program');
+    const addButton = (p) => have.has(p.id) ? h('span', { class: 'pill' }, icon('check'), 'Added')
+      : otherOS(p) ? h('span', { class: 'pill grey' }, tr('Only on {0}', p.os === 'windows' ? 'Windows' : p.os))
+        : needsComputer(p) ? h('span', { class: 'pill grey' }, 'Needs the computer')
+          : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add');
+    const presetCard = (p) => h('div', { class: 'card preset' },
+      h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, p.emoji), h('h3', { style: { margin: 0, flex: 1 } }, p.name)),
+      h('p', { class: 'hint' }, p.about),
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } }, kindPill(p), p.autoApprove ? h('span', { class: 'pill gold' }, 'read-only') : null,
+        (p.inputs || []).some((i) => i.secret && !i.optional) ? h('span', { class: 'pill grey' }, 'needs a key') : null),
+      h('div', { class: 'row' },
+        h('a', { href: p.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, p.license),
+        h('span', { class: 'spacer' }), addButton(p)));
+    const search = h('input', { class: 'input', type: 'search', placeholder: tr('Search {0} ready-made tools and the MCP Registry…', mcpState.presets.length) });
+    const mine = h('div');
+    const reg = h('div');
+    const words = () => search.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const matches = (p) => { const text = [p.name, p.about, p.category, p.keywords || ''].join(' ').toLowerCase(); return words().every((w) => text.includes(w)); };
+    const drawMine = () => {
+      const found = mcpState.presets.filter(matches);
+      const cats = (mcpState.categories || []).filter((c) => found.some((p) => p.category === c));
+      mine.replaceChildren(...(found.length ? cats.flatMap((c) => [h('h3', { style: { margin: '1rem 0 .5rem' } }, c), h('div', { class: 'preset-grid' }, found.filter((p) => p.category === c).map(presetCard))])
+        : [h('p', { class: 'hint' }, 'None of CoffeeTalk’s ready-made tools match. See the MCP Registry results below.')]));
+    };
+    let cursor = '', regQuery = null;
+    const regCard = (e) => {
+      const opts = e.options || [];
+      const pick = opts.length > 1 ? h('select', { class: 'input', style: { width: 'auto' } }, opts.map((o, i) => h('option', { value: i }, o.transport === 'http' ? tr('Web address') : ({ npx: 'npm (Node.js)', uvx: 'PyPI (Python)', docker: 'Docker', dnx: 'NuGet (.NET)' }[o.command] || o.command)))) : null;
+      const chosen = () => opts[pick ? Number(pick.value) : 0];
+      const added = opts.length && have.has(opts[0].id);
+      return h('div', { class: 'card preset' },
+        h('div', { class: 'row' }, h('span', { style: { fontSize: '1.6rem' } }, '🧩'), h('h3', { style: { margin: 0, flex: 1 }, translate: 'no' }, e.name)),
+        h('p', { class: 'hint', translate: 'no' }, e.about || e.id),
+        e.note ? h('p', { class: 'hint' }, e.note) : null,
+        h('div', { class: 'row', style: { flexWrap: 'wrap' } }, h('span', { class: 'hint mono', title: e.id }, e.id.length > 40 ? e.id.slice(0, 40) + '…' : e.id), e.version ? h('span', { class: 'pill grey' }, 'v' + e.version) : null),
         h('div', { class: 'row' },
-          h('a', { href: p.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, p.license),
-          h('span', { class: 'spacer' }),
-          have.has(p.id) ? h('span', { class: 'pill' }, 'Added')
-            : needsComputer(p) ? h('span', { class: 'pill grey' }, 'Needs the computer')
-              : h('button', { class: 'btn primary small', onclick: addPreset(p) }, icon('plus'), 'Add'))))),
+          e.homepage ? h('a', { href: e.homepage, target: '_blank', rel: 'noopener', class: 'hint' }, 'Its page') : null,
+          h('span', { class: 'spacer' }), pick,
+          added ? h('span', { class: 'pill' }, icon('check'), 'Added')
+            : opts.length ? h('button', { class: 'btn small', onclick: (ev) => { const o = chosen(); if (needsComputer(o)) { toast('That one needs the computer: add it there.', 'err'); return; } addPreset(o)(ev); } }, icon('plus'), 'Add') : null));
+    };
+    const runRegistry = safe(async (more) => {
+      const q = search.value.trim();
+      if (!more) { cursor = ''; regQuery = q; }
+      const status = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), 'Searching the MCP Registry…');
+      if (!more) reg.replaceChildren(h('h3', { style: { margin: '1.4rem 0 .5rem' } }, 'From the MCP Registry'), status); else reg.append(status);
+      const page = await api('GET', '/api/mcp/registry?q=' + encodeURIComponent(q) + (more ? '&cursor=' + encodeURIComponent(cursor) : ''));
+      if (q !== regQuery) return; // a newer search started
+      status.remove();
+      reg.querySelector('.reg-more')?.remove();
+      let grid = reg.querySelector('.preset-grid');
+      if (!grid) { grid = h('div', { class: 'preset-grid' }); reg.append(grid, h('p', { class: 'hint' }, 'These come from registry.modelcontextprotocol.io, the official list of MCP servers. Anyone can publish there, so check a server’s page before adding it, and only give it keys it needs.')); }
+      grid.append(...page.servers.map(regCard));
+      if (!page.servers.length && !more) grid.replaceWith(h('p', { class: 'hint' }, 'Nothing in the registry matches. Try another word.'));
+      cursor = page.next || '';
+      if (cursor && page.servers.length) reg.append(h('button', { class: 'btn reg-more', onclick: () => runRegistry(true) }, 'More from the registry'));
+    });
+    let timer;
+    search.addEventListener('input', () => { drawMine(); clearTimeout(timer); timer = setTimeout(() => runRegistry(false), 450); });
+    search.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); runRegistry(false); } });
+    drawMine();
+    const d = dialog(h('h2', {}, 'Add tools'),
+      h('p', { class: 'hint' }, 'One click adds them. Built-in tools work right away; tools for your accounts ask for a key; programs download the first time they start (CoffeeTalk fetches Node or Python helpers itself if needed).'),
+      search, mine, reg,
       h('div', { class: 'row', style: { marginTop: '1rem', flexWrap: 'wrap' } },
         h('button', { class: 'btn', onclick: () => { d.close(); editToolServer(null, (n) => api('PUT', '/api/mcp', { servers: [...mcpState.servers, n] }).then((st) => { mcpState = st; drawMCP(); setTimeout(loadTools, 3000); })); } }, icon('plug'), 'Your own server'),
         h('button', { class: 'btn', onclick: () => { d.close(); importToolServers(); } }, 'Paste a config (Claude, Jan, Cursor)'),
+        h('button', { class: 'btn', onclick: () => runRegistry(false) }, icon('search'), 'Browse the MCP Registry'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn ghost', onclick: () => d.close() }, 'Close')));
+    d.classList.add('wide');
+    setTimeout(() => search.focus(), 50);
+  }
+
+  // The tool troubleshooter: checks one server (or everything) and says what to do in plain words.
+  const CHECK_ICON = { ok: '✅', info: 'ℹ️', warn: '⚠️', fail: '❌' };
+  function checksList(checks) {
+    return h('ul', { class: 'check-list' }, checks.map((c) => h('li', { class: 'check ' + c.status },
+      h('span', { class: 'check-icon', 'aria-hidden': 'true' }, CHECK_ICON[c.status] || '•'),
+      h('div', {}, h('b', {}, c.name), ' ', h('span', {}, c.detail), c.fix ? h('div', { class: 'hint' }, '→ ', c.fix) : null))));
+  }
+  function diagnosisText(list, general) {
+    const lines = ['CoffeeTalk tool troubleshooter'];
+    const out = (checks) => checks.forEach((c) => lines.push('  [' + c.status + '] ' + c.name + ': ' + c.detail + (c.fix ? ' → ' + c.fix : '')));
+    if (general) { lines.push('General'); out(general); }
+    list.forEach((dg) => { lines.push(dg.name + ': ' + dg.summary); out(dg.checks); if (dg.log) lines.push('  Messages:\n' + dg.log.split('\n').slice(-25).map((l) => '    ' + l).join('\n')); });
+    return lines.join('\n');
+  }
+  async function troubleshootTools(server) {
+    const body = h('div', {}, h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')),
+      server ? tr('Checking {0}… a test start can take a minute.', server.name) : 'Checking your model and every tool server… a test start can take a minute.'));
+    let text = '';
+    const copyBtn = h('button', { class: 'btn', disabled: true, onclick: () => clip(text).then(() => toast('Copied', 'good')) }, 'Copy the results');
+    const d = dialog(h('h2', {}, server ? tr('Troubleshoot {0}', server.name) : 'Troubleshoot tools'), body,
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, copyBtn,
+        server && server.enabled ? h('button', { class: 'btn', onclick: safe(async () => { await api('POST', '/api/mcp/' + server.id + '/restart'); toast(tr('Restarting {0}', server.name), 'good'); }) }, icon('refresh'), 'Restart it') : null,
+        h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+    d.classList.add('wide');
+    try {
+      const sections = [];
+      if (server) {
+        const dg = await api('POST', '/api/mcp/' + server.id + '/diagnose');
+        text = diagnosisText([dg]);
+        sections.push(h('p', {}, h('b', {}, dg.summary)), checksList(dg.checks));
+        if (dg.log) sections.push(h('details', {}, h('summary', {}, 'Messages from the tool itself'), h('div', { class: 'code-box', style: { maxHeight: '40vh', overflow: 'auto' } }, dg.log)));
+      } else {
+        const r = await api('POST', '/api/mcp/diagnose');
+        text = diagnosisText(r.servers, r.general);
+        sections.push(h('h3', {}, 'Your model and settings'), checksList(r.general));
+        r.servers.forEach((dg) => sections.push(h('details', { open: dg.status === 'fail' || dg.status === 'warn' }, h('summary', {}, CHECK_ICON[dg.status] + ' ', h('b', {}, dg.name), ' · ', dg.summary),
+          checksList(dg.checks), dg.log ? h('div', { class: 'code-box', style: { maxHeight: '30vh', overflow: 'auto' } }, dg.log) : null)));
+      }
+      body.replaceChildren(...sections);
+      copyBtn.disabled = false;
+    } catch (e) { body.replaceChildren(h('p', { class: 'error-text' }, e.message)); }
   }
 
   // Asks for everything a preset needs (an address, a token, a file) in one form. Resolves to the
@@ -3129,39 +3427,48 @@
   }
   async function drawUpdates() {
     const box = $('#update-box');
-    if (!box || box.querySelector('select:focus')) return;
+    if (!box || box.querySelector('input:focus')) return;
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
-    const mode = h('select', { class: 'input' },
-      h('option', { value: 'auto' }, u.canInstall ? 'Install them when nobody is chatting' : 'Check for updates and tell me'),
-      h('option', { value: 'ask' }, 'Download, but ask me before installing'),
-      h('option', { value: 'off' }, 'Don’t check'));
-    mode.value = u.mode;
-    if (!u.canInstall) mode.querySelector('[value=ask]').remove();
-    mode.addEventListener('change', safe(async () => { await api('PUT', '/api/update', { mode: mode.value }); toast('Saved', 'good'); }));
     const latest = u.latest;
     const when = u.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString(KPI18N.locale) : tr('not yet');
     let line;
     if (u.state === 'checking') line = 'Checking GitHub…';
     else if (u.state === 'downloading') line = tr('Downloading {0}…', latest.version) + ' ' + (u.total ? Math.round((u.done / u.total) * 100) + '%' : '');
     else if (u.state === 'installing') line = tr('Installing {0}. CoffeeTalk will restart in a moment.', latest.version);
-    else if (u.available) line = tr(u.state === 'ready' ? 'CoffeeTalk {0} is available and downloaded.' : 'CoffeeTalk {0} is available.', latest.version);
+    else if (u.available) line = tr(u.state === 'ready' ? 'CoffeeTalk {0} is downloaded and ready to install.' : 'CoffeeTalk {0} is available.', latest.version);
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
+    // Each automatic step is opt-in, and needs the one before it.
+    const auto = async (body) => { await api('PUT', '/api/update', body); toast('Saved', 'good'); drawUpdates(); };
+    const step = (key, label, hint, enabled) => {
+      const cb = h('input', { type: 'checkbox', checked: !!u[key], disabled: !enabled });
+      cb.addEventListener('change', safe(() => auto({ [key]: cb.checked })));
+      return [h('label', { class: 'switch', style: { margin: '.35rem 0 0', opacity: enabled ? 1 : 0.55 } }, cb, label), h('small', { class: 'hint', style: { display: 'block', marginLeft: '2.6em' } }, hint)];
+    };
+    const busy = u.state === 'downloading' || u.state === 'installing' || u.state === 'checking';
+    const installNow = safe(async () => {
+      if (!(await confirmDialog(tr('Update to {0}?', latest.version), 'CoffeeTalk restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Install now'))) return;
+      await api('POST', '/api/update/install'); toast('Updating… CoffeeTalk will be back in a minute.', 'good'); waitForRestart(u.current);
+    });
     box.replaceChildren(h('div', { class: 'card' },
       h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1, minWidth: 0 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
       h('p', { class: 'hint' }, tr('This is CoffeeTalk {0}. Updates come from the Releases page of CoffeeTalk on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: {1}.', u.current, when)),
-      field('Updates', mode),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn', disabled: u.state === 'checking', onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? 'CoffeeTalk ' + r.latest.version + ' is available' : 'You have the newest version', 'good'); drawUpdates(); }) }, icon('refresh'), 'Check now'),
-        u.available && u.canInstall && u.state !== 'installing' && u.state !== 'downloading' ? h('button', { class: 'btn primary', onclick: safe(async () => {
-          if (!(await confirmDialog('Update to ' + latest.version + '?', 'CoffeeTalk restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Update now'))) return;
-          await api('POST', '/api/update/install'); toast('Updating… CoffeeTalk will be back in a minute.', 'good'); waitForRestart(u.current);
-        }) }, icon('down'), 'Update now') : null,
-        u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download') : null)));
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } },
+        h('button', { class: 'btn', disabled: busy, onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? tr('CoffeeTalk {0} is available', r.latest.version) : tr('You have the newest version'), 'good'); drawUpdates(); }) }, icon('refresh'), 'Check for updates'),
+        u.available && u.canInstall && !busy && u.state !== 'ready' ? h('button', { class: 'btn', onclick: safe(async () => { await api('POST', '/api/update/download'); toast(tr('Downloading {0}…', latest.version), 'good'); setTimeout(drawUpdates, 500); }) }, icon('down'), 'Download') : null,
+        u.available && u.canInstall && !busy && u.state !== 'ready' ? h('button', { class: 'btn primary', onclick: installNow }, icon('down'), 'Download and install') : null,
+        u.available && u.canInstall && u.state === 'ready' ? h('button', { class: 'btn primary', onclick: installNow }, icon('check'), 'Install now') : null,
+        u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download from GitHub') : null),
+      h('h3', { style: { margin: '1.2rem 0 .2rem' } }, 'Automatic updates'),
+      !u.autoChosen ? h('div', { class: 'callout', style: { margin: '.4rem 0' } }, 'Nothing happens by itself until you turn it on here. Choose the steps you’d like CoffeeTalk to do for you.') : null,
+      ...step('autoCheck', 'Check for updates by itself', 'Looks at GitHub every few hours and tells you when there’s a new version.', true),
+      ...(u.canInstall ? [
+        ...step('autoDownload', 'Download updates by itself', 'Gets the new version and checks it, ready to install. Needs checking turned on.', u.autoCheck),
+        ...step('autoInstall', 'Install updates by itself', 'Installs when nobody has chatted for 10 minutes, restarts, and comes back the way it was. Needs downloading turned on.', u.autoDownload)] : [])));
   }
   // ---------- folders: program, data, temporary files ----------
   // Windows' own folder box, when this page is in the CoffeeTalk window on the PC.
@@ -3381,10 +3688,21 @@
     if (!u) return;
     if (u.updatedFrom && localStorage.getItem('kp_seen_update') !== u.current) {
       localStorage.setItem('kp_seen_update', u.current);
-      toast('CoffeeTalk updated to ' + u.current + ' 🎉', 'good');
-    } else if (u.available && u.mode === 'ask' && u.state === 'ready' && sessionStorage.getItem('kp_update_nag') !== u.latest.version) {
+      toast(tr('CoffeeTalk updated to {0}', u.current) + ' 🎉', 'good');
+    } else if (u.available && !u.autoInstall && sessionStorage.getItem('kp_update_nag') !== u.latest.version) {
       sessionStorage.setItem('kp_update_nag', u.latest.version);
-      toast('CoffeeTalk ' + u.latest.version + ' is ready to install: Settings → Updates', 'good');
+      toast(tr(u.state === 'ready' ? 'CoffeeTalk {0} is ready to install: Settings → Updates' : 'CoffeeTalk {0} is available: Settings → Updates', u.latest.version), 'good');
+    } else if (!u.autoChosen && u.kind !== 'none' && u.kind !== 'android' && !localStorage.getItem('kp_update_optin')) {
+      // Automatic updates are opt-in: ask once, and remember the answer on the computer.
+      localStorage.setItem('kp_update_optin', '1');
+      const pick = (body) => safe(async () => { await api('PUT', '/api/update', body); d.close(); toast('Saved. You can change this any time in Settings → Updates.', 'good'); });
+      const d = dialog(h('h2', {}, 'Keep CoffeeTalk up to date?'),
+        h('p', {}, 'New versions bring fixes and new features. CoffeeTalk can look for them, download them and install them by itself, or only when you ask.'),
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '.5rem' } },
+          h('button', { class: 'btn primary', onclick: pick(u.canInstall ? { autoCheck: true, autoDownload: true, autoInstall: true } : { autoCheck: true }) }, u.canInstall ? 'Check, download and install by itself' : 'Check by itself and tell me'),
+          u.canInstall ? h('button', { class: 'btn', onclick: pick({ autoCheck: true, autoDownload: true, autoInstall: false }) }, 'Download by itself, but ask before installing') : null,
+          u.canInstall ? h('button', { class: 'btn', onclick: pick({ autoCheck: true, autoDownload: false, autoInstall: false }) }, 'Just tell me when there’s a new version') : null,
+          h('button', { class: 'btn ghost', onclick: pick({ autoCheck: false, autoDownload: false, autoInstall: false }) }, 'Only when I check (Settings → Updates)')));
     }
   }
   // ---------- crash and bug reports ----------
@@ -3706,14 +4024,29 @@
     prompt.value = s['chat.systemPrompt'] || '';
     const hf = h('input', { class: 'input', type: 'password', placeholder: s['hf.token.set'] ? 'Saved — paste a new one to replace it' : 'hf_…' });
     const ollama = h('input', { type: 'checkbox', checked: s['api.ollamaLocal'] === '1' });
+    const corsMode = s['api.cors'] === '*' ? '*' : s['api.cors'] ? 'list' : '';
+    const cors = h('select', { class: 'input' }, [['', 'Off: only apps, not web pages on other sites'], ['list', 'Only the sites I list'], ['*', 'Any website (careful)']].map(([v, l]) => h('option', { value: v }, l)));
+    cors.value = corsMode;
+    const corsList = h('textarea', { class: 'input mono', rows: 2, placeholder: 'https://my-web-app.example.com' });
+    corsList.value = corsMode === 'list' ? s['api.cors'] : '';
+    const corsBox = h('div', {}, field('Sites (one per line)', corsList));
+    const syncCors = () => { corsBox.hidden = cors.value !== 'list'; };
+    cors.addEventListener('change', syncCors); syncCors();
+    const login = h('input', { type: 'checkbox', checked: !!s.startAtLogin });
+    login.addEventListener('change', safe(async () => { const r = await api('PUT', '/api/admin/start-at-login', { on: login.checked }); login.checked = r.startAtLogin; toast('Saved', 'good'); }));
     box.replaceChildren(h('div', { class: 'card' },
+      s.canStartAtLogin ? [h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, login, 'Start CoffeeTalk when I sign in to Windows'),
+        h('p', { class: 'hint' }, 'It starts in the tray, so your phone, watch and other apps can reach it without opening it first.')] : null,
       field('Default instructions for every new chat', prompt),
       field('Hugging Face token (optional)', hf, 'Only needed for models that ask you to accept a license on huggingface.co first.'),
       h('label', { class: 'switch', style: { marginBottom: '.4rem' } }, ollama, 'Let apps on this computer use the Ollama-style API without a key'),
       h('p', { class: 'hint' }, tr('Apps made for Ollama can connect to'), ' ', h('code', {}, location.origin), tr('. From other devices they need an API key.')),
+      field('Web pages on other sites using the model APIs (CORS)', cors, 'Like LM Studio’s “Enable CORS”: lets a web app in your browser use your models through the OpenAI-, LM Studio- and Ollama-style APIs. Your chats and settings stay closed to other sites either way.'),
+      corsBox,
       h('dl', { class: 'kv' }, h('dt', {}, 'Data folder'), h('dd', {}, s.dataDir), h('dt', {}, 'Temporary files'), h('dd', {}, s.tempDir || ''), h('dt', {}, 'Listening on'), h('dd', {}, s.listen)),
       h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => {
-        const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0' };
+        const body = { 'chat.systemPrompt': prompt.value, 'api.ollamaLocal': ollama.checked ? '1' : '0',
+          'api.cors': cors.value === '*' ? '*' : cors.value === 'list' ? corsList.value.split(/[\s,]+/).filter(Boolean).join('\n') : '' };
         if (hf.value) body['hf.token'] = hf.value;
         await api('PUT', '/api/admin/settings', body); toast('Saved', 'good'); hf.value = '';
       }) }, 'Save'))));

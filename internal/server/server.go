@@ -170,16 +170,20 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/models/{id}/load", s.user(s.handleLoadModel))
 	m.HandleFunc("POST /api/models/{id}/unload", s.admin(s.handleUnloadModel))
 	m.HandleFunc("GET /api/models/{id}/logs", s.admin(s.handleModelLogs))
+	m.HandleFunc("GET /api/models/{id}/info", s.user(s.handleModelInfo))
+	m.HandleFunc("POST /api/models/{id}/copy", s.admin(s.handleCopyModel))
 	m.HandleFunc("POST /api/models/import-ollama", s.admin(s.handleImportOllama))
 	m.HandleFunc("POST /api/models/import-file", s.admin(s.handleImportFile))
 	m.HandleFunc("GET /api/hub/search", s.user(s.handleHubSearch))
 	m.HandleFunc("GET /api/hub/files", s.user(s.handleHubFiles))
+	m.HandleFunc("GET /api/hub/readme", s.user(s.handleHubReadme))
 	// Engine, settings, accounts, remote access (admins)
 	m.HandleFunc("GET /api/engine", s.user(s.handleEngine))
 	m.HandleFunc("POST /api/engine/install", s.admin(s.handleEngineInstall))
 	m.HandleFunc("PUT /api/engine/limits", s.admin(s.handleEngineLimits))
 	m.HandleFunc("GET /api/admin/settings", s.admin(s.handleGetSettings))
 	m.HandleFunc("PUT /api/admin/settings", s.admin(s.handlePutSettings))
+	m.HandleFunc("PUT /api/admin/start-at-login", s.admin(s.handleStartAtLogin))
 	m.HandleFunc("GET /api/admin/users", s.admin(s.handleListUsers))
 	m.HandleFunc("GET /api/admin/sign-ins", s.admin(s.handleSignIns))
 	m.HandleFunc("POST /api/admin/users", s.admin(s.handleCreateUser))
@@ -201,6 +205,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/mcp", s.admin(s.mcpOn(s.handleMCP)))
 	m.HandleFunc("PUT /api/mcp", s.admin(s.mcpOn(s.handleSaveMCP)))
 	m.HandleFunc("POST /api/mcp/{id}/restart", s.admin(s.mcpOn(s.handleRestartMCP)))
+	m.HandleFunc("POST /api/mcp/{id}/diagnose", s.admin(s.mcpOn(s.handleDiagnoseMCP)))
+	m.HandleFunc("POST /api/mcp/diagnose", s.admin(s.mcpOn(s.handleDiagnoseAllMCP)))
+	m.HandleFunc("GET /api/mcp/registry", s.admin(s.mcpOn(s.handleMCPRegistry)))
 	m.HandleFunc("GET /api/tools", s.user(s.handleMyTools))
 	m.HandleFunc("DELETE /api/tools/approvals", s.user(s.handleForgetToolApprovals))
 	m.HandleFunc("POST /api/chats/{id}/tools/{call}", s.user(s.handleToolDecision))
@@ -208,6 +215,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/update", s.user(s.handleUpdateStatus))
 	m.HandleFunc("PUT /api/update", s.admin(s.handleUpdateMode))
 	m.HandleFunc("POST /api/update/check", s.admin(s.handleUpdateCheck))
+	m.HandleFunc("POST /api/update/download", s.admin(s.handleUpdateDownload))
 	m.HandleFunc("POST /api/update/install", s.admin(s.handleUpdateInstall))
 	// Crash and bug reports (sent only when someone says so)
 	m.HandleFunc("GET /api/reports", s.admin(s.reportsOn(s.handleReports)))
@@ -231,6 +239,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /v1/responses", s.apiUser(s.proxyByModel("/v1/responses", true)))
 	m.HandleFunc("POST /v1/messages", s.apiUser(s.proxyByModel("/v1/messages", true)))
 	m.HandleFunc("POST /v1/messages/count_tokens", s.apiUser(s.proxyByModel("/v1/messages/count_tokens", true)))
+	m.HandleFunc("GET /api/v0/models", s.apiUser(s.handleLMModels))
+	m.HandleFunc("GET /api/v0/models/{model...}", s.apiUser(s.handleLMModel))
+	m.HandleFunc("POST /api/v0/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))
+	m.HandleFunc("POST /api/v0/completions", s.apiUser(s.proxyByModel("/v1/completions", false)))
+	m.HandleFunc("POST /api/v0/embeddings", s.apiUser(s.proxyByModel("/v1/embeddings", false)))
 	m.HandleFunc("GET /api/version", s.ollamaGate(s.handleOllamaVersion))
 	m.HandleFunc("GET /api/tags", s.ollamaGate(s.handleOllamaTags))
 	m.HandleFunc("GET /api/ps", s.ollamaGate(s.handleOllamaPs))
@@ -241,6 +254,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/embeddings", s.ollamaGate(s.handleOllamaEmbed(true)))
 	m.HandleFunc("POST /api/pull", s.ollamaGate(s.ollamaAdmin(s.handleOllamaPull)))
 	m.HandleFunc("DELETE /api/delete", s.ollamaGate(s.ollamaAdmin(s.handleOllamaDelete)))
+	m.HandleFunc("POST /api/copy", s.ollamaGate(s.ollamaAdmin(s.handleOllamaCopy)))
 	// The interface
 	m.HandleFunc("GET /", s.handleStatic)
 }
@@ -258,8 +272,44 @@ func (s *Server) secure(next http.Handler) http.Handler {
 			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		if s.cors(w, r) {
+			return // a browser asking first; answered
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// cors lets web pages on other sites use the model APIs (OpenAI-, LM Studio- and Ollama-style)
+// when an admin allows it, like LM Studio's "Enable CORS" and Ollama's OLLAMA_ORIGINS. Only those
+// APIs: CoffeeTalk's own (accounts, chats, settings) never answer other sites, which is what keeps
+// them safe from other websites (see fromCoffeeTalk). Sign-in cookies aren't shared either. It
+// reports true when it has answered a browser's preflight request.
+func (s *Server) cors(w http.ResponseWriter, r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" || !isModelAPI(r.URL.Path) || s.St == nil {
+		return false
+	}
+	allowed := strings.TrimSpace(s.St.GetSetting("api.cors", ""))
+	ok := allowed == "*"
+	for _, o := range strings.FieldsFunc(allowed, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' }) {
+		if strings.EqualFold(strings.TrimSuffix(o, "/"), origin) {
+			ok = true
+		}
+	}
+	if !ok {
+		return false
+	}
+	h := w.Header()
+	h.Set("Access-Control-Allow-Origin", origin)
+	h.Add("Vary", "Origin")
+	if r.Method == http.MethodOptions {
+		h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+		h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Api-Key, Anthropic-Version, OpenAI-Organization")
+		h.Set("Access-Control-Max-Age", "600")
+		w.WriteHeader(http.StatusNoContent)
+		return true
+	}
+	return false
 }
 
 // fromCoffeeTalk reports whether a request that changes something came from CoffeeTalk's own page

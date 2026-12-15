@@ -574,3 +574,16 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .pill.bad { background: #FFE0DC; color: #9B1C10; margin-left: .3em; }
 .key-row .sub { overflow-wrap: anywhere; }
 .api-docs table { font-size: .9rem; }
+
+/* Add tools window: categories and registry results flow in one scrolling list. */
+dialog.wide .preset-grid { max-height: none; overflow: visible; }
+.preset p.hint { flex: 1; margin: 0; }
+
+/* Tool troubleshooter */
+.check-list { list-style: none; padding: 0; margin: .5em 0 1em; display: grid; gap: .5em; }
+.check { display: flex; gap: .6em; align-items: flex-start; padding: .55em .75em; border-radius: 12px; background: color-mix(in srgb, var(--ink) 4%, var(--card)); overflow-wrap: anywhere; }
+.check.fail { background: color-mix(in srgb, var(--brick, #c0392b) 12%, var(--card)); }
+.check.warn { background: color-mix(in srgb, var(--gold) 16%, var(--card)); }
+.check .check-icon { flex: none; }
+.check .hint { margin-top: .25em; }
+details > summary { cursor: pointer; padding: .3em 0; }

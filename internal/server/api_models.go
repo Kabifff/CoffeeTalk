@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/Kabifff/CoffeeTalk/internal/desktop"
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
@@ -18,6 +19,14 @@ type modelView struct {
 	Loaded  bool            `json:"loaded"`
 	Loading *engine.Loading `json:"loading,omitempty"` // set while it's being loaded
 	Vision  bool            `json:"vision"`
+	// What its GGUF file says it can do, like LM Studio's model badges and Ollama's capabilities.
+	Tools     bool   `json:"tools"`
+	Thinking  bool   `json:"thinking"`
+	Params    int64  `json:"params,omitempty"`
+	Context   int64  `json:"context,omitempty"`
+	Arch      string `json:"arch,omitempty"`
+	Quant     string `json:"quant,omitempty"`
+	SizeLabel string `json:"sizeLabel,omitempty"`
 }
 
 func (s *Server) installedModels() []modelView {
@@ -26,12 +35,35 @@ func (s *Server) installedModels() []modelView {
 	out := []modelView{}
 	for _, m := range list {
 		v := modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""}
+		if info, err := models.CachedInfo(m.Path); err == nil {
+			v.Tools, v.Thinking, v.Params, v.Context, v.Arch, v.Quant, v.SizeLabel = info.Tools, info.Thinking, info.Params, info.Context, info.Arch, info.FileType, info.SizeLabel
+		}
 		if l, ok := loading[m.ID]; ok {
 			v.Loading = &l
 		}
 		out = append(out, v)
 	}
 	return out
+}
+
+// handleModelInfo shows what a model's file says about it, like LM Studio's model inspector and
+// `ollama show`: family, size, context length, layers, chat template and what it can do.
+func (s *Server) handleModelInfo(w http.ResponseWriter, r *http.Request, u *store.User) {
+	m, err := s.St.GetModel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "no such model")
+		return
+	}
+	info, err := models.ReadGGUF(m.Path)
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, "couldn't read the model file: "+err.Error())
+		return
+	}
+	out := map[string]any{"info": info, "vision": m.MMProj != "", "size": m.Size, "name": m.Name, "source": m.Source, "repo": m.Repo}
+	if u.IsAdmin {
+		out["path"], out["mmproj"] = m.Path, m.MMProj
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) handleListModels(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -189,12 +221,39 @@ func (s *Server) handleImportFile(w http.ResponseWriter, r *http.Request, u *sto
 }
 
 func (s *Server) handleHubSearch(w http.ResponseWriter, r *http.Request, u *store.User) {
-	res, err := s.Models.SearchHub(r.Context(), r.URL.Query().Get("q"))
+	res, err := s.Models.SearchHub(r.Context(), r.URL.Query().Get("q"), r.URL.Query().Get("sort"))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, res)
+	// Mark repositories a model was already downloaded from, like "Installed" on the free list.
+	have := map[string]bool{}
+	if list, err := s.St.ListModels(); err == nil {
+		for _, m := range list {
+			if m.Repo != "" {
+				have[strings.ToLower(m.Repo)] = true
+			}
+		}
+	}
+	type result struct {
+		models.HubModel
+		Installed bool `json:"installed"`
+	}
+	out := make([]result, 0, len(res))
+	for _, m := range res {
+		out = append(out, result{m, have[strings.ToLower(m.Repo)]})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleHubReadme returns a repository's model card, to read before downloading (like LM Studio).
+func (s *Server) handleHubReadme(w http.ResponseWriter, r *http.Request, u *store.User) {
+	text, err := s.Models.HubReadme(r.Context(), r.URL.Query().Get("repo"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"readme": text})
 }
 
 func (s *Server) handleHubFiles(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -247,7 +306,7 @@ func (s *Server) handleEngineLimits(w http.ResponseWriter, r *http.Request, u *s
 // --- settings ---
 
 // Settings an admin may read and change. Secrets are write-only.
-var publicSettings = []string{"accounts.signup", "accounts.twoStep", "chat.systemPrompt", "models.default", "api.ollamaLocal"}
+var publicSettings = []string{"accounts.signup", "accounts.twoStep", "chat.systemPrompt", "models.default", "api.ollamaLocal", "api.cors"}
 var secretSettings = []string{"hf.token"}
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -261,7 +320,25 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request, u *st
 	out["dataDir"] = s.Opts.DataDir
 	out["tempDir"] = s.Opts.TempDir
 	out["listen"] = s.Opts.Listen
+	out["canStartAtLogin"] = desktop.CanStartAtLogin && !s.Opts.Mobile
+	out["startAtLogin"] = desktop.StartAtLogin()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// handleStartAtLogin turns starting CoffeeTalk (in the tray) when you sign in to Windows on or off.
+func (s *Server) handleStartAtLogin(w http.ResponseWriter, r *http.Request, u *store.User) {
+	var in struct {
+		On bool `json:"on"`
+	}
+	if err := readJSON(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := desktop.SetStartAtLogin(in.On); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"startAtLogin": desktop.StartAtLogin()})
 }
 
 func defaultSetting(k string) string {
