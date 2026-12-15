@@ -63,17 +63,17 @@ type Asset struct {
 
 // Status is what the settings page shows.
 type Status struct {
-	Current     string   `json:"current"`
-	Kind        string   `json:"kind"`
-	CanInstall  bool     `json:"canInstall"`
-	Mode        string   `json:"mode"` // auto, ask, off (the older single setting; see Auto)
+	Current    string `json:"current"`
+	Kind       string `json:"kind"`
+	CanInstall bool   `json:"canInstall"`
+	Mode       string `json:"mode"` // auto, ask, off (the older single setting; see Auto)
 	// Each automatic step is opt-in: checking GitHub, downloading what it finds, and installing it
 	// when nobody is chatting. Later steps need the earlier ones.
 	AutoCheck    bool `json:"autoCheck"`
 	AutoDownload bool `json:"autoDownload"`
 	AutoInstall  bool `json:"autoInstall"`
 	// AutoChosen is false until an admin has said whether updates should happen by themselves.
-	AutoChosen bool `json:"autoChosen"`
+	AutoChosen  bool     `json:"autoChosen"`
 	LastCheck   int64    `json:"lastCheck"`
 	Latest      *Release `json:"latest,omitempty"`
 	Available   bool     `json:"available"`
