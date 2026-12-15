@@ -174,6 +174,118 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   placeholders, a built-in server starting, registry conversion) and the preset test now
   requires a valid category.
 
+### 5.4 Ollama and LM Studio features added
+- **Model inspector** (`GET /api/models/{id}/info`, `modelInfo()` in app.js, "ⓘ" on each row of
+  My models and "About the model" in its settings): family, size, weights, quantization, file
+  size, trained context, layers, heads, experts, uses tools / thinks / sees pictures, license,
+  parts, tokenizer, chat template. My models rows show **uses tools** / **thinks** badges and
+  size label, quantization and context (`installedModels()` uses `models.CachedInfo`, which
+  remembers `ReadGGUF` per path until the file changes).
+- **Ollama `/api/show`** now returns real `details` (family, parameter size, quantization),
+  `model_info` (architecture, parameter count, context/embedding length, block/expert counts),
+  `template`, `license`, a generated `modelfile`/`parameters`, and `capabilities` from the file
+  (completion/embedding, tools, thinking, vision) — `compat.go`.
+- **LM Studio's load options** (`engine.ModelSettings` → `tuningArgs()` in engine.go, flags not
+  added when already in "Extra llama.cpp options"): processor threads (`-t`), batch size (`-b`),
+  RoPE base/scale, mixture-of-experts layers on the processor (`--n-cpu-moe N` / `--cpu-moe`),
+  conversation memory off the graphics card (`-nkvo`), no memory-mapping (`--no-mmap` where the
+  engine has no `-lm`), rolling window (`--context-shift`), chat template override (written to
+  `<engine dir>/templates/<model>.jinja`, `--chat-template-file`), and **per-model unload time**
+  (`idleMinutes`; 0 = Settings → Engine, −1 = never; `Runner.idle`, `reaper()`). UI: "Advanced
+  (like LM Studio)" in the model settings dialog. Test: `TestTuningArgs`.
+- **Duplicate a model** (`ollama cp`): `models.Manager.Copy()` makes another entry with the same
+  file and its own settings; `Delete()` keeps a file while another entry uses it (`pathShared`).
+  `POST /api/models/{id}/copy`, Ollama `POST /api/copy`, **Duplicate** button. Test:
+  `copy_test.go`.
+- **Chat options** (`chatMenu()` in app.js; `buildRequest()`/`chatFormat()` in api_chat.go):
+  **Reply format** ordinary / JSON / JSON following a schema (→ `response_format`; tools are
+  turned off for such chats), **How much to think** (low/medium/high → `chat_template_kwargs:
+  {enable_thinking, reasoning_effort}`) when thinking is on, and presence / frequency penalty
+  fields (also in assistants, which share `samplingFields()`). Test: `format_test.go`.
+- **LM Studio REST API** (`lmstudio.go`): `GET /api/v0/models`, `GET /api/v0/models/{model}`
+  (type llm/vlm/embeddings, publisher, arch, quantization, state, max_context_length,
+  capabilities) and `POST /api/v0/chat/completions|completions|embeddings` (proxied like `/v1`).
+  Models-only API keys may use `/api/v0/` (`isModelAPI` in api_keys.go).
+- **Commands** (`cmd/coffeetalk/cli.go`, help text in main.go): `run <model> [text]`
+  (interactive chat with /bye and /clear, thinking shown dim; uses the local Ollama-style API),
+  `ps`, `stop`/`unload`, `show`/`info`, `cp`/`copy`, `rm`/`remove`/`delete`. `run`, `ps` and
+  `stop` need CoffeeTalk running; `show`, `cp`, `rm` work on the database directly.
+- **CORS** (`cors()` in server.go, setting `api.cors`: empty, `*`, or one origin per line):
+  only for the model APIs (`isModelAPI`), answers preflights, never for CoffeeTalk's own routes
+  (whose CSRF protection relies on other sites never getting CORS), no credentials. UI in
+  Settings → General.
+- **Start with Windows** (`internal/desktop/startup_windows.go`: HKCU `…\CurrentVersion\Run`
+  value `CoffeeTalk` = `"<exe>" --tray`; stub elsewhere), `PUT /api/admin/start-at-login`,
+  `canStartAtLogin`/`startAtLogin` in `/api/admin/settings`, removed again by
+  `uninstallCleanup`. UI in Settings → General.
+- **Assistant presets** (`exportAssistant()`, `importAssistants()`, `presetToAssistant()` in
+  app.js): export writes LM Studio's preset format (`operation.fields` with
+  `llm.prediction.systemPrompt`, temperature, top-k/p, min-p, repeat penalty, max tokens, stop
+  strings, seed) plus a `coffeetalk` block for a lossless round trip; import reads either, a
+  list, several files or pasted JSON.
+
+### 5.5 Checked
+`gofmt`, `go vet` (Linux and Windows), `go test ./...`, `node --check` of the scripts and the
+math test all pass. A local server was run and the pages were looked at in a browser: model
+search cards, Add tools (categories, search, registry), the update opt-in question; the new
+endpoints and CORS were tried with curl. Not tried for real: installing a Windows update, the
+Windows registry value, the Android changes (no SDK here; CI builds them), and actually
+starting each new third-party tool server.
+
 ## 6. Still to do
 
-(in progress)
+### 6.1 Follow-ups for this round
+- **Translations:** new interface text is English only. Add rows to `web/static/i18n-strings.js`
+  for the new strings (Add tools, troubleshooter, updates card, model info, chat options,
+  General settings, assistant import/export) in Español, Français, Norsk, Deutsch.
+- **Help (F1):** `helpTopics()` in app.js doesn't mention the troubleshooter, the registry,
+  opt-in updates, model info, JSON replies, CORS or the new commands yet.
+- **Android phone start screen** (`start.html`/`start.js`): could get Download / Install buttons
+  like the desktop card; it now has the opt-in choice only.
+- Tavily's preset puts the key in the address (`?tavilyApiKey=`), as Tavily documents; if they
+  accept `Authorization: Bearer`, switch to a header so the key isn't in the URL.
+- The troubleshooter could also **try a tool with the model** ("Ask the model to use it") and
+  report whether a tool call came back.
+- Registry: show icons (`icons` in server.json), remember the last results for offline use, and
+  support `mcpb` bundles.
+
+### 6.2 Ollama / LM Studio features not done yet
+Roughly in order of value. File pointers are where the work would go.
+1. **OAuth sign-in for web tool servers** (MCP authorization: OAuth 2.1 + PKCE + dynamic client
+   registration). Many registry remotes and services (Notion's hosted server, Linear, Atlassian,
+   Sentry, Slack's official server) need it. `internal/mcp/http.go` gets a 401 with
+   `WWW-Authenticate: resource_metadata=…`; add a flow that opens the browser and stores tokens
+   per server (encrypted like chats).
+2. **Context usage meter** in the chat (LM Studio shows how full the conversation memory is):
+   keep `usage.prompt_tokens` from the engine's final chunk (`api_chat.go`, where `tokens`/`tps`
+   are kept) on the message, and the loaded context size from the runner (`/props` on
+   llama-server gives `n_ctx`); draw it near `replyStats()`.
+3. **Continue** a cut-off reply (LM Studio "Continue"): send the history ending with the partial
+   assistant message and let llama-server continue it (assistant prefill), appending to it.
+4. **Developer logs** (LM Studio's Developer tab, `lms log stream`): a ring buffer of API
+   requests (time, path, model, key name, status, duration, tokens) in a middleware around
+   `/v1`, `/api/v0`, Ollama paths; an admin page and `coffeetalk log`.
+5. **Ollama `/api/create`** from a Modelfile (`FROM`, `PARAMETER num_ctx …`, `SYSTEM`,
+   `TEMPLATE`): map to `Models.Copy` + settings + an assistant for the system prompt; Ollama Go
+   templates can't be used as Jinja, so ignore `TEMPLATE` or translate simple ones.
+6. **Make a smaller copy** (quantize, like `ollama create --quantize`): ship `llama-quantize`
+   from the llama.cpp release with the engine (`internal/engine`), and add a button in model
+   settings that writes a new GGUF and registers it.
+7. **Load guardrails** (LM Studio refuses models that clearly won't fit): estimate memory from
+   `GGUFInfo` (weights + KV cache for the context) against free VRAM/RAM before `Ensure`, and
+   warn instead of thrashing.
+8. **`keep_alive` durations** on the Ollama API (only `0` is handled now): map "10m", "-1" etc. to
+   the runner's `idle` (`compat.go`, `engine.Runner.idle`).
+9. **Import chats** (LM Studio conversation JSON, Open WebUI exports, CoffeeTalk's own
+   `export?format=json`): add `POST /api/chats/import`; chats are encrypted per person (see
+   `store/vault.go`), so go through the normal message-saving path.
+10. **Port and network settings in the UI** (LM Studio's server port, "serve on local network"):
+    today the port is `--listen`; remote access has the network switches.
+11. **Draft model suggestions** for speculative decoding: list installed models of the same
+    architecture and smaller size (`GGUFInfo.Arch`) first in the "Draft model" box.
+12. **`coffeetalk load <model> [--context N --gpu …]`** (like `lms load`) and `coffeetalk pull`
+    accepting `hf.co/owner/repo:QUANT` like the Ollama API's pull does.
+13. **Per-model default assistant** (LM Studio's per-model default system prompt and sampling).
+14. **MCP resources and prompts** (only tools are used today) and MCP elicitation.
+15. Intentionally not planned: Ollama's cloud models and anything paid (the app is free and
+    local by design); LM Studio's MLX engine (Mac only; CoffeeTalk uses llama.cpp).
