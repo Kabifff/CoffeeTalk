@@ -148,7 +148,7 @@
   function drawUpdate() {
     let u = {};
     try { u = JSON.parse(app.updateStatus()); } catch (_) { return; }
-    $('#update-mode').value = u.mode || 'auto';
+    $('#update-mode').value = u.mode || 'off';
     const pct = Math.round((u.progress || 0) * 100);
     let line = 'You have CoffeeTalk ' + u.current + '.';
     if (u.state === 'checking') line = 'Checking for updates…';

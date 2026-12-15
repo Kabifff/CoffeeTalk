@@ -209,6 +209,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/update", s.user(s.handleUpdateStatus))
 	m.HandleFunc("PUT /api/update", s.admin(s.handleUpdateMode))
 	m.HandleFunc("POST /api/update/check", s.admin(s.handleUpdateCheck))
+	m.HandleFunc("POST /api/update/download", s.admin(s.handleUpdateDownload))
 	m.HandleFunc("POST /api/update/install", s.admin(s.handleUpdateInstall))
 	// Crash and bug reports (sent only when someone says so)
 	m.HandleFunc("GET /api/reports", s.admin(s.reportsOn(s.handleReports)))

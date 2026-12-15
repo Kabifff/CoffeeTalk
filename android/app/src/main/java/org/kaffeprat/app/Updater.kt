@@ -54,8 +54,16 @@ object Updater {
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("kaffeprat", Context.MODE_PRIVATE)
 
-    /** auto (install by itself), ask (tell me when one is ready) or off. */
-    fun mode(ctx: Context): String = prefs(ctx).getString("update.mode", "auto") ?: "auto"
+    /**
+     * auto (install by itself), ask (download, then tell me when one is ready) or off (only when I
+     * check). Automatic updates are opt-in: a new install starts at off. Phones that were already
+     * updating themselves before this choice existed (they have checked before) keep doing so.
+     */
+    fun mode(ctx: Context): String {
+        val p = prefs(ctx)
+        p.getString("update.mode", null)?.let { return it }
+        return if (p.getLong("update.lastCheck", 0) > 0) "auto" else "off"
+    }
     fun setMode(ctx: Context, m: String) {
         if (m in setOf("auto", "ask", "off")) prefs(ctx).edit().putString("update.mode", m).apply()
     }

@@ -3185,39 +3185,48 @@
   }
   async function drawUpdates() {
     const box = $('#update-box');
-    if (!box || box.querySelector('select:focus')) return;
+    if (!box || box.querySelector('input:focus')) return;
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
-    const mode = h('select', { class: 'input' },
-      h('option', { value: 'auto' }, u.canInstall ? 'Install them when nobody is chatting' : 'Check for updates and tell me'),
-      h('option', { value: 'ask' }, 'Download, but ask me before installing'),
-      h('option', { value: 'off' }, 'Don’t check'));
-    mode.value = u.mode;
-    if (!u.canInstall) mode.querySelector('[value=ask]').remove();
-    mode.addEventListener('change', safe(async () => { await api('PUT', '/api/update', { mode: mode.value }); toast('Saved', 'good'); }));
     const latest = u.latest;
     const when = u.lastCheck ? new Date(u.lastCheck * 1000).toLocaleString(KPI18N.locale) : tr('not yet');
     let line;
     if (u.state === 'checking') line = 'Checking GitHub…';
     else if (u.state === 'downloading') line = tr('Downloading {0}…', latest.version) + ' ' + (u.total ? Math.round((u.done / u.total) * 100) + '%' : '');
     else if (u.state === 'installing') line = tr('Installing {0}. CoffeeTalk will restart in a moment.', latest.version);
-    else if (u.available) line = tr(u.state === 'ready' ? 'CoffeeTalk {0} is available and downloaded.' : 'CoffeeTalk {0} is available.', latest.version);
+    else if (u.available) line = tr(u.state === 'ready' ? 'CoffeeTalk {0} is downloaded and ready to install.' : 'CoffeeTalk {0} is available.', latest.version);
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
+    // Each automatic step is opt-in, and needs the one before it.
+    const auto = async (body) => { await api('PUT', '/api/update', body); toast('Saved', 'good'); drawUpdates(); };
+    const step = (key, label, hint, enabled) => {
+      const cb = h('input', { type: 'checkbox', checked: !!u[key], disabled: !enabled });
+      cb.addEventListener('change', safe(() => auto({ [key]: cb.checked })));
+      return [h('label', { class: 'switch', style: { margin: '.35rem 0 0', opacity: enabled ? 1 : 0.55 } }, cb, label), h('small', { class: 'hint', style: { display: 'block', marginLeft: '2.6em' } }, hint)];
+    };
+    const busy = u.state === 'downloading' || u.state === 'installing' || u.state === 'checking';
+    const installNow = safe(async () => {
+      if (!(await confirmDialog(tr('Update to {0}?', latest.version), 'CoffeeTalk restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Install now'))) return;
+      await api('POST', '/api/update/install'); toast('Updating… CoffeeTalk will be back in a minute.', 'good'); waitForRestart(u.current);
+    });
     box.replaceChildren(h('div', { class: 'card' },
       h('div', { class: 'row' }, h('span', { class: 'dot ' + (u.available ? 'warn' : u.state === 'error' ? 'bad' : 'on') }), h('b', { style: { flex: 1, minWidth: 0 } }, line),
         latest && latest.url ? h('a', { href: latest.url, target: '_blank', rel: 'noopener' }, 'What’s new') : null),
       u.state === 'downloading' ? h('div', { class: 'progress', style: { marginTop: '.6em' } }, h('i', { style: { width: (u.total ? (u.done / u.total) * 100 : 5) + '%' } })) : null,
       u.error ? h('div', { class: 'callout', style: { marginTop: '.6em' } }, u.error[0].toUpperCase() + u.error.slice(1) + '.') : null,
       h('p', { class: 'hint' }, tr('This is CoffeeTalk {0}. Updates come from the Releases page of CoffeeTalk on GitHub, are checked against their published checksum, and keep your chats, accounts and models. Last checked: {1}.', u.current, when)),
-      field('Updates', mode),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn', disabled: u.state === 'checking', onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? 'CoffeeTalk ' + r.latest.version + ' is available' : 'You have the newest version', 'good'); drawUpdates(); }) }, icon('refresh'), 'Check now'),
-        u.available && u.canInstall && u.state !== 'installing' && u.state !== 'downloading' ? h('button', { class: 'btn primary', onclick: safe(async () => {
-          if (!(await confirmDialog('Update to ' + latest.version + '?', 'CoffeeTalk restarts to install it, which takes about a minute. Your chats, accounts and models stay as they are.', 'Update now'))) return;
-          await api('POST', '/api/update/install'); toast('Updating… CoffeeTalk will be back in a minute.', 'good'); waitForRestart(u.current);
-        }) }, icon('down'), 'Update now') : null,
-        u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download') : null)));
+      h('div', { class: 'row', style: { flexWrap: 'wrap' } },
+        h('button', { class: 'btn', disabled: busy, onclick: safe(async () => { const r = await api('POST', '/api/update/check'); toast(r.available ? tr('CoffeeTalk {0} is available', r.latest.version) : tr('You have the newest version'), 'good'); drawUpdates(); }) }, icon('refresh'), 'Check for updates'),
+        u.available && u.canInstall && !busy && u.state !== 'ready' ? h('button', { class: 'btn', onclick: safe(async () => { await api('POST', '/api/update/download'); toast(tr('Downloading {0}…', latest.version), 'good'); setTimeout(drawUpdates, 500); }) }, icon('down'), 'Download') : null,
+        u.available && u.canInstall && !busy && u.state !== 'ready' ? h('button', { class: 'btn primary', onclick: installNow }, icon('down'), 'Download and install') : null,
+        u.available && u.canInstall && u.state === 'ready' ? h('button', { class: 'btn primary', onclick: installNow }, icon('check'), 'Install now') : null,
+        u.available && !u.canInstall && latest ? h('a', { class: 'btn primary', href: latest.url, target: '_blank', rel: 'noopener' }, icon('down'), 'Download from GitHub') : null),
+      h('h3', { style: { margin: '1.2rem 0 .2rem' } }, 'Automatic updates'),
+      !u.autoChosen ? h('div', { class: 'callout', style: { margin: '.4rem 0' } }, 'Nothing happens by itself until you turn it on here. Choose the steps you’d like CoffeeTalk to do for you.') : null,
+      ...step('autoCheck', 'Check for updates by itself', 'Looks at GitHub every few hours and tells you when there’s a new version.', true),
+      ...(u.canInstall ? [
+        ...step('autoDownload', 'Download updates by itself', 'Gets the new version and checks it, ready to install. Needs checking turned on.', u.autoCheck),
+        ...step('autoInstall', 'Install updates by itself', 'Installs when nobody has chatted for 10 minutes, restarts, and comes back the way it was. Needs downloading turned on.', u.autoDownload)] : [])));
   }
   // ---------- folders: program, data, temporary files ----------
   // Windows' own folder box, when this page is in the CoffeeTalk window on the PC.
@@ -3437,10 +3446,21 @@
     if (!u) return;
     if (u.updatedFrom && localStorage.getItem('kp_seen_update') !== u.current) {
       localStorage.setItem('kp_seen_update', u.current);
-      toast('CoffeeTalk updated to ' + u.current + ' 🎉', 'good');
-    } else if (u.available && u.mode === 'ask' && u.state === 'ready' && sessionStorage.getItem('kp_update_nag') !== u.latest.version) {
+      toast(tr('CoffeeTalk updated to {0}', u.current) + ' 🎉', 'good');
+    } else if (u.available && !u.autoInstall && sessionStorage.getItem('kp_update_nag') !== u.latest.version) {
       sessionStorage.setItem('kp_update_nag', u.latest.version);
-      toast('CoffeeTalk ' + u.latest.version + ' is ready to install: Settings → Updates', 'good');
+      toast(tr(u.state === 'ready' ? 'CoffeeTalk {0} is ready to install: Settings → Updates' : 'CoffeeTalk {0} is available: Settings → Updates', u.latest.version), 'good');
+    } else if (!u.autoChosen && u.kind !== 'none' && u.kind !== 'android' && !localStorage.getItem('kp_update_optin')) {
+      // Automatic updates are opt-in: ask once, and remember the answer on the computer.
+      localStorage.setItem('kp_update_optin', '1');
+      const pick = (body) => safe(async () => { await api('PUT', '/api/update', body); d.close(); toast('Saved. You can change this any time in Settings → Updates.', 'good'); });
+      const d = dialog(h('h2', {}, 'Keep CoffeeTalk up to date?'),
+        h('p', {}, 'New versions bring fixes and new features. CoffeeTalk can look for them, download them and install them by itself, or only when you ask.'),
+        h('div', { style: { display: 'flex', flexDirection: 'column', gap: '.5rem' } },
+          h('button', { class: 'btn primary', onclick: pick(u.canInstall ? { autoCheck: true, autoDownload: true, autoInstall: true } : { autoCheck: true }) }, u.canInstall ? 'Check, download and install by itself' : 'Check by itself and tell me'),
+          u.canInstall ? h('button', { class: 'btn', onclick: pick({ autoCheck: true, autoDownload: true, autoInstall: false }) }, 'Download by itself, but ask before installing') : null,
+          u.canInstall ? h('button', { class: 'btn', onclick: pick({ autoCheck: true, autoDownload: false, autoInstall: false }) }, 'Just tell me when there’s a new version') : null,
+          h('button', { class: 'btn ghost', onclick: pick({ autoCheck: false, autoDownload: false, autoInstall: false }) }, 'Only when I check (Settings → Updates)')));
     }
   }
   // ---------- crash and bug reports ----------

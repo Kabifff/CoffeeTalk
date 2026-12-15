@@ -66,7 +66,14 @@ type Status struct {
 	Current     string   `json:"current"`
 	Kind        string   `json:"kind"`
 	CanInstall  bool     `json:"canInstall"`
-	Mode        string   `json:"mode"` // auto, ask, off
+	Mode        string   `json:"mode"` // auto, ask, off (the older single setting; see Auto)
+	// Each automatic step is opt-in: checking GitHub, downloading what it finds, and installing it
+	// when nobody is chatting. Later steps need the earlier ones.
+	AutoCheck    bool `json:"autoCheck"`
+	AutoDownload bool `json:"autoDownload"`
+	AutoInstall  bool `json:"autoInstall"`
+	// AutoChosen is false until an admin has said whether updates should happen by themselves.
+	AutoChosen bool `json:"autoChosen"`
 	LastCheck   int64    `json:"lastCheck"`
 	Latest      *Release `json:"latest,omitempty"`
 	Available   bool     `json:"available"`
@@ -146,27 +153,86 @@ func parseInt(s string) (int64, error) {
 	return n, err
 }
 
-// Mode is auto (install by itself), ask (say when there's an update) or off.
-func (m *Manager) Mode() string {
-	switch v := m.st.GetSetting("update.mode", "auto"); v {
-	case "auto", "ask", "off":
-		return v
+// Auto says which steps happen by themselves. They're all off until an admin turns them on
+// (opt-in). Copies set up before this choice existed keep what they had chosen under the older
+// single setting ("auto" installs by itself, "ask" checks and says so, "off" does nothing).
+func (m *Manager) Auto() (check, dl, install, chosen bool) {
+	get := func(k string) (bool, bool) {
+		switch m.st.GetSetting(k, "") {
+		case "1":
+			return true, true
+		case "0":
+			return false, true
+		}
+		return false, false
 	}
-	return "auto"
+	c, okC := get("update.autoCheck")
+	d, okD := get("update.autoDownload")
+	i, okI := get("update.autoInstall")
+	if okC || okD || okI {
+		d = d && c
+		i = i && d
+		return c, d, i, true
+	}
+	switch m.st.GetSetting("update.mode", "") {
+	case "auto":
+		return true, true, true, true
+	case "ask":
+		return true, false, false, true
+	case "off":
+		return false, false, false, true
+	}
+	return false, false, false, false
 }
 
-// SetMode changes the mode.
-func (m *Manager) SetMode(mode string) error {
-	switch mode {
-	case "auto", "ask", "off":
-	default:
-		return errors.New("unknown update setting")
+// SetAuto turns the automatic steps on or off. Downloading needs checking, and installing needs
+// downloading, so turning a step on turns on the ones before it.
+func (m *Manager) SetAuto(check, dl, install bool) error {
+	if install {
+		dl = true
 	}
-	if err := m.st.SetSetting("update.mode", mode); err != nil {
-		return err
+	if dl {
+		check = true
+	}
+	b := func(v bool) string {
+		if v {
+			return "1"
+		}
+		return "0"
+	}
+	for k, v := range map[string]bool{"update.autoCheck": check, "update.autoDownload": dl, "update.autoInstall": install} {
+		if err := m.st.SetSetting(k, b(v)); err != nil {
+			return err
+		}
 	}
 	m.Nudge()
 	return nil
+}
+
+// Mode sums up the automatic steps the way older versions (and the API) described them: auto
+// (installs by itself), ask (checks, and downloads if allowed, then waits for a yes) or off.
+func (m *Manager) Mode() string {
+	c, _, i, _ := m.Auto()
+	switch {
+	case i:
+		return "auto"
+	case c:
+		return "ask"
+	}
+	return "off"
+}
+
+// SetMode changes the steps using the older single setting.
+func (m *Manager) SetMode(mode string) error {
+	switch mode {
+	case "auto":
+		return m.SetAuto(true, true, true)
+	case "ask":
+		return m.SetAuto(true, true, false)
+	case "off":
+		return m.SetAuto(false, false, false)
+	}
+	return errors.New("unknown update setting")
 }
 
 // Status reports the current state.
@@ -175,6 +241,7 @@ func (m *Manager) Status() Status {
 	defer m.mu.Unlock()
 	s := m.status
 	s.Mode = m.Mode()
+	s.AutoCheck, s.AutoDownload, s.AutoInstall, s.AutoChosen = m.Auto()
 	s.Kind = m.Kind
 	s.CanInstall = m.Kind == KindInstaller || m.Kind == KindPortable
 	return s
@@ -194,8 +261,9 @@ func (m *Manager) Nudge() {
 	}
 }
 
-// Start runs the background loop: check a minute after starting, then every six hours, and in
-// auto mode download and install updates when CoffeeTalk isn't busy.
+// Start runs the background loop. With automatic checking on, it checks a minute after starting
+// and then every six hours; with automatic downloading and installing on, it also downloads
+// updates and installs them when CoffeeTalk isn't busy.
 func (m *Manager) Start() {
 	if m.Kind == KindAndroid {
 		return
@@ -215,8 +283,8 @@ func (m *Manager) Start() {
 }
 
 func (m *Manager) tick() {
-	mode := m.Mode()
-	if mode == "off" {
+	check, dl, install, _ := m.Auto()
+	if !check {
 		return
 	}
 	last := time.Unix(m.Status().LastCheck, 0)
@@ -230,7 +298,7 @@ func (m *Manager) tick() {
 		}
 	}
 	st := m.Status()
-	if mode != "auto" || !st.Available || !st.CanInstall {
+	if !dl || !st.Available || !st.CanInstall {
 		return
 	}
 	if st.State != "ready" {
@@ -238,6 +306,9 @@ func (m *Manager) tick() {
 			log.Println("update download:", err)
 			return
 		}
+	}
+	if !install {
+		return // downloaded; it waits for someone to press Install now
 	}
 	if m.Busy != nil && m.Busy() {
 		return // try again later
