@@ -269,7 +269,7 @@ func (m *Manager) Delete(id string) error {
 	if err != nil {
 		return err
 	}
-	if mod.Source == "catalog" || mod.Source == "huggingface" {
+	if (mod.Source == "catalog" || mod.Source == "huggingface") && !m.pathShared(mod) {
 		inModels := func(p string) bool {
 			rel, err := filepath.Rel(m.Dir, p)
 			return err == nil && !strings.HasPrefix(rel, "..")
@@ -304,6 +304,45 @@ func (m *Manager) mmprojShared(mod *store.Model) bool {
 		}
 	}
 	return false
+}
+
+// pathShared says whether another installed model (a copy with other settings) uses the same file.
+func (m *Manager) pathShared(mod *store.Model) bool {
+	list, _ := m.st.ListModels()
+	for _, o := range list {
+		if o.ID != mod.ID && o.Path == mod.Path {
+			return true
+		}
+	}
+	return false
+}
+
+// Copy makes another entry for the same model file under a new name, with its own settings (like
+// `ollama cp`): for example the same model with a longer conversation memory. Nothing is copied
+// on disk, and the file stays until the last entry using it is removed.
+func (m *Manager) Copy(id, name string) (*store.Model, error) {
+	src, err := m.st.GetModel(id)
+	if err != nil {
+		return nil, errors.New("model not found")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		name = src.Name + " (copy)"
+	}
+	slug := strings.Trim(regexp.MustCompile(`[^a-z0-9._-]+`).ReplaceAllString(strings.ToLower(name), "-"), "-")
+	if slug == "" {
+		slug = "copy"
+	}
+	newID := slug
+	for i := 2; ; i++ {
+		if _, err := m.st.GetModel(newID); err != nil {
+			break
+		}
+		newID = fmt.Sprintf("%s-%d", slug, i)
+	}
+	c := *src
+	c.ID, c.Name, c.AddedAt = newID, name, time.Now().Unix()
+	return &c, m.st.SaveModel(&c)
 }
 
 // --- Hugging Face search ---

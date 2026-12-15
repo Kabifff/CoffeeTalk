@@ -2574,6 +2574,11 @@
       h('div', { class: 'row end' },
         h('button', { class: 'btn', onclick: async () => { const r = await api('GET', '/api/models/' + m.id + '/logs').catch(() => ({ log: '' })); dialog(h('h2', {}, 'Engine output'), h('div', { class: 'code-box', style: { maxHeight: '60vh', overflow: 'auto' } }, r.log || 'Not loaded right now.')); } }, 'Engine output'),
         h('button', { class: 'btn', onclick: () => modelInfo(m) }, 'About the model'),
+        h('button', { class: 'btn', title: tr('Another entry for the same file, with its own settings (like ollama cp)'), onclick: safe(async () => {
+          const n = await promptDialog(tr('Name for the copy'), m.name + ' ' + tr('(long memory)'));
+          if (!n) return;
+          await api('POST', '/api/models/' + m.id + '/copy', { name: n }); d.close(); toast(tr('Made {0}. It uses the same file, so it takes no extra space.', n), 'good'); showModels();
+        }) }, 'Duplicate'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: safe(async () => {

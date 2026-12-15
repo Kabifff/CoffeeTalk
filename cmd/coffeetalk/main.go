@@ -53,6 +53,12 @@ Usage:
   coffeetalk pull <model-id>    Download a model from the catalog (e.g. qwen3.5-9b)
   coffeetalk engine [type]      Install or update the llama.cpp engine
   coffeetalk launch claude      Run Claude Code using your CoffeeTalk models
+  coffeetalk run <model> [text] Chat in this window (or answer one question), like ollama run
+  coffeetalk ps                 List the models that are loaded right now
+  coffeetalk stop <model>       Unload a model (frees the graphics card)
+  coffeetalk show <model>       What a model's file says: size, context length, abilities
+  coffeetalk cp <model> <name>  Another entry for the same file, with its own settings
+  coffeetalk rm <model>         Remove a model
   coffeetalk reset-password <username>
   coffeetalk reset-two-step <username>  (turn off two-step sign-in, for a lost phone)
   coffeetalk version
@@ -190,6 +196,18 @@ func main() {
 		a.resetTwoStep(flag.Arg(1))
 	case "launch":
 		a.launch(flag.Arg(1), flag.Args()[min(2, len(flag.Args())):])
+	case "ps":
+		a.ps()
+	case "run", "chat":
+		a.runChat(flag.Arg(1), flag.Args()[min(2, len(flag.Args())):])
+	case "stop", "unload":
+		a.stop(flag.Arg(1))
+	case "show", "info":
+		a.show(flag.Arg(1))
+	case "cp", "copy":
+		a.cp(flag.Arg(1), flag.Arg(2))
+	case "rm", "remove", "delete":
+		a.rm(flag.Arg(1))
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command %q.\n\n", cmd)
 		flag.Usage()

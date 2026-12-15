@@ -171,6 +171,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/models/{id}/unload", s.admin(s.handleUnloadModel))
 	m.HandleFunc("GET /api/models/{id}/logs", s.admin(s.handleModelLogs))
 	m.HandleFunc("GET /api/models/{id}/info", s.user(s.handleModelInfo))
+	m.HandleFunc("POST /api/models/{id}/copy", s.admin(s.handleCopyModel))
 	m.HandleFunc("POST /api/models/import-ollama", s.admin(s.handleImportOllama))
 	m.HandleFunc("POST /api/models/import-file", s.admin(s.handleImportFile))
 	m.HandleFunc("GET /api/hub/search", s.user(s.handleHubSearch))
@@ -237,6 +238,11 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /v1/responses", s.apiUser(s.proxyByModel("/v1/responses", true)))
 	m.HandleFunc("POST /v1/messages", s.apiUser(s.proxyByModel("/v1/messages", true)))
 	m.HandleFunc("POST /v1/messages/count_tokens", s.apiUser(s.proxyByModel("/v1/messages/count_tokens", true)))
+	m.HandleFunc("GET /api/v0/models", s.apiUser(s.handleLMModels))
+	m.HandleFunc("GET /api/v0/models/{model...}", s.apiUser(s.handleLMModel))
+	m.HandleFunc("POST /api/v0/chat/completions", s.apiUser(s.proxyByModel("/v1/chat/completions", false)))
+	m.HandleFunc("POST /api/v0/completions", s.apiUser(s.proxyByModel("/v1/completions", false)))
+	m.HandleFunc("POST /api/v0/embeddings", s.apiUser(s.proxyByModel("/v1/embeddings", false)))
 	m.HandleFunc("GET /api/version", s.ollamaGate(s.handleOllamaVersion))
 	m.HandleFunc("GET /api/tags", s.ollamaGate(s.handleOllamaTags))
 	m.HandleFunc("GET /api/ps", s.ollamaGate(s.handleOllamaPs))
@@ -247,6 +253,7 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/embeddings", s.ollamaGate(s.handleOllamaEmbed(true)))
 	m.HandleFunc("POST /api/pull", s.ollamaGate(s.ollamaAdmin(s.handleOllamaPull)))
 	m.HandleFunc("DELETE /api/delete", s.ollamaGate(s.ollamaAdmin(s.handleOllamaDelete)))
+	m.HandleFunc("POST /api/copy", s.ollamaGate(s.ollamaAdmin(s.handleOllamaCopy)))
 	// The interface
 	m.HandleFunc("GET /", s.handleStatic)
 }

@@ -23,10 +23,13 @@ import (
 // ollamaPaths are Ollama's API, which shares /api/ with CoffeeTalk's own.
 var ollamaPaths = map[string]bool{
 	"/api/version": true, "/api/tags": true, "/api/ps": true, "/api/show": true, "/api/chat": true,
-	"/api/generate": true, "/api/embed": true, "/api/embeddings": true, "/api/pull": true, "/api/delete": true,
+	"/api/generate": true, "/api/embed": true, "/api/embeddings": true, "/api/pull": true, "/api/delete": true, "/api/copy": true,
 }
 
-func isModelAPI(path string) bool { return strings.HasPrefix(path, "/v1/") || ollamaPaths[path] }
+// isModelAPI: the OpenAI-, Anthropic-, LM Studio- and Ollama-style model APIs.
+func isModelAPI(path string) bool {
+	return strings.HasPrefix(path, "/v1/") || strings.HasPrefix(path, "/api/v0/") || ollamaPaths[path]
+}
 
 // securityPaths need a real sign-in, never an API key.
 func isSecurityPath(path string) bool {
