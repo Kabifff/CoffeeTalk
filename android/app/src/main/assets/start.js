@@ -19,7 +19,7 @@
   function servers() { try { return JSON.parse(app.getServers()); } catch (_) { return []; } }
   // The F-Droid edition has no watch link and gets its updates from F-Droid.
   const fdroid = (() => { try { return JSON.parse(app.deviceInfo()).edition === 'fdroid'; } catch (_) { return false; } })();
-  if (fdroid) $('#link-watch').hidden = true;
+  if (fdroid) $('#link-watch').textContent = ' A Galaxy Watch signs in by itself: on CoffeeTalk on the watch, choose On this watch.';
 
   const KIND = (url) => (/\.ts\.net/.test(url) ? 'Tailscale' : /^https:/.test(url) ? 'Cloudflare' : /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(url) ? 'home Wi-Fi' : 'its address');
   let checked = {};

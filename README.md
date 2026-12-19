@@ -168,6 +168,8 @@ You only do this once: after that, the watch updates through your phone (see [Up
 - **With my phone:** the watch asks the phone, and the phone sends it a sign-in for every computer it's connected to.
 - **On this watch:** type the computer's address (like `192.168.1.20`; the watch adds `http://` and port 11500) and a link code from **Account → Link a phone or watch** on the computer.
 
+**With the phone app from F-Droid:** the watch app isn't on F-Droid, and F-Droid's phone app can't talk to it (F-Droid signs its apps with its own key, and the watch link needs Google Play services). The watch still works on its own: install it from this page's Releases as above (skip step 1) and choose **On this watch** to sign in. It then talks to the computer directly, and you install its updates the same way.
+
 To add another computer later, use **Sign in to a computer** under the watch's settings. From the phone, you can also do it again (or for a watch paired later), tap **⌚** next to your computer on the phone's start screen, or **⌚ Set up my watch** under **Account** in the phone app. The phone makes a key just for the watch, on the same account (you'll see it as “Galaxy Watch” under **Account → API keys**, where you can remove it any time), and sends it over with all of the computer's addresses. The watch shows whose account it's using, like “Chris · Office PC”, and its questions and answers appear in that account's chats on the phone and computer straight away.
 
 **Use it:** open CoffeeTalk on the watch. Scroll with your finger, the bezel or the crown:
@@ -305,7 +307,7 @@ GitHub Actions builds the Windows installer, the portable zip and both APKs on e
 
 ### F-Droid
 
-The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.kaffeprat.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source, and F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`, so the on-phone server of the F-Droid edition has no “Hey CoffeeTalk” wake word (tap the microphone instead) and skips JPEG 2000 and JBIG2 pictures inside PDFs. Connected to your computer, it has everything the computer has. See `store/RELEASING.md` for submitting to F-Droid.
+The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.kaffeprat.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source. F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`; without it, the wake word runs on `web/static/onnx-lite.js` (a small model runner in plain JavaScript, with the same results) and PDF.js reads JPEG 2000 and JBIG2 pictures with its JavaScript decoders, so the F-Droid edition does everything the phone app does, apart from the watch. See `store/RELEASING.md` for submitting to F-Droid.
 
 The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 

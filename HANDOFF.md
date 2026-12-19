@@ -72,7 +72,10 @@ Goals the owner has set (keep to them):
   with a stand-in of the same name in `android/app/src/fdroid`. The programs in the APK are built
   from source by `android/native/build-native.sh` (versions in `android/native/versions.env`);
   don't add prebuilt binaries. The F-Droid build deletes the `.wasm` files in `web/static/vendor`,
-  so the interface must keep working without them. See `store/RELEASING.md`.
+  so the interface must keep working without them: the wake word falls back to
+  `web/static/onnx-lite.js` (only the operations its two models use; add any new ones a changed
+  model needs, and keep `web/tests/onnx-lite.test.js` passing), and PDF.js to its
+  `*_nowasm_fallback.js` decoders. See `store/RELEASING.md`.
 
 ## 4. Build and test
 

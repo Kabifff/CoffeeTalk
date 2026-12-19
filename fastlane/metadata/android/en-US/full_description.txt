@@ -13,7 +13,7 @@ This app is the phone side of CoffeeTalk. Use it two ways:
 <li>One-click downloads from a catalog of free models, plus search across Hugging Face for any GGUF model</li>
 <li>Chat about documents (PDF, text, Markdown, code, CSV, Word, OpenDocument, PowerPoint) and keep knowledge bases with cited answers</li>
 <li>Assistants, projects, temporary chats, branching and per-chat reply settings</li>
-<li>Talk to it: dictation and a spoken back-and-forth, with speech recognition by whisper.cpp on your own devices</li>
+<li>Talk to it: say "Hey CoffeeTalk", dictate, or have a spoken back-and-forth, with speech recognition by whisper.cpp on your own devices</li>
 <li>Tools (MCP) that let models search the web, read pages and more, set up on your computer</li>
 <li>Accounts for the whole household: each person sees only their own chats, which are stored encrypted</li>
 <li>In English, Spanish, French, Norwegian and German</li>
@@ -22,6 +22,6 @@ This app is the phone side of CoffeeTalk. Use it two ways:
 Crash and bug reports are opt-in: the app asks before sending one, and they never include your chats.
 
 <b>About this edition</b>
-The F-Droid edition leaves out what F-Droid doesn't allow: the link to the CoffeeTalk Wear OS watch app (it needs Google Play services) and self-updates (F-Droid delivers updates). Its on-phone server also has no "Hey CoffeeTalk" wake word, because that needs prebuilt WebAssembly; tap the microphone instead. Connected to your computer, the phone has everything the computer has.
+The F-Droid edition leaves out what F-Droid doesn't allow: the link to the CoffeeTalk Wear OS watch app (it needs Google Play services) and self-updates (F-Droid delivers updates). Everything else is the same, including the "Hey CoffeeTalk" wake word. The Wear OS watch app isn't on F-Droid, but you can install it from CoffeeTalk's GitHub releases and sign it in on the watch with a link code; it then talks to your computer directly.
 
 CoffeeTalk is free software under the GNU AGPL v3.0 or later.

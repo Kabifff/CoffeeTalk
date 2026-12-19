@@ -18,5 +18,5 @@ object WatchLink {
     @Suppress("UNUSED_PARAMETER")
     fun sendToWatch(ctx: Context, name: String, url: String): JSONObject = JSONObject()
         .put("ok", false)
-        .put("error", "This edition of CoffeeTalk (from F-Droid) can't set up the watch app, because the watch link needs Google Play services. The CoffeeTalk app from GitHub can.")
+        .put("error", "This edition of CoffeeTalk (from F-Droid) can't set up the watch, because the watch link needs Google Play services. Sign in on the watch instead: on CoffeeTalk on the watch, choose On this watch and type a link code from Account → Link a phone or watch on the computer.")
 }

@@ -8,7 +8,7 @@ It builds on these open-source projects, each under its own license:
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) (ggml-org) | The inference engine that runs the models. Shipped with the Windows and Android builds, and downloaded from its official GitHub releases when updated. | MIT |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (ggml-org) | Speech recognition. Built from its source for the Windows and Android apps. | MIT |
 | [Whisper models](https://huggingface.co/ggerganov/whisper.cpp) (OpenAI, converted by ggerganov) | Speech recognition models, downloaded when an admin turns voice on | MIT |
-| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (Microsoft) | Runs the wake word models in the app | MIT |
+| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (Microsoft) | Runs the wake word models in the app (where its WebAssembly is left out, CoffeeTalk's own `onnx-lite.js` runs them) | MIT |
 | [openWakeWord](https://github.com/dscripka/openWakeWord) feature models (`melspectrogram.onnx`, `embedding_model.onnx`) | Turning sound into features for the wake word. The embedding model is based on Google's [speech_embedding](https://www.kaggle.com/models/google/speech-embedding) model. | Apache-2.0 |
 | “Hey CoffeeTalk” wake word model (`web/static/wake/hey_coffeetalk.json`) | Made for CoffeeTalk with `tools/wakeword/train.py`, from voices made with [Piper](https://github.com/OHF-Voice/piper1-gpl) and from the [LibriSpeech](https://www.openslr.org/12) recordings (CC BY 4.0, Panayotov et al.) | CC BY 4.0 |
 | [Bun](https://github.com/oven-sh/bun) | Runs Node.js tool servers (`npx …`) when Node.js isn't installed. Downloaded from Bun's GitHub releases only when needed. | MIT |

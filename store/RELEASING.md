@@ -21,9 +21,9 @@ edition from it, and publishes it a day or two later. Nothing else is needed for
 
 | GitHub edition | F-Droid edition |
 | --- | --- |
-| Watch link (Wear OS Data Layer, Google Play services), in `android/app/src/github` and `android/app/github.gradle` | Left out: `android/app/src/fdroid` stands in, and the start screen hides the watch buttons. The Wear OS app isn't on F-Droid. |
+| Watch link (Wear OS Data Layer, Google Play services), in `android/app/src/github` and `android/app/github.gradle` | Left out: `android/app/src/fdroid` stands in, and the start screen hides the watch buttons. The Wear OS app isn't on F-Droid; with an F-Droid phone it's installed from GitHub Releases and signed in on the watch with a link code (README, Galaxy Watch). |
 | Updates itself from GitHub Releases (`REQUEST_INSTALL_PACKAGES`) | F-Droid updates it; the start screen says so. |
-| ONNX Runtime and PDF.js WebAssembly in `web/static/vendor` (prebuilt) | F-Droid's recipe deletes them, so the on-phone server has no "Hey CoffeeTalk" wake word and skips JPEG 2000/JBIG2 pictures in PDFs. Mermaid is unpacked from its `.gz`. |
+| ONNX Runtime and PDF.js WebAssembly in `web/static/vendor` (prebuilt) | F-Droid's recipe deletes them. The wake word then runs on `web/static/onnx-lite.js` (plain JavaScript, checked against ONNX Runtime by `web/tests/onnx-lite.test.js`), and PDF.js uses its JavaScript decoders for JPEG 2000 and JBIG2 pictures. Mermaid is unpacked from its `.gz`. |
 
 Both editions build the CoffeeTalk server, llama.cpp and whisper.cpp from source with
 `android/native/build-native.sh`, at the versions in `android/native/versions.env`. The Build
