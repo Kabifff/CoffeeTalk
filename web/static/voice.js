@@ -166,6 +166,11 @@ window.KPVoice = (() => {
     if (wake.loaded) return wake.loaded;
     wake.loaded = (async () => {
       if (!window.ort) throw new Error('The wake word engine is missing.');
+      // The F-Droid edition's on-phone server is built without ONNX Runtime's prebuilt WebAssembly.
+      const wasm = new URL('vendor/ort/ort-wasm-simd-threaded.wasm', location.href).href;
+      if (!(await fetch(wasm, { method: 'HEAD' }).then((r) => r.status !== 404, () => true))) {
+        throw new Error('The wake word engine isn’t in this copy of CoffeeTalk (the F-Droid edition leaves it out). Tap the microphone to talk instead.');
+      }
       ort.env.wasm.wasmPaths = new URL('vendor/ort/', location.href).href;
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.proxy = false;

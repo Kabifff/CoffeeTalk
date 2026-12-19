@@ -10,8 +10,9 @@ plugins {
 }
 
 val releaseKeystore = System.getenv("KP_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
-val appVersion = (System.getenv("KP_VERSION") ?: "0.2.0").removePrefix("v")
-val appVersionCode = System.getenv("KP_VERSION_CODE")?.toIntOrNull() ?: 1
+// The same version as the phone app, from ../version.properties (see ../build.gradle.kts).
+val appVersion = rootProject.extra["appVersion"] as String
+val appVersionCode = rootProject.extra["appVersionCode"] as Int
 
 android {
     namespace = "org.kaffeprat.wear"

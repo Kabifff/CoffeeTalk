@@ -17,6 +17,9 @@
   if (params.get('connecting')) notice('Connecting to ' + params.get('connecting') + '…');
 
   function servers() { try { return JSON.parse(app.getServers()); } catch (_) { return []; } }
+  // The F-Droid edition has no watch link and gets its updates from F-Droid.
+  const fdroid = (() => { try { return JSON.parse(app.deviceInfo()).edition === 'fdroid'; } catch (_) { return false; } })();
+  if (fdroid) $('#link-watch').hidden = true;
 
   const KIND = (url) => (/\.ts\.net/.test(url) ? 'Tailscale' : /^https:/.test(url) ? 'Cloudflare' : /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(url) ? 'home Wi-Fi' : 'its address');
   let checked = {};
@@ -63,7 +66,9 @@
         checked = {};
         drawServers();
       });
-      row.append(info, go, watch, del);
+      row.append(info, go);
+      if (!fdroid) row.append(watch);
+      row.append(del);
       box.append(row);
     });
   }
@@ -148,6 +153,11 @@
   function drawUpdate() {
     let u = {};
     try { u = JSON.parse(app.updateStatus()); } catch (_) { return; }
+    if (u.store) {
+      $('#update-line').textContent = 'You have CoffeeTalk ' + u.current + '. ' + u.store + ' keeps it up to date.';
+      for (const id of ['#update-mode', '#update-check', '#update-install']) $(id).hidden = true;
+      return;
+    }
     $('#update-mode').value = u.mode || 'off';
     const pct = Math.round((u.progress || 0) * 100);
     let line = 'You have CoffeeTalk ' + u.current + '.';

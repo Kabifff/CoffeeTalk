@@ -1,0 +1,27 @@
+CoffeeTalk is free, private AI chat that runs on your own hardware. No subscriptions, no ads, no usage limits and no accounts with big companies.
+
+This app is the phone side of CoffeeTalk. Use it two ways:
+
+<ul>
+<li><b>With your CoffeeTalk computer:</b> link the phone to CoffeeTalk on your Windows, Linux or macOS computer by scanning a code, and chat with the models running there from anywhere: over home Wi-Fi, Tailscale or a Cloudflare Tunnel address. One account, made once on the computer, used everywhere, with chats kept in step live on every device.</li>
+<li><b>On the phone itself:</b> download a phone-sized free model (such as Gemma or Qwen) and chat offline, with no computer at all. The models run on the phone with llama.cpp.</li>
+</ul>
+
+<b>What it does</b>
+<ul>
+<li>Chat with free AI models, with streaming replies, a "thinking" view for reasoning models, pictures for models that can see, editing, retrying, search and export</li>
+<li>One-click downloads from a catalog of free models, plus search across Hugging Face for any GGUF model</li>
+<li>Chat about documents (PDF, text, Markdown, code, CSV, Word, OpenDocument, PowerPoint) and keep knowledge bases with cited answers</li>
+<li>Assistants, projects, temporary chats, branching and per-chat reply settings</li>
+<li>Talk to it: dictation and a spoken back-and-forth, with speech recognition by whisper.cpp on your own devices</li>
+<li>Tools (MCP) that let models search the web, read pages and more, set up on your computer</li>
+<li>Accounts for the whole household: each person sees only their own chats, which are stored encrypted</li>
+<li>In English, Spanish, French, Norwegian and German</li>
+</ul>
+
+Crash and bug reports are opt-in: the app asks before sending one, and they never include your chats.
+
+<b>About this edition</b>
+The F-Droid edition leaves out what F-Droid doesn't allow: the link to the CoffeeTalk Wear OS watch app (it needs Google Play services) and self-updates (F-Droid delivers updates). Its on-phone server also has no "Hey CoffeeTalk" wake word, because that needs prebuilt WebAssembly; tap the microphone instead. Connected to your computer, the phone has everything the computer has.
+
+CoffeeTalk is free software under the GNU AGPL v3.0 or later.

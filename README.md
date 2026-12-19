@@ -214,7 +214,8 @@ Notes:
 Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/releases). Nothing happens by itself until you say so: the first time an admin opens CoffeeTalk it asks whether to keep itself up to date.
 
 - **Windows (installer or portable):** **Settings → Updates** has **Check for updates**, **Download**, **Download and install** and **Install now**, and three opt-in switches: **check by itself** (every few hours), **download by itself** and **install by itself** (when nobody has chatted for 10 minutes). Each download is checked against the checksum published with the release. CoffeeTalk restarts on its own and comes back the way it was (window or tray). Your chats, accounts and models aren't touched. Copies that had chosen a setting before keep it.
-- **Android phone:** the **Updates** card on the start screen has **Check now** and **Update now**, and a choice: only when I check (the usual for new installs), check and download by itself, or check, download and install by itself. The first update shows Android's **Update** button (and may ask you to allow CoffeeTalk to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app if you chose that.
+- **Android phone (from F-Droid):** F-Droid updates it, so the start screen just shows the version you have.
+- **Android phone (from this page):** the **Updates** card on the start screen has **Check now** and **Update now**, and a choice: only when I check (the usual for new installs), check and download by itself, or check, download and install by itself. The first update shows Android's **Update** button (and may ask you to allow CoffeeTalk to install apps). After that, on Android 12 and newer, updates install by themselves when you leave the app if you chose that.
 - **Galaxy Watch:** when the phone has a newer version, the watch shows **Update to …** at the bottom of its home screen. Tap it: the phone gets the watch app from the same release, checks its checksum and sends it over, and the watch installs it after you confirm. The first time, the watch asks you to allow CoffeeTalk to install apps. No computer or Wi-Fi debugging is needed. Some watches hide that setting; on those, install the new watch file the same way as the first time.
 - **Linux and macOS** (running the server yourself): CoffeeTalk tells you when there's a new version.
 
@@ -291,7 +292,20 @@ go build -o coffeetalk ./cmd/coffeetalk           # Linux/macOS
 GOOS=windows go build -ldflags "-H windowsgui" -o CoffeeTalk.exe ./cmd/coffeetalk
 ```
 
-The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle; see `.github/workflows/build.yml` for how the server, llama.cpp and whisper.cpp are packed in). GitHub Actions builds the Windows installer, the portable zip and both APKs on every push. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/CoffeeTalk -f release=0.2.1`). Installed copies then update themselves.
+The Android phone app is in `android/app` and the watch app in `android/wear` (Gradle). The programs the phone app runs (the CoffeeTalk server, llama.cpp and whisper.cpp) are built from source by `android/native/build-native.sh`, at the llama.cpp and whisper.cpp versions pinned in `android/native/versions.env`; it needs Go, CMake and the Android NDK. Then build the app with Gradle in `android/`:
+
+```
+android/native/build-native.sh
+cd android
+./gradlew assembleDebug                       # the GitHub edition
+./gradlew assembleRelease -Pkp.fdroid=true    # the F-Droid edition (unsigned: F-Droid signs it)
+```
+
+GitHub Actions builds the Windows installer, the portable zip and both APKs on every push, and checks that the F-Droid edition builds without Google Play services. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/CoffeeTalk -f release=0.2.1`). The workflow writes that version into `android/version.properties`, commits it and tags the commit, so every release tag holds its own version number. Installed copies then update themselves.
+
+### F-Droid
+
+The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.kaffeprat.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source, and F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`, so the on-phone server of the F-Droid edition has no “Hey CoffeeTalk” wake word (tap the microphone instead) and skips JPEG 2000 and JBIG2 pictures inside PDFs. Connected to your computer, it has everything the computer has. See `store/RELEASING.md` for submitting to F-Droid.
 
 The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 

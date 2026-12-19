@@ -754,22 +754,9 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 			}
 		}
 	}
-	// Read the model file straight through instead of memory-mapping it. Mapping pages it in
-	// piece by piece in a scattered order, which on a spinning disk crawls along at a few MB/s:
-	// a 15 GB model then takes the best part of an hour to load. Plain reads take minutes.
-	// (Not on Android, where mapping keeps memory use down.)
-	if set.NoMmap && !set.KeepInRAM && !hasLoadMode(extra) && !hasFlag(extra, "--no-mmap", "--mmap") && (m.FixedBinary != "" || !supportsLoadMode(bin)) {
-		args = append(args, "--no-mmap")
-	}
-	if m.FixedBinary == "" && !hasLoadMode(extra) && supportsLoadMode(bin) {
-		if set.KeepInRAM {
-			args = append(args, "-lm", "mlock")
-		} else {
-			args = append(args, "-lm", "none")
-		}
-	} else if set.KeepInRAM && !hasLoadMode(extra) {
-		args = append(args, "--mlock")
-	}
+	// The engine built into the Android app is a llama.cpp with -lm (android/native/versions.env).
+	bundled := m.FixedBinary != ""
+	args = append(args, loadArgs(set, extra, bundled, bundled || supportsLoadMode(bin))...)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = filepath.Dir(bin)
 	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(bin))
@@ -981,6 +968,35 @@ func (t *tail) String() string {
 }
 
 // hasLoadMode reports whether a model's own engine options already say how to load it.
+// loadArgs says how llama-server reads the model file. lm is whether the engine has -lm
+// (--load-mode, in llama.cpp since July 2026; September 2026 removed the older --no-mmap and
+// --mlock it replaces). bundled is the engine built into the Android app.
+func loadArgs(set ModelSettings, extra []string, bundled, lm bool) []string {
+	if hasLoadMode(extra) {
+		return nil // options typed under "Extra llama.cpp options" win
+	}
+	if !lm {
+		if set.KeepInRAM {
+			return []string{"--mlock"}
+		}
+		if set.NoMmap {
+			return []string{"--no-mmap"}
+		}
+		return nil
+	}
+	switch {
+	case set.KeepInRAM:
+		return []string{"-lm", "mlock"}
+	// Read the model file straight through instead of memory-mapping it. Mapping pages it in
+	// piece by piece in a scattered order, which on a spinning disk crawls along at a few MB/s:
+	// a 15 GB model then takes the best part of an hour to load. Plain reads take minutes.
+	// (Not on Android unless asked, where mapping keeps memory use down.)
+	case !bundled || set.NoMmap:
+		return []string{"-lm", "none"}
+	}
+	return nil
+}
+
 func hasLoadMode(args []string) bool {
 	for _, a := range args {
 		switch strings.SplitN(a, "=", 2)[0] {

@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
+// The GitHub edition only (left out with -Pkp.fdroid=true; F-Droid's recipe deletes this file).
+// Groovy rather than Kotlin: Android lint crashes reading a Kotlin script applied this way.
+dependencies {
+    // Talks to the CoffeeTalk watch app (Wear OS Data Layer).
+    implementation 'com.google.android.gms:play-services-wearable:18.2.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0'
+}

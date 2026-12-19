@@ -65,7 +65,14 @@ Goals the owner has set (keep to them):
   Tool servers, engine, updates and settings are admin-only.
 - **Settings** are key/value strings in the store: `s.St.GetSetting(key, def)` / `SetSetting`.
 - **Releases:** Actions → Build → Run workflow with a version (e.g. `0.2.6`). Pushing to `main`
-  only makes test builds; it never publishes a release.
+  only makes test builds; it never publishes a release. A release commits its version to
+  `android/version.properties` and tags that commit; F-Droid builds from the tags.
+- **F-Droid edition** (`-Pkp.fdroid=true`, recipe in `store/fdroid/`): keep anything that uses Google
+  Play services or installs updates in `android/app/src/github` and `android/app/github.gradle`,
+  with a stand-in of the same name in `android/app/src/fdroid`. The programs in the APK are built
+  from source by `android/native/build-native.sh` (versions in `android/native/versions.env`);
+  don't add prebuilt binaries. The F-Droid build deletes the `.wasm` files in `web/static/vendor`,
+  so the interface must keep working without them. See `store/RELEASING.md`.
 
 ## 4. Build and test
 

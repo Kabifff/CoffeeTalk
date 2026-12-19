@@ -7,10 +7,17 @@ plugins {
 
 // Release signing comes from environment variables set by GitHub Actions secrets
 // (KP_KEYSTORE = path to the keystore file, KP_KEYSTORE_PASSWORD, KP_KEY_ALIAS, KP_KEY_PASSWORD).
-// The key never goes in git. Without them, only a debug build is made.
+// The key never goes in git. Without them, release builds come out unsigned (F-Droid signs its own).
 val releaseKeystore = System.getenv("KP_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
-val appVersion = (System.getenv("KP_VERSION") ?: "0.1.0").removePrefix("v")
-val appVersionCode = System.getenv("KP_VERSION_CODE")?.toIntOrNull() ?: 1
+// The version comes from ../version.properties (see ../build.gradle.kts).
+val appVersion = rootProject.extra["appVersion"] as String
+val appVersionCode = rootProject.extra["appVersionCode"] as Int
+// Two editions from one codebase:
+//  GitHub (the default): links to the CoffeeTalk watch app through Google Play services, and
+//    updates itself from GitHub Releases.
+//  F-Droid (-Pkp.fdroid=true): neither. F-Droid delivers its updates, and its recipe deletes
+//    github.gradle, src/github and the wear folder, so no Google code is anywhere near it.
+val fdroid = providers.gradleProperty("kp.fdroid").orNull == "true"
 
 android {
     namespace = "org.kaffeprat.app"
@@ -23,6 +30,13 @@ android {
         versionCode = appVersionCode
         versionName = appVersion
         ndk { abiFilters += listOf("arm64-v8a") }
+        buildConfigField("String", "EDITION", if (fdroid) "\"fdroid\"" else "\"github\"")
+    }
+
+    sourceSets {
+        getByName("main").java.srcDir(if (fdroid) "src/fdroid/java" else "src/github/java")
+        // The GitHub edition's extra manifest: the watch link service and permission to install updates.
+        if (!fdroid) listOf("debug", "release").forEach { getByName(it).manifest.srcFile("src/github/AndroidManifest.xml") }
     }
 
     signingConfigs {
@@ -50,6 +64,12 @@ android {
         }
     }
 
+    // F-Droid rejects the encrypted list of dependencies that Android Studio adds to APKs.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -63,9 +83,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.webkit:webkit:1.12.1")
-    // Talks to the CoffeeTalk watch app (Wear OS Data Layer).
-    implementation("com.google.android.gms:play-services-wearable:18.2.0")
     // Play services brings an old Fragment library; this newer one makes permission requests work right.
     implementation("androidx.fragment:fragment-ktx:1.8.5")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 }
+
+// The GitHub edition only: the watch link's Google Play services libraries.
+if (!fdroid) apply(from = "github.gradle")

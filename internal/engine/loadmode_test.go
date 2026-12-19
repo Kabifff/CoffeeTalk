@@ -39,3 +39,26 @@ func TestTuningArgs(t *testing.T) {
 		t.Fatalf("all experts on the processor: %v", got)
 	}
 }
+
+func TestLoadArgs(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		set         ModelSettings
+		extra       string
+		bundled, lm bool
+		want        string
+	}{
+		{"desktop", ModelSettings{}, "", false, true, "-lm none"},
+		{"desktop, keep in memory", ModelSettings{KeepInRAM: true}, "", false, true, "-lm mlock"},
+		{"desktop, older engine", ModelSettings{NoMmap: true}, "", false, false, "--no-mmap"},
+		{"desktop, older engine, keep in memory", ModelSettings{NoMmap: true, KeepInRAM: true}, "", false, false, "--mlock"},
+		{"phone", ModelSettings{}, "", true, true, ""},
+		{"phone, plain reads", ModelSettings{NoMmap: true}, "", true, true, "-lm none"},
+		{"phone, keep in memory", ModelSettings{KeepInRAM: true}, "", true, true, "-lm mlock"},
+		{"typed options win", ModelSettings{KeepInRAM: true}, "-lm mmap", false, true, ""},
+	} {
+		if got := strings.Join(loadArgs(tc.set, SplitArgs(tc.extra), tc.bundled, tc.lm), " "); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

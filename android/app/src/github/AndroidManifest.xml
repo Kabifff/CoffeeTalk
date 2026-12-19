@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later
+     The GitHub edition only, added to src/main/AndroidManifest.xml. The F-Droid edition has none of this. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Installing CoffeeTalk's own updates (downloaded from its GitHub Releases). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Passes the watch's questions to your CoffeeTalk computer when the watch can't reach it directly. -->
+        <service
+            android:name=".WatchRelayService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/kaffeprat" />
+            </intent-filter>
+        </service>
+
+        <!-- Hears back from Android's installer after an update. -->
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
+    </application>
+</manifest>

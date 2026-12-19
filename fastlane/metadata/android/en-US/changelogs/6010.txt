@@ -1,0 +1,1 @@
+CoffeeTalk 0.6.1: an F-Droid edition of the phone app, with llama.cpp and whisper.cpp now built from source in every build, and a fix for the on-phone engine's "keep the model in memory" and "read the model file straight through" options with current llama.cpp.
