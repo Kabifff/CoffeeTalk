@@ -729,13 +729,40 @@
         h('span', { class: 'grow' }, h('b', {}, tr('No model is loaded.') + ' '), tr('A model must be loaded before CoffeeTalk can answer, talk or use tools. Sending a message loads the chosen one, or load it now.')),
         h('button', { class: 'btn small primary', onclick: safe(async (e) => {
           e.target.disabled = true;
-          api('POST', '/api/models/' + want.id + '/load').then(() => pollModels(true), (err) => { toast(err.message, 'err'); pollModels(true); });
-          setTimeout(() => pollModels(true), 300);
+          loadModel(want, false);
         }) }, icon('play'), tr('Load {0}', want.name))));
     } else {
       el.replaceChildren(h('div', { class: 'model-loaded' }, h('span', { class: 'dot on' }),
         h('span', { class: 'grow' }, tr('{0} is loaded', loaded.map((m) => m.name).join(', '))),
         state.user.isAdmin ? loaded.map(unload) : null));
+    }
+  }
+  // Loads a model. The computer goes on loading it when this page goes away meanwhile (the phone
+  // app in the background, a dropped connection, a proxy giving up on a long wait), so when the
+  // answer doesn't come back, follow the load in the model list and say when it's ready.
+  async function loadModel(m, sayReady) {
+    setTimeout(() => pollModels(true).catch(() => {}), 300);
+    try {
+      await api('POST', '/api/models/' + m.id + '/load');
+      if (sayReady) toast(tr('{0} is ready', m.name), 'good');
+    } catch (err) {
+      await refreshModels().catch(() => {});
+      const now = state.models.find((x) => x.id === m.id);
+      if (now && now.loaded) { if (sayReady) toast(tr('{0} is ready', m.name), 'good'); }
+      else if (now && now.loading) { followLoad(m, sayReady); return; }
+      else if (!/stopped/i.test(err.message)) toast(err.message, 'err');
+    }
+    pollModels(true).catch(() => {});
+  }
+  async function followLoad(m, sayReady) {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (!state.user) return;
+      await pollModels(true).catch(() => {});
+      const now = state.models.find((x) => x.id === m.id);
+      if (now && now.loading) continue;
+      if (now && now.loaded && sayReady) toast(tr('{0} is ready', m.name), 'good');
+      return;
     }
   }
   function loadingText(l) {
@@ -2485,9 +2512,7 @@
         : h('button', { class: 'btn small', onclick: safe(async (e) => {
           e.target.disabled = true;
           // The load goes on in the background; the list shows how it's going.
-          api('POST', '/api/models/' + m.id + '/load').then(() => { toast(tr('{0} is ready', m.name), 'good'); pollModels(true); },
-            (err) => { if (!/stopped/i.test(err.message)) toast(err.message, 'err'); pollModels(true); });
-          setTimeout(() => pollModels(true), 300);
+          loadModel(m, true);
         }) }, icon('play'), 'Load'),
       state.user.isAdmin ? h('button', { class: 'btn small', onclick: () => modelSettings(m) }, icon('gear'), 'Settings') : null,
       state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.name), onclick: safe(async () => {
@@ -3316,6 +3341,7 @@
           ['Each model has its own speed and memory settings (context size, graphics card layers, flash attention, a draft model, keeping it in memory).'],
           [b('Unload'), ' (above the message box, or on ', link('#/models', 'Models'), ') closes a model right away and frees its memory. You can unload every model; while none is loaded, a note above the message box reminds you, and CoffeeTalk can’t answer, talk or use tools until one is loaded again. Sending a message loads the chosen model.'],
           ['While a model loads you see how far along it is, with a Stop button. If loading gets stuck, CoffeeTalk stops after five minutes without progress and shows what the engine said.'],
+          ['The computer keeps loading a model you chose on the phone while you use other apps, and the phone shows how far it got when you come back.'],
           ['To unload automatically when nobody is chatting, set ', b('Unload a model'), ' under ', link('#/settings', 'Settings → Engine'), '.'],
           ['Answers slow? Try a smaller model, or check that the model fits your graphics card.'])] },
       { id: 'voice', title: 'Talking to CoffeeTalk', body: [

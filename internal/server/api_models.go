@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -164,13 +165,18 @@ func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request, u *st
 	ok(w)
 }
 
+// handleLoadModel loads a model and answers once it's ready. Like a reply (see jobs.go), the load
+// belongs to the computer: it carries on when the page that asked goes away (the phone app
+// switching to another app, a window minimized, a dropped connection, a proxy giving up on a long
+// wait), and that page catches up when it's back. Only Stop, choosing another model, or CoffeeTalk
+// closing ends it early.
 func (s *Server) handleLoadModel(w http.ResponseWriter, r *http.Request, u *store.User) {
 	m, err := s.St.GetModel(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "model not found")
 		return
 	}
-	if _, err := s.Eng.Ensure(r.Context(), m); err != nil {
+	if _, err := s.Eng.Ensure(context.WithoutCancel(r.Context()), m); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}

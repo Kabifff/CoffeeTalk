@@ -6,6 +6,7 @@ package server
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -53,14 +54,23 @@ func fakeLlama() {
 	fs := flag.NewFlagSet("llama", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	port := fs.String("port", "0", "")
-	fs.String("m", "", "")
+	modelFile := fs.String("m", "", "")
 	fs.String("host", "", "")
 	fs.String("alias", "", "")
 	fs.Bool("no-webui", false, "")
 	fs.Bool("jinja", false, "")
 	_ = fs.Parse(os.Args[1:])
+	started := time.Now()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(`{"status":"ok"}`)) })
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		// A model file named "slow…" takes a few seconds to load, like a big model.
+		if strings.HasPrefix(filepath.Base(*modelFile), "slow") && time.Since(started) < 3*time.Second {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(`{"error":{"message":"Loading model"}}`))
+			return
+		}
+		w.Write([]byte(`{"status":"ok"}`))
+	})
 	mux.HandleFunc("/v1/embeddings", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Input any `json:"input"`
@@ -282,6 +292,64 @@ func (c *client) do(method, path string, body any, out any) int {
 		}
 	}
 	return resp.StatusCode
+}
+
+// Pressing Load on the phone and then switching to another app (or the connection dropping, or a
+// proxy giving up on a long wait): the computer goes on loading the model, so it's ready when the
+// phone is back instead of starting over.
+func TestLoadCarriesOnWhenThePageGoesAway(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	p := filepath.Join(h.dir, "slow.gguf")
+	os.WriteFile(p, []byte("GGUF fake model"), 0o644)
+	if err := h.st.SaveModel(&store.Model{ID: "slow", Name: "Slow", Source: "file", Path: p}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "POST", h.ts.URL+"/api/models/slow/load", nil)
+	req.Header.Set("X-Kaffeprat", "1")
+	gone := make(chan error, 1)
+	go func() {
+		resp, err := admin.c.Do(req)
+		if err == nil {
+			resp.Body.Close()
+		}
+		gone <- err
+	}()
+	wait := func(d time.Duration, what string, ok func() bool) {
+		t.Helper()
+		for end := time.Now().Add(d); !ok(); time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("waited %v for %s", d, what)
+			}
+		}
+	}
+	wait(5*time.Second, "the load to start", func() bool { _, loading := h.srv.Eng.Snapshot(); _, ok := loading["slow"]; return ok })
+	cancel() // the page goes away while the model is still loading
+	if err := <-gone; err == nil {
+		t.Fatal("the load answered before the page went away; the fake model should take a few seconds")
+	}
+	wait(15*time.Second, "the model to finish loading", func() bool { loaded, _ := h.srv.Eng.Snapshot(); return loaded["slow"] })
+
+	// Stop still ends a load nobody is waiting for any more.
+	h.srv.Eng.Stop("slow")
+	go func() {
+		req, _ := http.NewRequestWithContext(context.Background(), "POST", h.ts.URL+"/api/models/slow/load", nil)
+		req.Header.Set("X-Kaffeprat", "1")
+		if resp, err := admin.c.Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	wait(5*time.Second, "the second load to start", func() bool { _, loading := h.srv.Eng.Snapshot(); _, ok := loading["slow"]; return ok })
+	if code := admin.do("POST", "/api/models/slow/unload", nil, nil); code != http.StatusOK {
+		t.Fatalf("unload: %d", code)
+	}
+	time.Sleep(4 * time.Second) // longer than the fake model takes to load
+	if loaded, loading := h.srv.Eng.Snapshot(); loaded["slow"] || loading["slow"] != (engine.Loading{}) {
+		t.Fatalf("still loaded or loading after Stop: loaded=%v loading=%v", loaded["slow"], loading["slow"])
+	}
 }
 
 func (h *harness) addModel(t *testing.T) string {

@@ -234,7 +234,19 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   strings, seed) plus a `coffeetalk` block for a lossless round trip; import reads either, a
   list, several files or pasted JSON.
 
-### 5.5 Checked
+### 5.5 Loading a model keeps going when the phone app is in the background
+- Pressing **Load** on the phone and switching to another app used to stop the load on the
+  computer (the request's context ended, so `Ensure` lost its last waiter and cancelled it), and
+  it started over when the phone came back. `handleLoadModel` (`internal/server/api_models.go`)
+  now loads with `context.WithoutCancel(r.Context())`, like replies (`jobs.go`): only Stop/Unload,
+  choosing another model, or CoffeeTalk closing ends a load.
+- `web/static/app.js` → `loadModel()` / `followLoad()`: both Load buttons share them. When the
+  answer is cut off but the computer is still loading, the page follows the load in the model
+  list and says "… is ready" instead of showing a connection error.
+- Test: `TestLoadCarriesOnWhenThePageGoesAway` (the fake engine loads a `slow…` model file for a
+  few seconds).
+
+### 5.6 Checked
 `gofmt`, `go vet` (Linux and Windows), `go test ./...`, `node --check` of the scripts and the
 math test all pass. A local server was run and the pages were looked at in a browser: model
 search cards, Add tools (categories, search, registry), the update opt-in question; the new
