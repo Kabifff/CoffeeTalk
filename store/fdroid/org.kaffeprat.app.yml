@@ -1,0 +1,58 @@
+# F-Droid build recipe for the phone app's F-Droid edition. Submit it as metadata/org.kaffeprat.app.yml
+# in a merge request to https://gitlab.com/fdroid/fdroiddata, together with srclibs/llama.cpp.yml
+# from this folder (fdroiddata already has the go and whisper.cpp srclibs). See store/RELEASING.md.
+Categories:
+  - AI Chat
+License: AGPL-3.0-or-later
+AuthorName: Kabifff
+SourceCode: https://github.com/Kabifff/CoffeeTalk
+IssueTracker: https://github.com/Kabifff/CoffeeTalk/issues
+Changelog: https://github.com/Kabifff/CoffeeTalk/releases
+
+AutoName: CoffeeTalk
+
+RepoType: git
+Repo: https://github.com/Kabifff/CoffeeTalk.git
+
+Builds:
+  - versionName: 0.6.1
+    versionCode: 6010
+    commit: v0.6.1
+    subdir: android/app
+    sudo:
+      - echo "deb https://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list
+      - apt-get update
+      - apt-get install -y -t trixie-backports golang-go
+      - apt-get install -y cmake make
+    gradle:
+      - yes
+    srclibs:
+      - go@go1.27.5
+      - llama.cpp@b13526
+      - whisper.cpp@v1.9.6
+    rm:
+      - android/wear
+      - android/app/github.gradle
+      - android/app/src/github
+      - web/static/vendor/ort/ort-wasm-simd-threaded.wasm
+      - web/static/vendor/pdfjs/wasm/jbig2.wasm
+      - web/static/vendor/pdfjs/wasm/openjpeg.wasm
+    prebuild:
+      - sed -i -e '/storage-download.googleapis.com/d' ../settings.gradle.kts
+      - gunzip ../../web/static/vendor/mermaid.min.js.gz
+    build:
+      - pushd $$go$$/src
+      - ./make.bash
+      - popd
+      - export PATH="$$go$$/bin:$PATH" GOTOOLCHAIN=local
+      - ANDROID_NDK_HOME="$$NDK$$" LLAMA_CPP_DIR="$$llama.cpp$$" WHISPER_CPP_DIR="$$whisper.cpp$$"
+        ../native/build-native.sh
+    ndk: r28c
+    gradleprops:
+      - kp.fdroid=true
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: android/version.properties|versionCode=(\d+)|.|versionName=(.+)
+CurrentVersion: 0.6.1
+CurrentVersionCode: 6010

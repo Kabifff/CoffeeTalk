@@ -40,18 +40,23 @@ jobs:
         run: go test ./...
       - name: Check the interface scripts
         run: |
-          for f in web/static/app.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
+          for f in web/static/app.js web/static/voice.js web/static/onnx-lite.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
             node --check "$f"
           done
           python3 -c "import json; m = json.load(open('web/static/wake/hey_coffeetalk.json')); assert m['layers']"
           node web/tests/math.test.js
+          node web/tests/onnx-lite.test.js
 
   version:
     runs-on: ubuntu-latest
+    # A release writes its version into android/version.properties and commits that, so the
+    # release tag holds its own version number (F-Droid builds the app from the tags).
+    permissions:
+      contents: write
     outputs:
       version: ${{ steps.v.outputs.version }}
-      code: ${{ steps.v.outputs.code }}
       release: ${{ steps.v.outputs.release }}
+      sha: ${{ steps.commit.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,7 +82,32 @@ jobs:
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
-          echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+      - id: commit
+        env:
+          V: ${{ steps.v.outputs.version }}
+          RELEASE: ${{ steps.v.outputs.release }}
+        run: |
+          # Test builds use the commit as it is. A release needs android/version.properties to say its version.
+          sha="$GITHUB_SHA"
+          if [[ "$RELEASE" == true ]]; then
+            IFS=. read -r a b c <<< "$V"
+            code=$(( a * 100000 + b * 1000 + c * 10 ))
+            want=$(printf 'versionName=%s\nversionCode=%s' "$V" "$code")
+            have=$(grep -E '^version(Name|Code)=' android/version.properties)
+            if [[ "$have" != "$want" ]]; then
+              if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+                echo "::error::android/version.properties doesn't say $V. Change it before tagging, or publish with Actions → Build → Run workflow, which changes it for you."
+                exit 1
+              fi
+              sed -i -e "s/^versionName=.*/versionName=$V/" -e "s/^versionCode=.*/versionCode=$code/" android/version.properties
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git commit -q -m "CoffeeTalk $V" android/version.properties
+              git push -q origin "HEAD:$GITHUB_REF"
+              sha=$(git rev-parse HEAD)
+            fi
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: [test, version]
@@ -87,6 +117,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -183,10 +215,12 @@ jobs:
     runs-on: ubuntu-latest
     env:
       KP_VERSION: ${{ needs.version.outputs.version }}
-      KP_VERSION_CODE: ${{ needs.version.outputs.code }}
       GH_TOKEN: ${{ github.token }}
+      NDK_VERSION: "28.2.13676358"
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.sha }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -195,43 +229,19 @@ jobs:
           distribution: temurin
           java-version: "17"
       # The runner already has the Android SDK; Gradle fetches any missing parts.
-      - name: Build the on-phone server
+      - name: Android NDK
         run: |
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a
-          CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -tags notailscale -trimpath \
-            -ldflags "-s -w -X github.com/Kabifff/CoffeeTalk/internal/config.Version=$KP_VERSION" \
-            -o android/app/src/main/jniLibs/arm64-v8a/libkaffeprat.so ./cmd/coffeetalk
-      - name: Include the llama.cpp engine for Android
-        run: |
-          read -r tag url < <(bash .github/scripts/llama-asset.sh -bin-android-arm64.tar.gz)
-          echo "Using llama.cpp $tag: $url"
-          mkdir -p dl/x
-          curl -fsSL -o dl/engine.tar.gz "$url"
-          tar -xzf dl/engine.tar.gz -C dl/x
-          bin=$(find dl/x -name llama-server -type f | head -1)
-          test -n "$bin"
-          libs=android/app/src/main/jniLibs/arm64-v8a
-          cp "$bin" "$libs/libllama_server.so"
-          # Copy the shared libraries, skipping the ones only other llama.cpp tools use.
-          find "$(dirname "$bin")" -maxdepth 1 -name 'lib*.so' ! \( -name 'lib*-impl.so' ! -name 'libllama-server-impl.so' \) -exec cp {} "$libs/" \;
-          ls -la "$libs"
-      - name: Build whisper.cpp speech recognition for Android
-        run: |
-          tag=$(gh api repos/ggml-org/whisper.cpp/releases/latest --jq .tag_name)
-          echo "Building whisper.cpp $tag"
-          git clone --quiet --depth 1 --branch "$tag" https://github.com/ggml-org/whisper.cpp dl/whisper.cpp
-          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk-bundle}}"
-          cmake -S dl/whisper.cpp -B dl/whisper-build \
-            -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=OFF -DGGML_OPENMP=OFF -DGGML_NATIVE=OFF \
-            -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_SERVER=ON -DWHISPER_BUILD_TESTS=OFF -DWHISPER_SDL2=OFF
-          cmake --build dl/whisper-build --target whisper-server -j 4
-          bin=$(find dl/whisper-build -name whisper-server -type f | head -1)
-          test -n "$bin"
-          "$ndk"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip "$bin"
-          cp "$bin" android/app/src/main/jniLibs/arm64-v8a/libwhisper_server.so
-          ls -la android/app/src/main/jniLibs/arm64-v8a/libwhisper_server.so
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+      # llama.cpp takes a while to build, so its build folder is kept between runs.
+      - uses: actions/cache@v4
+        with:
+          path: android/native/build
+          key: native-${{ env.NDK_VERSION }}-${{ hashFiles('android/native/versions.env', 'android/native/build-native.sh') }}
+      # The on-phone server, the llama.cpp engine and whisper.cpp speech recognition, built from
+      # source at the versions in android/native/versions.env (F-Droid builds them the same way).
+      - name: Build the on-phone programs
+        run: android/native/build-native.sh
       - name: Signing key (if set up)
         env:
           KEYSTORE_B64: ${{ secrets.KP_KEYSTORE_BASE64 }}
@@ -262,6 +272,21 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk "../dist/CoffeeTalk-$KP_VERSION-android-test.apk"
             cp wear/build/outputs/apk/debug/wear-debug.apk "../dist/CoffeeTalk-$KP_VERSION-wear-os-test.apk"
           fi
+      - name: Check the F-Droid edition
+        # The build F-Droid makes from store/fdroid/org.kaffeprat.app.yml: the same steps, unsigned,
+        # without the files its recipe deletes. Last in this job, as it deletes them here too.
+        working-directory: android
+        run: |
+          rm -rf wear app/github.gradle app/src/github
+          sed -i -e '/storage-download.googleapis.com/d' settings.gradle.kts
+          env -u KP_KEYSTORE ./gradlew --no-daemon :app:assembleRelease -Pkp.fdroid=true
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          dexdump="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)dexdump"
+          if "$dexdump" "$apk" | grep -E "Class descriptor *: 'Lcom/google/(android/gms|firebase)/"; then
+            echo "::error::The F-Droid edition has Google Play services code in it."
+            exit 1
+          fi
+          ls -la "$apk"
       - uses: actions/upload-artifact@v4
         with:
           name: coffeetalk-android
@@ -323,7 +348,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ needs.version.outputs.version }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ needs.version.outputs.sha }}
           name: CoffeeTalk ${{ needs.version.outputs.version }}
           generate_release_notes: true
           body: |

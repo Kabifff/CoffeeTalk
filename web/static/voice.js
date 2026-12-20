@@ -153,7 +153,7 @@ window.KPVoice = (() => {
   // ---------------------------------------------------------------- wake word ("Hey CoffeeTalk")
   // The openWakeWord method: a melspectrogram and Google's speech-embedding network turn each
   // 80 ms into 96 numbers; a small classifier trained for CoffeeTalk looks at the last 16 of them.
-  const wake = { loaded: null, mel: null, emb: null, model: null, raw: new Float32Array(0), melBuf: [], embBuf: [], busy: false, off: null, cool: 0, onWake: null, threshold: 0.5, run: 0 };
+  const wake = { loaded: null, rt: null, mel: null, emb: null, model: null, raw: new Float32Array(0), melBuf: [], embBuf: [], busy: false, off: null, cool: 0, onWake: null, threshold: 0.5, run: 0 };
 
   function b64floats(s) {
     const bin = atob(s);
@@ -165,14 +165,30 @@ window.KPVoice = (() => {
   async function loadWake() {
     if (wake.loaded) return wake.loaded;
     wake.loaded = (async () => {
-      if (!window.ort) throw new Error('The wake word engine is missing.');
-      ort.env.wasm.wasmPaths = new URL('vendor/ort/', location.href).href;
-      ort.env.wasm.numThreads = 1;
-      ort.env.wasm.proxy = false;
-      const opt = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+      // ONNX Runtime runs the models where its WebAssembly is there. The F-Droid edition's on-phone
+      // server is built without that prebuilt file, so there onnx-lite.js, a small runner in plain
+      // JavaScript, runs them instead (the same numbers, a little slower).
+      const wasm = new URL('vendor/ort/ort-wasm-simd-threaded.wasm', location.href).href;
+      const haveWasm = !!window.ort && (await fetch(wasm, { method: 'HEAD' }).then((r) => r.status !== 404, () => true));
+      let rt = window.ort, opt = {};
+      if (haveWasm) {
+        ort.env.wasm.wasmPaths = new URL('vendor/ort/', location.href).href;
+        ort.env.wasm.numThreads = 1;
+        ort.env.wasm.proxy = false;
+        opt = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
+      } else {
+        rt = window.KPOnnxLite || await new Promise((resolve, reject) => {
+          const sc = document.createElement('script');
+          sc.src = 'onnx-lite.js';
+          sc.onload = () => resolve(window.KPOnnxLite);
+          sc.onerror = () => reject(new Error('The wake word engine is missing.'));
+          document.head.append(sc);
+        });
+      }
+      wake.rt = rt;
       const [mel, emb, js] = await Promise.all([
-        ort.InferenceSession.create('wake/melspectrogram.onnx', opt),
-        ort.InferenceSession.create('wake/embedding_model.onnx', opt),
+        rt.InferenceSession.create('wake/melspectrogram.onnx', opt),
+        rt.InferenceSession.create('wake/embedding_model.onnx', opt),
         fetch('wake/hey_coffeetalk.json').then((r) => { if (!r.ok) throw new Error('The “Hey CoffeeTalk” model is missing.'); return r.json(); }),
       ]);
       wake.mel = mel; wake.emb = emb;
@@ -212,7 +228,7 @@ window.KPVoice = (() => {
     if (raw.length < need || wake.busy) return;
     wake.busy = true;
     try {
-      const m = await wake.mel.run({ input: new ort.Tensor('float32', raw, [1, need]) });
+      const m = await wake.mel.run({ input: new wake.rt.Tensor('float32', raw, [1, need]) });
       const mo = m[wake.mel.outputNames[0]];
       const frames = mo.dims[2];
       for (let t = 0; t < frames; t++) wake.melBuf.push(Array.from(mo.data.subarray(t * 32, t * 32 + 32), (v) => v / 10 + 2));
@@ -220,7 +236,7 @@ window.KPVoice = (() => {
       if (wake.melBuf.length < 76) return;
       const win = new Float32Array(76 * 32);
       wake.melBuf.forEach((row, i) => win.set(row, i * 32));
-      const e = await wake.emb.run({ input_1: new ort.Tensor('float32', win, [1, 76, 32, 1]) });
+      const e = await wake.emb.run({ input_1: new wake.rt.Tensor('float32', win, [1, 76, 32, 1]) });
       wake.embBuf.push(Float32Array.from(e[wake.emb.outputNames[0]].data));
       if (wake.embBuf.length > 16) wake.embBuf.shift();
       if (wake.embBuf.length < 16) return;

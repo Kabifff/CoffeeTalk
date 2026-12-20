@@ -534,6 +534,7 @@ class MainActivity : ComponentActivity() {
                 .put("ramGB", Math.round(mi.totalMem / 1e9 * 10) / 10.0)
                 .put("model", Build.MANUFACTURER + " " + Build.MODEL)
                 .put("version", BuildConfig.VERSION_NAME)
+                .put("edition", BuildConfig.EDITION) // "github" or "fdroid" (no watch link, no self-updates)
                 .put("hasEngine", java.io.File(applicationInfo.nativeLibraryDir, "libllama_server.so").exists())
                 .put("autoConnect", prefs.getBoolean("auto", true))
                 .toString()

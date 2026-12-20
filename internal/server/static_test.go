@@ -72,3 +72,19 @@ func TestGzippedLibraryIsServed(t *testing.T) {
 		t.Fatalf("unpacked copy: %v %q", resp.Header, plain)
 	}
 }
+
+// A missing library is a 404, so the interface can tell it's missing (the F-Droid edition is built
+// without a few), while other unknown paths are the app's own pages.
+func TestMissingLibraryIsNotFound(t *testing.T) {
+	h := newHarness(t)
+	for path, want := range map[string]int{"/vendor/not-here.wasm": http.StatusNotFound, "/wake/not-here.onnx": http.StatusNotFound, "/chats/123": http.StatusOK} {
+		resp, err := http.Get(h.ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: status %d, want %d", path, resp.StatusCode, want)
+		}
+	}
+}

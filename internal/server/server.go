@@ -508,6 +508,12 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 			serveGzipped(w, r, p, gz)
 			return
 		}
+		// A library or model this copy was built without (the F-Droid edition leaves out the
+		// prebuilt WebAssembly ones) is missing, not a page of the app.
+		if strings.HasPrefix(p, "vendor/") || strings.HasPrefix(p, "wake/") {
+			http.NotFound(w, r)
+			return
+		}
 		p = "index.html" // the app handles its own pages
 	}
 	if p == "index.html" || strings.HasSuffix(p, ".webmanifest") {
