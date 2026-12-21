@@ -580,6 +580,7 @@ Object.assign(window.KP_STRINGS, {
   'Auth key (optional)': ['Clave de autenticación (opcional)', 'Clé d’authentification (facultatif)', 'Autentiseringsnøkkel (valgfritt)', 'Auth-Schlüssel (optional)'],
   'Only needed if you can’t open the sign-in link on this computer.': ['Solo hace falta si no puedes abrir el enlace de inicio de sesión en este ordenador.', 'Nécessaire seulement si vous ne pouvez pas ouvrir le lien de connexion sur cet ordinateur.', 'Bare nødvendig hvis du ikke kan åpne innloggingslenken på denne datamaskinen.', 'Nur nötig, wenn du den Anmeldelink auf diesem Computer nicht öffnen kannst.'],
   'Sign this computer out of Tailscale?': ['¿Cerrar la sesión de Tailscale en este ordenador?', 'Déconnecter cet ordinateur de Tailscale ?', 'Logge denne datamaskinen ut av Tailscale?', 'Diesen Computer von Tailscale abmelden?'],
+  'Can’t reach CoffeeTalk. Trying again…': ['No se puede conectar con CoffeeTalk. Reintentando…', 'Impossible de joindre CoffeeTalk. Nouvel essai…', 'Får ikke kontakt med CoffeeTalk. Prøver igjen…', 'CoffeeTalk ist nicht erreichbar. Neuer Versuch…'],
   'You can sign in again later.': ['Puedes volver a iniciar sesión más tarde.', 'Vous pourrez vous reconnecter plus tard.', 'Du kan logge inn igjen senere.', 'Du kannst dich später wieder anmelden.'],
   'Sign out': ['Cerrar sesión', 'Se déconnecter', 'Logg ut', 'Abmelden'],
   'Sign out of Tailscale': ['Cerrar sesión de Tailscale', 'Se déconnecter de Tailscale', 'Logg ut av Tailscale', 'Von Tailscale abmelden'],
