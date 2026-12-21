@@ -118,9 +118,35 @@
   };
 
   function toast(msg, kind) {
+    // The same message already on screen (a page that checks every few seconds) isn't shown twice.
+    const same = [...$('#toasts').children].find((t) => t.dataset.msg === String(msg) && !t.dataset.gone);
+    if (same) return;
     const el = h('div', { class: 'toast ' + (kind || '') }, msg);
+    el.dataset.msg = String(msg);
     $('#toasts').append(el);
-    setTimeout(() => el.remove(), kind === 'err' ? 6000 : 3200);
+    setTimeout(() => { el.dataset.gone = '1'; el.remove(); }, kind === 'err' ? 6000 : 3200);
+  }
+
+  // When CoffeeTalk can't be reached (it's restarting, updating, or was stopped), one notice says
+  // so instead of a "Failed to fetch" from every part of the page, and it goes away by itself when
+  // CoffeeTalk answers again. A CoffeeTalk that started again meanwhile reloads the page.
+  let offlineNote = null;
+  function connectionLost() {
+    if (offlineNote) return;
+    offlineNote = h('div', { class: 'toast err' }, tr('Can’t reach CoffeeTalk. Trying again…'));
+    $('#toasts').append(offlineNote);
+    const boot = state.status && state.status.boot;
+    const t = setInterval(async () => {
+      try {
+        const res = await fetch('api/status', { credentials: 'same-origin', cache: 'no-store' });
+        if (!res.ok) return;
+        const st = await res.json();
+        clearInterval(t);
+        if (boot && st.boot && st.boot !== boot) { location.reload(); return; }
+        offlineNote.remove();
+        offlineNote = null;
+      } catch (_) { /* still away */ }
+    }, 2000);
   }
 
   class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; this.fromServer = true; } }
@@ -129,7 +155,15 @@
   async function api(method, path, body) {
     const opt = { method, headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId }, credentials: 'same-origin' };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
-    const res = await fetch(path, opt);
+    let res;
+    try {
+      res = await fetch(path, opt);
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      connectionLost();
+      e.offline = true;
+      throw e;
+    }
     let data = null;
     try { data = await res.json(); } catch (_) { /* empty */ }
     if (!res.ok) {
@@ -138,7 +172,7 @@
     }
     return data;
   }
-  const safe = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message, 'err'); } };
+  const safe = (fn) => async (...a) => { try { await fn(...a); } catch (e) { if (!e.offline) toast(e.message, 'err'); } };
 
   // ---------- markdown ----------
   if (window.marked) marked.setOptions({ gfm: true, breaks: true });
