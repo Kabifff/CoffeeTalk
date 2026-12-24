@@ -4,7 +4,10 @@
 package download
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"net/http"
@@ -74,5 +77,52 @@ func TestReasonLeavesOutTheAddress(t *testing.T) {
 	}
 	if got := Reason(errors.New("plain")).Error(); got != "plain" {
 		t.Errorf("got %q", got)
+	}
+}
+
+// Nothing in an archive is ever written outside the folder it's unpacked into.
+func TestExtractStaysInItsFolder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ok   bool
+	}{{"bin/tool", true}, {"./tool", true}, {"a..b/tool", true}, {"../evil", false}, {"a/../../evil", false}, {"/evil", false}} {
+		root := t.TempDir()
+		zipped, tarred := filepath.Join(root, "a.zip"), filepath.Join(root, "a.tar.gz")
+
+		f, _ := os.Create(zipped)
+		zw := zip.NewWriter(f)
+		w, err := zw.Create(tc.name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = w.Write([]byte("x"))
+		_ = zw.Close()
+		_ = f.Close()
+
+		f, _ = os.Create(tarred)
+		gz := gzip.NewWriter(f)
+		tw := tar.NewWriter(gz)
+		if err := tw.WriteHeader(&tar.Header{Name: tc.name, Typeflag: tar.TypeReg, Size: 1, Mode: 0o644}); err != nil {
+			t.Fatal(err)
+		}
+		_, _ = tw.Write([]byte("x"))
+		_ = tw.Close()
+		_ = gz.Close()
+		_ = f.Close()
+
+		for _, archive := range []string{zipped, tarred} {
+			dir := filepath.Join(root, "in-"+filepath.Base(archive))
+			err := Extract(archive, dir)
+			_, there := os.Stat(filepath.Join(dir, tc.name))
+			if tc.ok && (err != nil || there != nil) {
+				t.Errorf("%s in %s wasn't unpacked: %v", tc.name, filepath.Base(archive), err)
+			}
+			if !tc.ok && err == nil {
+				t.Errorf("%s in %s was accepted", tc.name, filepath.Base(archive))
+			}
+			if _, err := os.Stat(filepath.Join(root, "evil")); err == nil {
+				t.Fatalf("%s got out of its folder", tc.name)
+			}
+		}
 	}
 }

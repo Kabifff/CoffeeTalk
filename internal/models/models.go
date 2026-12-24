@@ -211,7 +211,12 @@ func (m *Manager) headers() map[string]string {
 }
 
 func (m *Manager) run(ctx context.Context, job *Job, id, name, repo string, files []string, mmproj, catalogID string) error {
-	dir := filepath.Join(m.Dir, filepath.FromSlash(repo))
+	// Start checked these too; checked again here, where they turn into places on the disk.
+	folder := filepath.FromSlash(repo)
+	if !filepath.IsLocal(folder) {
+		return fmt.Errorf("not a repository: %s", repo)
+	}
+	dir := filepath.Join(m.Dir, folder)
 	var size int64
 	var first string
 	all := append([]string{}, files...)
@@ -219,7 +224,11 @@ func (m *Manager) run(ctx context.Context, job *Job, id, name, repo string, file
 		all = append(all, mmproj)
 	}
 	for i, f := range all {
-		dest := filepath.Join(dir, filepath.FromSlash(f))
+		file := filepath.FromSlash(f)
+		if !filepath.IsLocal(file) {
+			return fmt.Errorf("not a model file: %s", f)
+		}
+		dest := filepath.Join(dir, file)
 		m.mu.Lock()
 		job.File, job.Done, job.Total = f, 0, 0
 		m.mu.Unlock()

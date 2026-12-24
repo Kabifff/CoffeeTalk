@@ -14,6 +14,7 @@ import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 
 /**
  * The CoffeeTalk computers this phone uses. Everything runs on the computer: its models, tools and
@@ -29,6 +30,9 @@ import java.util.concurrent.TimeUnit
  */
 object Computers {
     private const val COOKIE = "kp_session"
+
+    /** A plain web address: http or https, a name or number, perhaps a port. No sign-in or odd characters in it. */
+    private val ADDRESS = Pattern.compile("https?://(\\[[0-9a-f:.]+(%[0-9a-z._~-]+)?]|[^\\s/?#@:\\\\\\[\\]]+)(:[0-9]{1,5})?/[^\\s\\\\]*", Pattern.CASE_INSENSITIVE)
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences("kaffeprat", Context.MODE_PRIVATE)
 
@@ -106,6 +110,7 @@ object Computers {
 
     /** One request to a CoffeeTalk computer. Throws IOException when it can't be reached at all. */
     fun http(method: String, url: String, body: JSONObject? = null, token: String = "", timeout: Int = 6000, readTimeout: Int = timeout + 6000): Answer {
+        if (!ADDRESS.matcher(url).matches()) throw IOException("That isn't a web address")
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = timeout

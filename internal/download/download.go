@@ -296,15 +296,6 @@ func Extract(archive, dir string) error {
 	return errors.New("unknown archive type: " + filepath.Base(archive))
 }
 
-func safeJoin(dir, name string) (string, error) {
-	p := filepath.Join(dir, filepath.FromSlash(name))
-	rel, err := filepath.Rel(dir, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("unsafe path in archive: %s", name)
-	}
-	return p, nil
-}
-
 func extractZip(archive, dir string) error {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
@@ -312,10 +303,11 @@ func extractZip(archive, dir string) error {
 	}
 	defer zr.Close()
 	for _, f := range zr.File {
-		p, err := safeJoin(dir, f.Name)
-		if err != nil {
-			return err
+		name := filepath.FromSlash(f.Name)
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("unsafe path in archive: %q", f.Name)
 		}
+		p := filepath.Join(dir, name)
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(p, 0o755); err != nil {
 				return err
@@ -370,10 +362,11 @@ func extractTarGz(archive, dir string) error {
 		if err != nil {
 			return err
 		}
-		p, err := safeJoin(dir, h.Name)
-		if err != nil {
-			return err
+		name := filepath.FromSlash(h.Name)
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("unsafe path in archive: %q", h.Name)
 		}
+		p := filepath.Join(dir, name)
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(p, 0o755); err != nil {
