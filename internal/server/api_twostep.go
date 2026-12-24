@@ -69,6 +69,22 @@ func (t *loginTickets) get(id string) *loginTicket {
 	return tk
 }
 
+// wrong counts a wrong code against a sign-in, and forgets the sign-in after too many.
+func (t *loginTickets) wrong(id string) (tooMany bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	tk := t.m[id]
+	if tk == nil {
+		return true
+	}
+	tk.tries++
+	if tk.tries >= ticketMaxTries {
+		delete(t.m, id)
+		return true
+	}
+	return false
+}
+
 func (t *loginTickets) drop(id string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -156,9 +172,7 @@ func (s *Server) handleLoginCode(w http.ResponseWriter, r *http.Request) {
 	if !good {
 		s.limiter.Fail(ip, name)
 		s.St.LogSignIn(store.SignInEvent{UserID: tk.userID, Username: tk.username, IP: clientIP(r), What: what})
-		tk.tries++
-		if tk.tries >= ticketMaxTries {
-			s.tickets.drop(in.Ticket)
+		if s.tickets.wrong(in.Ticket) {
 			writeErr(w, http.StatusUnauthorized, "that code isn't right; start again with your password")
 			return
 		}

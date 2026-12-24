@@ -130,10 +130,12 @@ func (s *Server) handleVoiceAsk(w http.ResponseWriter, r *http.Request, u *store
 			return
 		}
 	}
-	status, out := s.voiceAsk(r, u, audio, fields)
+	status, out := http.StatusInternalServerError, any(map[string]string{"error": "something went wrong inside CoffeeTalk"})
 	if res != nil {
-		res.finish(status, out)
+		// Even after a crash, so the watch doesn't wait for this answer for good.
+		defer func() { res.finish(status, out) }()
 	}
+	status, out = s.voiceAsk(r, u, audio, fields)
 	writeJSON(w, status, out)
 }
 

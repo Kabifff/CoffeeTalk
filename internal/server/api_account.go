@@ -4,6 +4,7 @@
 package server
 
 import (
+	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -217,7 +218,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if h := currentSession(r); h != "" {
 		s.St.DeleteSession(h)
 	}
-	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: isSecure(r), SameSite: http.SameSiteLaxMode})
 	ok(w)
 }
 
@@ -240,7 +241,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request, u *store
 	if len(in.Color) == 7 && in.Color[0] == '#' {
 		u.Color = in.Color
 	}
-	if err := s.St.UpdateUser(u); err != nil {
+	if err := s.St.UpdateProfile(u); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -290,7 +291,10 @@ func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request, u *store
 }
 
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request, u *store.User) {
-	_ = s.St.DeleteSessionByPrefix(u.ID, r.PathValue("id"))
+	if err := s.St.DeleteSessionByPrefix(u.ID, r.PathValue("id")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusInternalServerError, "couldn't sign that device out: "+err.Error())
+		return
+	}
 	ok(w)
 }
 
@@ -384,7 +388,10 @@ func (s *Server) handleUpdateKey(w http.ResponseWriter, r *http.Request, u *stor
 
 func (s *Server) handleDeleteKey(w http.ResponseWriter, r *http.Request, u *store.User) {
 	id, _ := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	_ = s.St.DeleteAPIKey(u.ID, id)
+	if err := s.St.DeleteAPIKey(u.ID, id); err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't delete that key, so it still works: "+err.Error())
+		return
+	}
 	ok(w)
 }
 
@@ -545,6 +552,9 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, admin 
 		writeErr(w, http.StatusBadRequest, "there must always be at least one admin")
 		return
 	}
-	_ = s.St.DeleteUser(id)
+	if err := s.St.DeleteUser(id); err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't delete that account: "+err.Error())
+		return
+	}
 	ok(w)
 }

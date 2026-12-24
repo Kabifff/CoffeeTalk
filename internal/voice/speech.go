@@ -216,7 +216,7 @@ func (s *Speech) Download(id string) error {
 
 func (s *Speech) download(ctx context.Context, v SpeechVoice) error {
 	base := HFBase + "/rhasspy/piper-voices/resolve/main/" + v.Dir + "/" + v.ID
-	// The small settings file first: the voice counts as installed only once both are there.
+	// The small settings file comes last: the voice counts as installed only once both are there.
 	if err := download.File(ctx, base+".onnx?download=true", s.voicePath(v), nil, func(d, t int64) {
 		s.setProgress(func(p *Progress) { p.Done, p.Total = d, t })
 	}); err != nil {

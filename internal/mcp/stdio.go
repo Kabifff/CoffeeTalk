@@ -20,13 +20,12 @@ import (
 
 // stdio runs a tool server as a program on this computer and talks to it over its input and output.
 type stdio struct {
-	cmd   *exec.Cmd
-	in    io.WriteCloser
-	wmu   sync.Mutex
-	log   *tail
-	done  chan struct{}
-	r     *rpc
-	extra []string // environment
+	cmd  *exec.Cmd
+	in   io.WriteCloser
+	wsem chan struct{} // held while writing a message
+	log  *tail
+	done chan struct{}
+	r    *rpc
 }
 
 func startStdio(command string, args []string, env []string, dir string, r *rpc) (*stdio, error) {
@@ -50,8 +49,8 @@ func startStdio(command string, args []string, env []string, dir string, r *rpc)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("couldn't start %s: %w", command, err)
 	}
-	s := &stdio{cmd: cmd, in: in, log: t, done: make(chan struct{}), r: r}
-	r.send = s.send
+	s := &stdio{cmd: cmd, in: in, wsem: make(chan struct{}, 1), log: t, done: make(chan struct{}), r: r}
+	r.setSend(s.send)
 	go func() {
 		br := bufio.NewReaderSize(out, 1<<20)
 		for {
@@ -77,15 +76,32 @@ func startStdio(command string, args []string, env []string, dir string, r *rpc)
 }
 
 func (s *stdio) send(ctx context.Context, msg []byte) error {
-	s.wmu.Lock()
-	defer s.wmu.Unlock()
+	stopped := errors.New("the tool server isn't running")
 	select {
 	case <-s.done:
-		return errors.New("the tool server isn't running")
+		return stopped
 	default:
 	}
-	_, err := s.in.Write(append(msg, '\n'))
-	return err
+	select {
+	case s.wsem <- struct{}{}:
+	case <-s.done:
+		return stopped
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	// A server that has stopped reading would hold up the write, so giving up doesn't wait for it.
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := s.in.Write(append(msg, '\n'))
+		<-s.wsem
+		wrote <- err
+	}()
+	select {
+	case err := <-wrote:
+		return err
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (s *stdio) close() {
@@ -94,7 +110,10 @@ func (s *stdio) close() {
 	case <-s.done:
 	case <-time.After(2 * time.Second):
 		proc.KillTree(s.cmd)
-		<-s.done
+		select {
+		case <-s.done:
+		case <-time.After(5 * time.Second): // something it started still holds its output open
+		}
 	}
 }
 

@@ -9,14 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // rpc is the JSON-RPC 2.0 layer shared by every transport: it matches answers to questions,
 // answers the server's own small questions (like ping), and passes on notifications.
 type rpc struct {
-	mu       sync.Mutex
-	next     int64
-	pending  map[int64]chan reply
+	mu      sync.Mutex
+	next    int64
+	pending map[int64]chan reply
+	// These two are set while messages may already be coming in, so they're used under mu too.
 	send     func(ctx context.Context, msg []byte) error
 	onNotify func(method string)
 	closed   chan struct{}
@@ -43,6 +45,36 @@ type wire struct {
 
 func newRPC() *rpc {
 	return &rpc{pending: map[int64]chan reply{}, closed: make(chan struct{})}
+}
+
+func (r *rpc) setSend(f func(ctx context.Context, msg []byte) error) {
+	r.mu.Lock()
+	r.send = f
+	r.mu.Unlock()
+}
+
+func (r *rpc) setNotify(f func(method string)) {
+	r.mu.Lock()
+	r.onNotify = f
+	r.mu.Unlock()
+}
+
+// write sends one message to the server.
+func (r *rpc) write(ctx context.Context, msg []byte) error {
+	r.mu.Lock()
+	send := r.send
+	r.mu.Unlock()
+	if send == nil {
+		return errors.New("the tool server isn't connected yet")
+	}
+	return send(ctx, msg)
+}
+
+// writeSoon sends something nobody waits for, giving up after a few seconds.
+func (r *rpc) writeSoon(msg []byte) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = r.write(ctx, msg)
 }
 
 // shutdown fails every waiting call with err.
@@ -78,8 +110,11 @@ func (r *rpc) deliver(b []byte) {
 	case m.Method != "" && len(m.ID) > 0: // the server asks us something
 		go r.answer(m)
 	case m.Method != "": // a notification
-		if r.onNotify != nil {
-			r.onNotify(m.Method)
+		r.mu.Lock()
+		notified := r.onNotify
+		r.mu.Unlock()
+		if notified != nil {
+			notified(m.Method)
 		}
 	case len(m.ID) > 0: // an answer to one of our calls
 		var id int64
@@ -110,7 +145,7 @@ func (r *rpc) answer(m wire) {
 		out["error"] = map[string]any{"code": -32601, "message": "CoffeeTalk doesn't support " + m.Method}
 	}
 	b, _ := json.Marshal(out)
-	_ = r.send(context.Background(), b)
+	r.writeSoon(b)
 }
 
 func (r *rpc) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
@@ -129,7 +164,7 @@ func (r *rpc) call(ctx context.Context, method string, params any) (json.RawMess
 		msg["params"] = params
 	}
 	b, _ := json.Marshal(msg)
-	if err := r.send(ctx, b); err != nil {
+	if err := r.write(ctx, b); err != nil {
 		r.mu.Lock()
 		delete(r.pending, id)
 		r.mu.Unlock()
@@ -145,7 +180,7 @@ func (r *rpc) call(ctx context.Context, method string, params any) (json.RawMess
 		// Tell the server we've given up, as the protocol asks.
 		cb, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/cancelled",
 			"params": map[string]any{"requestId": id, "reason": "cancelled"}})
-		_ = r.send(context.Background(), cb)
+		go r.writeSoon(cb)
 		return nil, ctx.Err()
 	case <-r.closed:
 		if r.closeErr != nil {
@@ -161,5 +196,5 @@ func (r *rpc) notify(ctx context.Context, method string, params any) error {
 		msg["params"] = params
 	}
 	b, _ := json.Marshal(msg)
-	return r.send(ctx, b)
+	return r.write(ctx, b)
 }

@@ -18,7 +18,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -45,6 +47,8 @@ func Reason(err error) error {
 	return err
 }
 
+var errStalled = errors.New("the download stopped receiving anything; try again to carry on from there")
+
 // Progress is called with bytes done and total (total is 0 when unknown).
 type Progress func(done, total int64)
 
@@ -70,6 +74,64 @@ func PartFile(dest string) string {
 	return filepath.Join(PartDir, hex.EncodeToString(sum[:6])+"-"+name+".part")
 }
 
+// StallTime is how long a download may go without receiving anything before it counts as stuck
+// (a variable so tests can shorten it).
+var StallTime = 2 * time.Minute
+
+var (
+	activeMu sync.Mutex
+	active   = map[string]chan struct{}{} // part files being written, closed when they're done
+)
+
+// claim makes this the only download writing to a part file. A second one (a download cancelled
+// and started again straight away, say) waits: two writing at once would mix up the file.
+func claim(ctx context.Context, part string) (release func(), err error) {
+	for {
+		activeMu.Lock()
+		busy := active[part]
+		if busy == nil {
+			ch := make(chan struct{})
+			active[part] = ch
+			activeMu.Unlock()
+			return func() {
+				activeMu.Lock()
+				delete(active, part)
+				activeMu.Unlock()
+				close(ch)
+			}, nil
+		}
+		activeMu.Unlock()
+		select {
+		case <-busy:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+}
+
+// Verify checks a downloaded file against its published SHA-256 (in hex; "" when none was
+// published), and deletes the file if it doesn't match.
+func Verify(file, sha string) error {
+	if sha == "" {
+		return nil
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return err
+	}
+	h := sha256.New()
+	_, err = io.Copy(h, f)
+	f.Close()
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(hex.EncodeToString(h.Sum(nil)), sha) {
+		_ = os.Remove(file)
+		return fmt.Errorf("%s didn't match its checksum, so it was thrown away; try again", filepath.Base(file))
+	}
+	return nil
+}
+
 // File downloads url to dest. It resumes from the part file (see PartFile) when possible and only
 // moves it to dest once complete. headers may carry an Authorization token.
 func File(ctx context.Context, url, dest string, headers map[string]string, progress Progress) error {
@@ -80,6 +142,13 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		return err
 	}
+	release, err := claim(ctx, part)
+	if err != nil {
+		return err
+	}
+	defer release()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	if old := dest + ".part"; old != part {
 		// Carry on with a download an older CoffeeTalk started beside the file.
 		if _, err := os.Stat(part); os.IsNotExist(err) {
@@ -119,7 +188,12 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 		have = 0
 		flags |= os.O_TRUNC
 	case resp.StatusCode == http.StatusRequestedRangeNotSatisfiable && have > 0:
-		// The part file is already complete.
+		// The part file is already complete, if it's as long as the file on the server
+		// ("Content-Range: bytes */1234"). Otherwise it's from another version: start over next time.
+		if size, ok := strings.CutPrefix(resp.Header.Get("Content-Range"), "bytes */"); ok && size != strconv.FormatInt(have, 10) {
+			_ = os.Remove(part)
+			return errors.New("the file on the server has changed since this download started; try again")
+		}
 		return Move(part, dest)
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return fmt.Errorf("the server refused the download (%s); this model may need you to accept its license on huggingface.co and add a Hugging Face token in Settings", resp.Status)
@@ -137,8 +211,11 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 	buf := make([]byte, 1<<20)
 	done := have
 	last := time.Time{}
+	stuck := time.AfterFunc(StallTime, func() { cancel(errStalled) })
+	defer stuck.Stop()
 	for {
 		n, rerr := resp.Body.Read(buf)
+		stuck.Reset(StallTime)
 		if n > 0 {
 			if _, werr := f.Write(buf[:n]); werr != nil {
 				f.Close()
@@ -155,6 +232,9 @@ func File(ctx context.Context, url, dest string, headers map[string]string, prog
 		}
 		if rerr != nil {
 			f.Close()
+			if errors.Is(context.Cause(ctx), errStalled) {
+				return errStalled
+			}
 			return rerr
 		}
 	}
@@ -216,15 +296,6 @@ func Extract(archive, dir string) error {
 	return errors.New("unknown archive type: " + filepath.Base(archive))
 }
 
-func safeJoin(dir, name string) (string, error) {
-	p := filepath.Join(dir, filepath.FromSlash(name))
-	rel, err := filepath.Rel(dir, p)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return "", fmt.Errorf("unsafe path in archive: %s", name)
-	}
-	return p, nil
-}
-
 func extractZip(archive, dir string) error {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
@@ -232,10 +303,11 @@ func extractZip(archive, dir string) error {
 	}
 	defer zr.Close()
 	for _, f := range zr.File {
-		p, err := safeJoin(dir, f.Name)
-		if err != nil {
-			return err
+		name := filepath.FromSlash(f.Name)
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("unsafe path in archive: %q", f.Name)
 		}
+		p := filepath.Join(dir, name)
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(p, 0o755); err != nil {
 				return err
@@ -259,7 +331,9 @@ func extractZip(archive, dir string) error {
 		}
 		_, err = io.Copy(out, rc)
 		rc.Close()
-		out.Close()
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
 		if err != nil {
 			return err
 		}
@@ -288,10 +362,11 @@ func extractTarGz(archive, dir string) error {
 		if err != nil {
 			return err
 		}
-		p, err := safeJoin(dir, h.Name)
-		if err != nil {
-			return err
+		name := filepath.FromSlash(h.Name)
+		if !filepath.IsLocal(name) {
+			return fmt.Errorf("unsafe path in archive: %q", h.Name)
 		}
+		p := filepath.Join(dir, name)
 		switch h.Typeflag {
 		case tar.TypeDir:
 			if err := os.MkdirAll(p, 0o755); err != nil {
@@ -306,7 +381,9 @@ func extractTarGz(archive, dir string) error {
 				return err
 			}
 			_, err = io.Copy(out, tr)
-			out.Close()
+			if cerr := out.Close(); err == nil {
+				err = cerr
+			}
 			if err != nil {
 				return err
 			}
@@ -323,7 +400,9 @@ func extractTarGz(archive, dir string) error {
 		if err != nil {
 			continue
 		}
-		_ = os.WriteFile(l.path, data, 0o755)
+		if err := os.WriteFile(l.path, data, 0o755); err != nil {
+			return err
+		}
 	}
 	return nil
 }

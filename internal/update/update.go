@@ -84,6 +84,11 @@ type Status struct {
 	UpdatedFrom string   `json:"updatedFrom,omitempty"` // set right after an update
 }
 
+// working reports whether an update is on its way, which checking again mustn't forget.
+func (s *Status) working() bool {
+	return s.State == "downloading" || s.State == "ready" || s.State == "installing"
+}
+
 // Settings is where the update mode is kept.
 type Settings interface {
 	GetSetting(key, def string) string
@@ -320,24 +325,31 @@ func (m *Manager) tick() {
 
 // Check asks GitHub for the newest release.
 func (m *Manager) Check(ctx context.Context) (Status, error) {
-	m.set(func(s *Status) { s.State, s.Error = "checking", "" })
+	m.set(func(s *Status) {
+		if !s.working() {
+			s.State, s.Error = "checking", ""
+		}
+	})
 	rel, err := fetchLatest(ctx, m.Kind)
 	now := time.Now().Unix()
 	_ = m.st.SetSetting("update.lastCheck", fmt.Sprint(now))
 	m.set(func(s *Status) {
 		s.LastCheck = now
+		if s.State == "downloading" || s.State == "installing" {
+			return // it's about the version found before; the next check looks again
+		}
 		if err != nil {
-			s.State, s.Error = "error", err.Error()
+			if s.State != "ready" {
+				s.State, s.Error = "error", err.Error()
+			}
 			return
+		}
+		if s.State == "ready" && s.Latest != nil && s.Latest.Version == rel.Version {
+			return // downloaded already
 		}
 		s.Latest = rel
 		s.Available = Newer(rel.Version, s.Current)
-		if s.State == "checking" {
-			s.State = "idle"
-		}
-		if !s.Available {
-			s.State = "idle"
-		}
+		s.State = "idle"
 	})
 	return m.Status(), err
 }
@@ -501,10 +513,15 @@ func (m *Manager) Download(ctx context.Context) error {
 	if len(a.SHA256) != 64 {
 		return errors.New("the new release has no checksum, so CoffeeTalk won't install it by itself")
 	}
-	if st.State == "downloading" || st.State == "installing" {
+	busy := false
+	m.set(func(s *Status) {
+		if busy = s.State == "downloading" || s.State == "installing"; !busy {
+			s.State, s.Error, s.Done, s.Total = "downloading", "", 0, a.Size
+		}
+	})
+	if busy {
 		return nil
 	}
-	m.set(func(s *Status) { s.State, s.Error, s.Done, s.Total = "downloading", "", 0, a.Size })
 	dest := filepath.Join(m.updatesDir(), a.Name)
 	err := func() error {
 		if err := os.MkdirAll(m.updatesDir(), 0o755); err != nil {
@@ -550,6 +567,12 @@ func sumFile(p string) string {
 
 // Install quits CoffeeTalk, puts the new version in place and starts it again.
 func (m *Manager) Install() error {
+	if m.Kind != KindInstaller && m.Kind != KindPortable {
+		return errors.New("this copy of CoffeeTalk can't update itself")
+	}
+	if m.Exit == nil {
+		return errors.New("can't restart CoffeeTalk from here")
+	}
 	m.mu.Lock()
 	file, ver := m.file, ""
 	if m.status.Latest != nil {
@@ -585,14 +608,9 @@ func (m *Manager) Install() error {
 				log.Println("update:", err)
 			}
 		}
-	default:
-		return errors.New("this copy of CoffeeTalk can't update itself")
 	}
 	_ = os.WriteFile(filepath.Join(m.DataDir, "updated-from.txt"), []byte(config.Version), 0o644)
 	log.Printf("Updating CoffeeTalk %s to %s", config.Version, ver)
-	if m.Exit == nil {
-		return errors.New("can't restart CoffeeTalk from here")
-	}
 	m.Exit(after)
 	return nil
 }

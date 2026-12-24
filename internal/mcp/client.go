@@ -20,7 +20,6 @@ type client struct {
 	info    string
 	closeFn func()
 	logFn   func() string
-	onExit  func(error)
 
 	mu    sync.Mutex
 	tools []rawTool
@@ -137,7 +136,7 @@ func (m *Manager) connect(ctx context.Context, cfg Config) (*client, error) {
 		cl.close()
 		return cl, err
 	}
-	r.onNotify = func(method string) {
+	r.setNotify(func(method string) {
 		if method == "notifications/tools/list_changed" {
 			go func() {
 				c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -145,14 +144,16 @@ func (m *Manager) connect(ctx context.Context, cfg Config) (*client, error) {
 				_ = cl.refresh(c)
 			}()
 		}
-	}
-	go func() {
-		<-r.closed
-		if cl.onExit != nil {
-			cl.onExit(r.closeErr)
-		}
-	}()
+	})
 	return cl, nil
+}
+
+// watch calls lost once the server stops (even if it already has).
+func (c *client) watch(lost func(error)) {
+	go func() {
+		<-c.r.closed
+		lost(c.r.closeErr)
+	}()
 }
 
 // refresh reads the server's tool list, page by page.

@@ -103,17 +103,24 @@ func (s *Server) handleCreateChat(w http.ResponseWriter, r *http.Request, u *sto
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	id := c.ID
 	if in.Knowledge != nil {
-		_ = s.St.SetChatKnowledge(c.ID, u.ID, *in.Knowledge)
+		err = s.St.SetChatKnowledge(id, u.ID, *in.Knowledge)
 	}
-	if project != "" || temporary {
-		if project != "" {
-			_ = s.St.SetChatProject(u.ID, c.ID, project)
-		}
-		if temporary {
-			_ = s.St.SetChatTemporary(u.ID, c.ID, true)
-		}
-		c, _ = s.St.GetChat(u.ID, c.ID)
+	if err == nil && project != "" {
+		err = s.St.SetChatProject(u.ID, id, project)
+	}
+	if err == nil && temporary {
+		err = s.St.SetChatTemporary(u.ID, id, true)
+	}
+	if err == nil {
+		c, err = s.St.GetChat(u.ID, id)
+	}
+	if err != nil {
+		// A chat that isn't what was asked for (one meant to be temporary, above all) is taken back.
+		_ = s.St.DeleteChat(u.ID, id)
+		writeErr(w, http.StatusInternalServerError, "couldn't make the chat: "+err.Error())
+		return
 	}
 	if !c.Temporary {
 		s.syncChat(c.ID, originOf(r), false, nil)
@@ -222,7 +229,10 @@ func (s *Server) handleDeleteChat(w http.ResponseWriter, r *http.Request, u *sto
 		return
 	}
 	readers := s.readers(r.PathValue("id"))
-	_ = s.St.DeleteChat(u.ID, r.PathValue("id"))
+	if err := s.St.DeleteChat(u.ID, r.PathValue("id")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusInternalServerError, "couldn't delete the chat: "+err.Error())
+		return
+	}
 	s.syncChat(r.PathValue("id"), originOf(r), true, readers)
 	ok(w)
 }
@@ -239,7 +249,10 @@ func (s *Server) handleTruncate(w http.ResponseWriter, r *http.Request, u *store
 		writeErr(w, http.StatusBadRequest, "which message?")
 		return
 	}
-	_ = s.St.TruncateFrom(c.ID, in.FromID)
+	if err := s.St.TruncateFrom(c.ID, in.FromID); err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't remove those messages: "+err.Error())
+		return
+	}
 	s.syncChat(c.ID, originOf(r), false, nil)
 	ok(w)
 }
@@ -289,7 +302,11 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, u *store.U
 	if c == nil {
 		return
 	}
-	msgs, _ := s.St.Messages(c.ID)
+	msgs, err := s.St.Messages(c.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't read the chat: "+err.Error())
+		return
+	}
 	if r.URL.Query().Get("format") == "json" {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+safeName(c.Title)+`.json"`)
 		writeJSON(w, http.StatusOK, map[string]any{"chat": c, "messages": msgs})
@@ -460,9 +477,11 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o
 // ensureShowing loads a model, saying how it's going every second, so a big model loading from a
 // slow disk shows its progress instead of looking stuck.
 func (s *Server) ensureShowing(ctx context.Context, mod *store.Model, emit func(event)) (*engine.Runner, error) {
-	stop := make(chan struct{})
-	defer close(stop)
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	// Wait for it to finish too: emit writes to the page, which two at once would garble.
+	defer func() { close(stop); <-stopped }()
 	go func() {
+		defer close(stopped)
 		t := time.NewTicker(time.Second)
 		defer t.Stop()
 		last := ""
@@ -501,7 +520,10 @@ func LoadingText(l engine.Loading) string {
 }
 
 func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
-	history, _ := s.St.Messages(c.ID)
+	history, err := s.St.Messages(c.ID)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't read the chat: %w", err)
+	}
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
 		return nil, errors.New("there's no message to answer")
 	}
@@ -513,6 +535,7 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		}
 		return nil, err
 	}
+	defer s.Eng.Use(runner)()
 	tools := s.toolsFor(ctx, o, emit)
 	var cp map[string]any
 	if json.Unmarshal([]byte(c.Params), &cp) == nil && chatFormat(cp) != nil {
@@ -676,8 +699,17 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	}
 	s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
 	if c.Title == "New chat" {
-		c.Title = titleFrom(history)
-		_ = s.St.UpdateChat(c)
+		// Read again: it may have been renamed, pinned or given other settings while the reply was
+		// being written, and saving the chat as it was at the start would undo that.
+		if cur, err := s.St.GetChat(c.OwnerID, c.ID); err == nil {
+			if cur.Title == "New chat" {
+				cur.Title = titleFrom(history)
+				if err := s.St.UpdateChat(cur); err != nil {
+					Logf("naming a chat: %v", err)
+				}
+			}
+			c.Title = cur.Title
+		}
 	}
 	emit(event{Type: "done", Message: am, Text: c.Title})
 	return am, nil
@@ -693,7 +725,9 @@ func (s *Server) finishReply(am *store.Message, content, reasoning, segment *str
 		am.Parts = *parts
 	}
 	am.Content, am.Reasoning, am.Tokens, am.TPS = content.String(), reasoning.String(), tokens, tps
-	_ = s.St.UpdateMessage(am)
+	if err := s.St.UpdateMessage(am); err != nil {
+		Logf("saving a reply: %v", err)
+	}
 }
 
 // titleFrom makes a short title from the first thing the person asked.
@@ -1022,7 +1056,10 @@ func (s *Server) handleSaveAssistant(w http.ResponseWriter, r *http.Request, u *
 }
 
 func (s *Server) handleDeleteAssistant(w http.ResponseWriter, r *http.Request, u *store.User) {
-	_ = s.St.DeleteAssistant(u.ID, r.PathValue("id"))
+	if err := s.St.DeleteAssistant(u.ID, r.PathValue("id")); err != nil && !errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusInternalServerError, "couldn't delete the assistant: "+err.Error())
+		return
+	}
 	s.hub.send([]int64{u.ID}, syncEvent{Type: "assistants"})
 	ok(w)
 }
@@ -1077,6 +1114,9 @@ func (s *Server) handleBranch(w http.ResponseWriter, r *http.Request, u *store.U
 		_ = s.St.SetChatKnowledge(nc.ID, u.ID, s.St.ChatKnowledge(c.ID))
 	}
 	s.syncChat(nc.ID, originOf(r), false, nil)
-	nc, _ = s.St.GetChat(u.ID, nc.ID)
+	if nc, err = s.St.GetChat(u.ID, nc.ID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, nc)
 }

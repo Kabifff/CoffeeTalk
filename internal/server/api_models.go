@@ -6,6 +6,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -140,7 +141,6 @@ func (s *Server) handleUpdateModel(w http.ResponseWriter, r *http.Request, u *st
 	if in.Settings != nil {
 		b, _ := json.Marshal(in.Settings)
 		m.Settings = string(b)
-		s.Eng.Stop(m.ID) // reload with the new settings next time
 	}
 	if in.Default != nil && *in.Default {
 		_ = s.St.SetSetting("models.default", m.ID)
@@ -149,14 +149,20 @@ func (s *Server) handleUpdateModel(w http.ResponseWriter, r *http.Request, u *st
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if in.Settings != nil {
+		s.Eng.Stop(m.ID) // reload with the new settings next time
+	}
 	writeJSON(w, http.StatusOK, m)
 }
 
 func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request, u *store.User) {
 	id := r.PathValue("id")
 	s.Eng.Stop(id)
-	if err := s.Models.Delete(id); err != nil {
+	if err := s.Models.Delete(id); errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, "model not found")
+		return
+	} else if err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't remove the model: "+err.Error())
 		return
 	}
 	if s.St.GetSetting("models.default", "") == id {

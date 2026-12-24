@@ -77,7 +77,6 @@ type ctxKey int
 const (
 	userKey ctxKey = iota
 	sessKey
-	keyKey // the API key a request was made with, if any
 )
 
 const sessionCookie = "kp_session"
@@ -356,7 +355,6 @@ func (s *Server) identify(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var u *store.User
 		var sess string
-		var apiKey *store.APIKey
 		viaCookie := false
 		if tok := bearer(r); tok != "" {
 			h := auth.HashToken(tok)
@@ -375,7 +373,6 @@ func (s *Server) identify(next http.Handler) http.Handler {
 					}
 					s.St.TouchAPIKey(k.ID, clientIP(r), r.UserAgent())
 					s.St.UnlockWithAPIKey(u.ID, h, tok)
-					apiKey = k
 				}
 			}
 		} else if c, err := r.Cookie(sessionCookie); err == nil && c.Value != "" {
@@ -397,7 +394,6 @@ func (s *Server) identify(next http.Handler) http.Handler {
 		}
 		ctx := context.WithValue(r.Context(), userKey, u)
 		ctx = context.WithValue(ctx, sessKey, sess)
-		ctx = context.WithValue(ctx, keyKey, apiKey)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }

@@ -275,14 +275,23 @@ func (s *Store) SetUpKeys(userID int64, pw string) error {
 // errKeysExist means another sign-in set up the account's keys first.
 var errKeysExist = errors.New("this account already has keys")
 
+// execer is the database or a transaction on it.
+type execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 func (s *Store) newKeys(userID int64, pw string) (*userKeys, error) {
+	return newKeysIn(s.DB, userID, pw)
+}
+
+func newKeysIn(db execer, userID int64, pw string) (*userKeys, error) {
 	account := randomKey()
 	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, err
 	}
 	// Only if the account has no keys yet: two first sign-ins at once must not make two sets.
-	res, err := s.DB.Exec(`UPDATE users SET key_pw=?,pub_key=?,priv_key=? WHERE id=? AND key_pw=''`,
+	res, err := db.Exec(`UPDATE users SET key_pw=?,pub_key=?,priv_key=? WHERE id=? AND key_pw=''`,
 		wrapWithPassword(account, pw), b64(priv.PublicKey().Bytes()), b64(seal(account, priv.Bytes(), "private key")), userID)
 	if err != nil {
 		return nil, err
@@ -479,6 +488,9 @@ func (s *Store) encryptChat(chatID string, ownerID int64) error {
 		msgs = append(msgs, m)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err // some would be left as they are, in a chat that counts as encrypted
+	}
 	for _, m := range msgs {
 		c, r, i, p := encryptMessage(key, chatID, m.content, m.reason, m.imgs, m.part)
 		if _, err := tx.Exec(`UPDATE messages SET content=?,reasoning=?,images=?,parts=? WHERE id=?`, c, r, i, p, m.id); err != nil {
@@ -643,8 +655,8 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 // ResetPassword is an admin setting a new password for someone. If that person's keys are open
 // (they've used CoffeeTalk since it started), nothing is lost. Otherwise they get new keys:
 // chats someone else can still open come back to them the next time that person signs in, and
-// the rest, along with their assistants' instructions and knowledge bases, can't be opened again
-// and are removed.
+// the rest, along with their assistants' instructions, projects and knowledge bases, can't be
+// opened again and are removed. All of it happens, or none of it.
 // It returns how many chats were removed.
 func (s *Store) ResetPassword(userID int64, pwHash, newPw string) (int, error) {
 	if uk := s.keys.user(userID); uk != nil {
@@ -659,28 +671,38 @@ func (s *Store) ResetPassword(userID int64, pwHash, newPw string) (int, error) {
 	}
 	s.vaultMu.Lock()
 	defer s.vaultMu.Unlock()
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
 	// Chats only this person could open are gone for good.
-	res, err := s.DB.Exec(`DELETE FROM chats WHERE owner_id=:uid AND EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id)
+	res, err := tx.Exec(`DELETE FROM chats WHERE owner_id=:uid AND EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id)
 AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<>:uid)`, sql.Named("uid", userID))
 	if err != nil {
 		return 0, err
 	}
 	removed, _ := res.RowsAffected()
-	if _, err := s.DB.Exec(`DELETE FROM chat_keys WHERE user_id=?`, userID); err != nil {
+	for _, q := range []string{
+		`DELETE FROM chat_keys WHERE user_id=?`,
+		`DELETE FROM assistants WHERE owner_id=? AND instructions LIKE 'kpe1:%'`,
+		`DELETE FROM knowledge WHERE owner_id=? AND name LIKE 'kpe1:%'`,
+		`DELETE FROM projects WHERE owner_id=? AND name LIKE 'kpe1:%'`,
+		`UPDATE chats SET project_id='' WHERE owner_id=? AND project_id<>'' AND project_id NOT IN (SELECT id FROM projects)`,
+		`UPDATE sessions SET vault='' WHERE user_id=?`,
+		`UPDATE api_keys SET vault='' WHERE user_id=?`,
+	} {
+		if _, err := tx.Exec(q, userID); err != nil {
+			return 0, err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE users SET pw_hash=?,key_pw='' WHERE id=?`, pwHash, userID); err != nil {
 		return 0, err
 	}
-	if _, err := s.DB.Exec(`DELETE FROM assistants WHERE owner_id=? AND instructions LIKE 'kpe1:%'`, userID); err != nil {
+	if _, err := newKeysIn(tx, userID, newPw); err != nil {
 		return 0, err
 	}
-	if _, err := s.DB.Exec(`DELETE FROM knowledge WHERE owner_id=? AND name LIKE 'kpe1:%'`, userID); err != nil {
-		return 0, err
-	}
-	_, _ = s.DB.Exec(`UPDATE sessions SET vault='' WHERE user_id=?`, userID)
-	_, _ = s.DB.Exec(`UPDATE api_keys SET vault='' WHERE user_id=?`, userID)
-	if _, err := s.DB.Exec(`UPDATE users SET pw_hash=?,key_pw='' WHERE id=?`, pwHash, userID); err != nil {
-		return 0, err
-	}
-	if _, err := s.newKeys(userID, newPw); err != nil {
+	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	s.keys.forget(userID)

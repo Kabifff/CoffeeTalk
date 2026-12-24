@@ -96,6 +96,7 @@ type Runner struct {
 	exited    chan struct{}
 	logs      *tail
 	idle      time.Duration // this model's own unload time (0: the engine's; negative: never)
+	users     int           // requests using it right now (see Use), so it isn't unloaded as idle
 }
 
 // Base is the runner's local URL.
@@ -197,6 +198,13 @@ func New(dir, fixed string, st *store.Store) *Manager {
 	}
 	go m.reaper()
 	return m
+}
+
+// Idle is how long a model stays loaded unused (0: until CoffeeTalk closes).
+func (m *Manager) Idle() time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.IdleTimeout
 }
 
 // Binary returns the llama-server path, or "" if no engine is installed.
@@ -305,6 +313,8 @@ type ghRelease struct {
 		Name string `json:"name"`
 		URL  string `json:"browser_download_url"`
 		Size int64  `json:"size"`
+		// Digest is "sha256:…", which GitHub works out for each file.
+		Digest string `json:"digest"`
 	} `json:"assets"`
 }
 
@@ -375,19 +385,19 @@ func (m *Manager) doInstall(v Variant) error {
 		return err
 	}
 	var rel ghRelease
-	find := func(pattern string) (name, url string) {
+	find := func(pattern string) (name, url, sha string) {
 		re := regexp.MustCompile(pattern)
 		for _, a := range rel.Assets {
 			if re.MatchString(a.Name) {
-				return a.Name, a.URL
+				return a.Name, a.URL, strings.TrimPrefix(a.Digest, "sha256:")
 			}
 		}
-		return "", ""
+		return "", "", ""
 	}
-	var name, url string
+	var name, url, sha string
 	for _, r := range releases {
 		rel = r
-		if name, url = find(v.pattern); url != "" {
+		if name, url, sha = find(v.pattern); url != "" {
 			break
 		}
 	}
@@ -404,38 +414,61 @@ func (m *Manager) doInstall(v Variant) error {
 	if err := download.File(ctx, url, archive, nil, func(d, t int64) { m.setStage("Downloading "+name, d, t) }); err != nil {
 		return err
 	}
+	if err := download.Verify(archive, sha); err != nil {
+		return err
+	}
+	// Unpacked beside its place first: installing the version that's already there again must not
+	// take the working engine apart (on Windows its files are even locked while a model runs).
+	staged := target + ".new"
+	defer os.RemoveAll(staged)
 	m.setStage("Unpacking", 0, 0)
-	_ = os.RemoveAll(target)
-	if err := download.Extract(archive, target); err != nil {
+	if err := os.RemoveAll(staged); err != nil {
+		return err
+	}
+	if err := download.Extract(archive, staged); err != nil {
 		return err
 	}
 	_ = os.Remove(archive)
+	bin, err := findServer(staged)
+	if err != nil {
+		return err
+	}
 	if v.cudart != "" {
-		if cname, curl := find(v.cudart); curl != "" {
+		if cname, curl, csha := find(v.cudart); curl != "" {
 			carch := filepath.Join(tmp, cname)
 			m.setStage("Downloading NVIDIA runtime", 0, 0)
 			if err := download.File(ctx, curl, carch, nil, func(d, t int64) { m.setStage("Downloading NVIDIA runtime", d, t) }); err != nil {
 				return err
 			}
-			bin, _ := findServer(target)
+			if err := download.Verify(carch, csha); err != nil {
+				return err
+			}
 			if err := download.Extract(carch, filepath.Dir(bin)); err != nil {
 				return err
 			}
 			_ = os.Remove(carch)
 		}
 	}
-	bin, err := findServer(target)
+	_ = os.Chmod(bin, 0o755)
+	inside, err := filepath.Rel(staged, bin)
 	if err != nil {
 		return err
 	}
-	_ = os.Chmod(bin, 0o755)
-	m.StopAll()
+	m.stopAllAndWait(20 * time.Second) // they hold the old files open on Windows
+	if err := os.RemoveAll(target); err != nil {
+		return fmt.Errorf("couldn't replace the engine: %w", err)
+	}
+	if err := os.Rename(staged, target); err != nil {
+		return fmt.Errorf("couldn't put the engine in place: %w", err)
+	}
 	old := m.st.GetSetting("engine.dir", "")
-	_ = m.st.SetSetting("engine.path", bin)
-	_ = m.st.SetSetting("engine.dir", target)
-	_ = m.st.SetSetting("engine.version", rel.TagName)
-	_ = m.st.SetSetting("engine.variant", v.ID)
-	if old != "" && old != target && strings.HasPrefix(old, m.Dir) {
+	for _, kv := range [][2]string{{"engine.path", filepath.Join(target, inside)}, {"engine.dir", target},
+		{"engine.version", rel.TagName}, {"engine.variant", v.ID}} {
+		if err := m.st.SetSetting(kv[0], kv[1]); err != nil {
+			return fmt.Errorf("couldn't save the engine's place: %w", err)
+		}
+	}
+	if old != "" && old != target && strings.HasPrefix(old, m.Dir+string(filepath.Separator)) {
 		_ = os.RemoveAll(old)
 	}
 	return nil
@@ -525,6 +558,14 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 		return r, nil
 	}
 	lc, ok := m.loading[model.ID]
+	var gone []<-chan struct{}
+	if ok && lc.waiters == 0 {
+		// Everyone gave up on this load a moment ago, so it's stopping: start afresh once it has,
+		// instead of being told it was stopped.
+		gone = append(gone, lc.done)
+		delete(m.loading, model.ID)
+		ok = false
+	}
 	if !ok {
 		lctx, cancel := context.WithCancelCause(context.Background())
 		embed := ParseSettings(model.Settings).Embedding
@@ -538,7 +579,6 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 		if embed {
 			limit = 1
 		}
-		var gone []<-chan struct{}
 		for m.countLoaded(embed) > limit {
 			if other := m.otherLoad(model.ID, embed); other != nil {
 				other.cancel(errSwitched)
@@ -834,6 +874,31 @@ func (m *Manager) Touch(id string) {
 	m.mu.Unlock()
 }
 
+// Use marks a loaded model as busy until the function it returns is called. The idle timer leaves
+// the model alone meanwhile: reading a long question can take many minutes before the first word.
+func (m *Manager) Use(r *Runner) (done func()) {
+	m.mu.Lock()
+	r.users++
+	r.LastUsed = time.Now()
+	m.mu.Unlock()
+	return sync.OnceFunc(func() {
+		m.mu.Lock()
+		r.users--
+		r.LastUsed = time.Now()
+		m.mu.Unlock()
+	})
+}
+
+// StopUnused unloads a model unless a request is using it (another program's "keep_alive": 0
+// mustn't cut off someone's reply).
+func (m *Manager) StopUnused(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if r, ok := m.runners[id]; ok && r.users == 0 {
+		m.stopLocked(id)
+	}
+}
+
 // Stop unloads one model, or stops loading it.
 func (m *Manager) Stop(id string) {
 	m.mu.Lock()
@@ -869,6 +934,28 @@ func (m *Manager) StopAll() {
 	m.mu.Unlock()
 }
 
+// stopAllAndWait is StopAll, waiting (up to limit) for the engines to be gone.
+func (m *Manager) stopAllAndWait(limit time.Duration) {
+	m.mu.Lock()
+	var gone []<-chan struct{}
+	for _, r := range m.runners {
+		gone = append(gone, r.exited)
+	}
+	for _, lc := range m.loading {
+		gone = append(gone, lc.done)
+	}
+	m.mu.Unlock()
+	m.StopAll()
+	wait := time.After(limit)
+	for _, ch := range gone {
+		select {
+		case <-ch:
+		case <-wait:
+			return
+		}
+	}
+}
+
 // Logs returns recent engine output for a loaded model.
 func (m *Manager) Logs(id string) string {
 	m.mu.Lock()
@@ -881,18 +968,23 @@ func (m *Manager) Logs(id string) string {
 
 func (m *Manager) reaper() {
 	for range time.Tick(30 * time.Second) {
-		m.mu.Lock()
-		for id, r := range m.runners {
-			// A model's own setting wins over Settings → Engine (negative: never unload it).
-			limit := m.IdleTimeout
-			if r.idle != 0 {
-				limit = r.idle
-			}
-			if limit > 0 && time.Since(r.LastUsed) > limit {
-				m.stopLocked(id)
-			}
+		m.unloadIdle()
+	}
+}
+
+// unloadIdle unloads the models nobody has used for a while.
+func (m *Manager) unloadIdle() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for id, r := range m.runners {
+		// A model's own setting wins over Settings → Engine (negative: never unload it).
+		limit := m.IdleTimeout
+		if r.idle != 0 {
+			limit = r.idle
 		}
-		m.mu.Unlock()
+		if limit > 0 && r.users == 0 && time.Since(r.LastUsed) > limit {
+			m.stopLocked(id)
+		}
 	}
 }
 
@@ -967,7 +1059,6 @@ func (t *tail) String() string {
 	return strings.Join(append(append([]string{}, t.lines...), t.part), "\n")
 }
 
-// hasLoadMode reports whether a model's own engine options already say how to load it.
 // loadArgs says how llama-server reads the model file. lm is whether the engine has -lm
 // (--load-mode, in llama.cpp since July 2026; September 2026 removed the older --no-mmap and
 // --mlock it replaces). bundled is the engine built into the Android app.
@@ -997,6 +1088,7 @@ func loadArgs(set ModelSettings, extra []string, bundled, lm bool) []string {
 	return nil
 }
 
+// hasLoadMode reports whether a model's own engine options already say how to load it.
 func hasLoadMode(args []string) bool {
 	for _, a := range args {
 		switch strings.SplitN(a, "=", 2)[0] {

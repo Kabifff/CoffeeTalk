@@ -42,6 +42,7 @@ window.KPVoice = (() => {
         throw new Error(window.isSecureContext ? 'This browser has no microphone access.' : 'Browsers only allow the microphone on https or on this computer. Use the CoffeeTalk app, or a https address.');
       }
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      if (!listeners.size) return; // everyone stopped listening while the browser was asking
       ctx = new AudioContext();
       await ctx.audioWorklet.addModule('audio-worklet.js');
       const src = ctx.createMediaStreamSource(stream);
@@ -59,13 +60,27 @@ window.KPVoice = (() => {
       }
       micOn = true;
     })();
-    try { await micStarting; } finally { micStarting = null; }
+    try {
+      await micStarting;
+    } catch (e) {
+      releaseMic(); // it may have been opened before something else failed
+      throw e;
+    } finally {
+      micStarting = null;
+    }
+    // Stopped again while it was starting: don't leave the microphone on with nobody listening.
+    if (!listeners.size) micStop();
   }
 
   function micStop() {
-    if (!micOn) return;
+    if (!micOn && !stream) return;
+    if (micStarting) return; // micStart checks again once it's done
     micOn = false;
     if (native) { window.KaffepratApp.micStop(); return; }
+    releaseMic();
+  }
+
+  function releaseMic() {
     try { stream && stream.getTracks().forEach((t) => t.stop()); } catch (_) { /* ignore */ }
     try { ctx && ctx.close(); } catch (_) { /* ignore */ }
     stream = ctx = node = sink = null;

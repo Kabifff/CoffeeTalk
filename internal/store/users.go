@@ -6,6 +6,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"strings"
 	"time"
 )
@@ -34,10 +35,14 @@ func scanUser(r interface{ Scan(...any) error }) (*User, error) {
 	return u, err
 }
 
-// CountUsers returns how many accounts exist.
+// CountUsers returns how many accounts exist. If the database can't be read just now it says 1:
+// 0 means CoffeeTalk hasn't been set up, which would let someone make themselves its admin.
 func (s *Store) CountUsers() int {
 	var n int
-	_ = s.DB.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n)
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&n); err != nil {
+		log.Println("counting accounts:", err)
+		return 1
+	}
 	return n
 }
 
@@ -94,9 +99,10 @@ func (s *Store) UpdateUser(u *User) error {
 	return err
 }
 
-// SetPassword replaces a password hash and signs the user out everywhere else.
-func (s *Store) SetPassword(id int64, pwHash string) error {
-	_, err := s.DB.Exec(`UPDATE users SET pw_hash=? WHERE id=?`, pwHash, id)
+// UpdateProfile changes only what people may change about themselves, so saving it can't undo an
+// admin turning the account off at the same moment.
+func (s *Store) UpdateProfile(u *User) error {
+	_, err := s.DB.Exec(`UPDATE users SET display_name=?,color=? WHERE id=?`, u.DisplayName, u.Color, u.ID)
 	return err
 }
 
@@ -267,15 +273,6 @@ func (s *Store) TouchAPIKey(id int64, ip, client string) {
 		client = client[:120]
 	}
 	_, _ = s.DB.Exec(`UPDATE api_keys SET last_used=?,last_ip=?,last_client=?,uses=uses+1 WHERE id=?`, now(), ip, client, id)
-}
-
-// APIKeyUser finds the owner of a key hash.
-func (s *Store) APIKeyUser(keyHash string) (*User, error) {
-	k, err := s.APIKeyByHash(keyHash)
-	if err != nil {
-		return nil, err
-	}
-	return s.UserByID(k.UserID)
 }
 
 // ListAPIKeys lists a user's keys.

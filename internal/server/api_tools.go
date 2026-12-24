@@ -230,7 +230,12 @@ func (s *Server) alwaysAllow(uid int64, key string) {
 }
 
 func (s *Server) handleForgetToolApprovals(w http.ResponseWriter, r *http.Request, u *store.User) {
-	_ = s.St.SetSetting("mcp.allow."+strconv.FormatInt(u.ID, 10), "[]")
+	s.approvalMu.Lock()
+	defer s.approvalMu.Unlock()
+	if err := s.St.SetSetting("mcp.allow."+strconv.FormatInt(u.ID, 10), "[]"); err != nil {
+		writeErr(w, http.StatusInternalServerError, "couldn't forget your choices: "+err.Error())
+		return
+	}
 	ok(w)
 }
 
@@ -304,7 +309,7 @@ func (s *Server) runTool(ctx context.Context, c *store.Chat, o replyOpts, tools 
 		}
 		tu.Status = "asking"
 		emit(event{Type: "tool", Tool: tu})
-		switch s.waitForApproval(ctx, c.ID, tu.ID) {
+		switch s.waitForApproval(ctx, o.User.ID, c.ID, tu.ID) {
 		case "always":
 			s.alwaysAllow(o.User.ID, t.ServerID+"/"+t.Original)
 		case "once":
@@ -349,17 +354,24 @@ func toolResultForModel(tu *store.ToolUse) string {
 
 type approvals struct {
 	mu      sync.Mutex
-	waiting map[string]chan string
+	waiting map[string]approval
 }
 
-func (s *Server) waitForApproval(ctx context.Context, chatID, callID string) string {
+// approval is a tool call waiting for an answer from userID, whose tools and "always allow" list
+// it uses.
+type approval struct {
+	userID int64
+	answer chan string
+}
+
+func (s *Server) waitForApproval(ctx context.Context, userID int64, chatID, callID string) string {
 	key := chatID + "/" + callID
 	ch := make(chan string, 1)
 	s.approve.mu.Lock()
 	if s.approve.waiting == nil {
-		s.approve.waiting = map[string]chan string{}
+		s.approve.waiting = map[string]approval{}
 	}
-	s.approve.waiting[key] = ch
+	s.approve.waiting[key] = approval{userID, ch}
 	s.approve.mu.Unlock()
 	defer func() {
 		s.approve.mu.Lock()
@@ -389,14 +401,20 @@ func (s *Server) handleToolDecision(w http.ResponseWriter, r *http.Request, u *s
 		return
 	}
 	s.approve.mu.Lock()
-	ch := s.approve.waiting[c.ID+"/"+r.PathValue("call")]
+	call, waiting := s.approve.waiting[c.ID+"/"+r.PathValue("call")]
 	s.approve.mu.Unlock()
-	if ch == nil {
+	if !waiting {
 		writeErr(w, http.StatusNotFound, "that tool isn't waiting anymore")
 		return
 	}
+	// Others who can write in a shared chat may stop a tool, but not say yes for the person whose
+	// question it is: it runs with that person's tools.
+	if in.Decision != "deny" && u.ID != call.userID {
+		writeErr(w, http.StatusForbidden, "only the person who asked can allow this tool")
+		return
+	}
 	select {
-	case ch <- in.Decision:
+	case call.answer <- in.Decision:
 	default:
 	}
 	ok(w)

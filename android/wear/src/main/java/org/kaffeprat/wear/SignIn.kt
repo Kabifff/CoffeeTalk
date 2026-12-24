@@ -4,12 +4,13 @@ package org.kaffeprat.wear
 
 import android.content.Context
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -117,13 +118,15 @@ object SignIn {
         val cc = Wearable.getChannelClient(ctx)
         val channel = try {
             cc.openChannel(phone.id, Saved.SETUP_PATH).await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw IOException("Couldn't talk to CoffeeTalk on your phone. Is it installed there?")
         }
         try {
             val input = cc.getInputStream(channel).await()
             // Read on a thread of its own: a channel's stream doesn't notice being interrupted.
-            val text = withTimeout(60_000) {
+            val text = withTimeoutOrNull(60_000) {
                 suspendCancellableCoroutine { cont ->
                     cont.invokeOnCancellation { runCatching { cc.close(channel) } }
                     Thread({
@@ -132,7 +135,7 @@ object SignIn {
                     }, "kaffeprat-phone-setup").apply { isDaemon = true }.start()
                 }
             }
-            if (text.isBlank()) throw IOException("Your phone didn't answer. Update CoffeeTalk on your phone, then try again.")
+            if (text.isNullOrBlank()) throw IOException("Your phone didn't answer. Update CoffeeTalk on your phone, then try again.")
             val r = JSONObject(text)
             if (!r.optBoolean("ok")) throw IOException(r.optString("error").ifEmpty { "Your phone couldn't set up the watch." })
             return r.optInt("count", 1)

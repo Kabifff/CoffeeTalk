@@ -11,11 +11,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -68,6 +69,8 @@ object WatchUpdate {
         val cc = Wearable.getChannelClient(ctx)
         val channel = try {
             cc.openChannel(phone.id, PATH).await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw IOException("Couldn't talk to CoffeeTalk on your phone. Is it installed there?")
         }
@@ -80,15 +83,15 @@ object WatchUpdate {
             }
             val input = cc.getInputStream(channel).await()
             // The phone may first download the watch app, and Bluetooth is slow: allow 10 minutes.
-            val header = withTimeout(600_000) {
-                suspendCancellableCoroutine { cont ->
+            val header = withTimeoutOrNull(600_000) {
+                suspendCancellableCoroutine<JSONObject> { cont ->
                     cont.invokeOnCancellation { runCatching { cc.close(channel) } }
                     Thread({
                         val r = runCatching { receive(DataInputStream(input), apk) }
                         if (cont.isActive) cont.resumeWith(r)
                     }, "kaffeprat-watch-update").apply { isDaemon = true }.start()
                 }
-            }
+            } ?: throw IOException("The update took too long to arrive. Keep the phone nearby and try again.")
             if (!header.optBoolean("ok")) {
                 if (header.optBoolean("current")) { setStatus("The watch app is up to date."); return }
                 throw IOException(header.optString("error").ifEmpty { "Update CoffeeTalk on your phone, then try again." })
@@ -97,7 +100,7 @@ object WatchUpdate {
             runCatching { cc.close(channel) }
         }
         setStatus("Installing…")
-        install(ctx, apk)
+        withContext(Dispatchers.IO) { install(ctx, apk) }
     }
 
     /** Reads the phone's answer: a JSON header, then (if it's sending one) the APK, checked against its SHA-256. */
@@ -140,14 +143,19 @@ object WatchUpdate {
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = pi.createSession(params)
-        pi.openSession(id).use { s ->
-            s.openWrite("CoffeeTalk-wear-os.apk", 0, apk.length()).use { out ->
-                apk.inputStream().use { it.copyTo(out) }
-                s.fsync(out)
+        try {
+            pi.openSession(id).use { s ->
+                s.openWrite("CoffeeTalk-wear-os.apk", 0, apk.length()).use { out ->
+                    apk.inputStream().use { it.copyTo(out) }
+                    s.fsync(out)
+                }
+                val intent = Intent(ctx, WatchUpdateReceiver::class.java).setAction("org.kaffeprat.wear.UPDATE_STATUS")
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
             }
-            val intent = Intent(ctx, WatchUpdateReceiver::class.java).setAction("org.kaffeprat.wear.UPDATE_STATUS")
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
+        } catch (e: Exception) {
+            runCatching { pi.abandonSession(id) } // don't leave a half-copied app behind
+            throw e
         }
     }
 }

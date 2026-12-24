@@ -144,7 +144,8 @@ object WatchLink {
         val until = System.currentTimeMillis() + 6 * 60_000
         while (System.currentTimeMillis() < until) {
             val a = try {
-                Computers.http("GET", base + "api/voice/ask/" + Uri.encode(askId), token = token, timeout = 8000)
+                Computers.http("GET", base + "api/voice/ask/" + Uri.encode(askId), token = token, timeout = 8000,
+                    readTimeout = 35_000) // the computer waits up to 25 seconds for the answer before saying "not yet"
             } catch (e: IOException) {
                 Thread.sleep(3000) // no connection right now; try again shortly
                 continue

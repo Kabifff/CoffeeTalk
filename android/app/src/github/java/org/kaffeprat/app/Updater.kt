@@ -87,21 +87,25 @@ object Updater {
     fun onAppOpen(ctx: Context, force: Boolean = false, done: (() -> Unit)? = null) {
         val app = ctx.applicationContext
         if (!force && mode(app) == "off") return
-        if (state == "checking" || state == "downloading" || state == "installing") return
         val last = prefs(app).getLong("update.lastCheck", 0)
         if (!force && latest == null && System.currentTimeMillis() - last < 6 * 3600_000L) return
+        // One at a time: the screen and the start page can both ask.
+        synchronized(this) {
+            if (state == "checking" || state == "downloading" || state == "installing") return
+            state = "checking"
+        }
         thread(name = "kaffeprat-update", isDaemon = true) {
             try {
                 if (force || latest == null) {
-                    state = "checking"
                     latest = fetch()
                     prefs(app).edit().putLong("update.lastCheck", System.currentTimeMillis()).apply()
-                    state = "idle"
                 }
                 val info = latest
                 if (info != null && newer(info.version, current(app)) && (mode(app) == "auto" || mode(app) == "ask" || force)) {
                     download(app, info)
                     if (mode(app) == "ask" || !canInstallQuietly(app)) notifyReady(app, info)
+                } else {
+                    state = "idle"
                 }
                 error = ""
             } catch (e: Exception) {
@@ -228,7 +232,6 @@ object Updater {
      * to install apps (then the settings page is opened; call again after).
      */
     fun install(ctx: Context): Boolean {
-        val info = latest ?: return false
         val f = apkFile(ctx)
         if (state != "ready" || !f.exists()) return false
         if (!ctx.packageManager.canRequestPackageInstalls()) {
@@ -236,23 +239,39 @@ object Updater {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return false
         }
-        state = "installing"
+        synchronized(this) {
+            if (state != "ready") return true // a second tap: it's already on its way
+            state = "installing"
+        }
+        val app = ctx.applicationContext
+        // Copying the app into Android's installer takes a while, too long for the screen's own thread.
+        thread(name = "kaffeprat-install", isDaemon = true) {
+            runCatching { startInstall(app, f) }.onFailure { finished(false, it.message ?: "The update couldn't be installed.") }
+        }
+        return true
+    }
+
+    private fun startInstall(ctx: Context, f: File) {
         val pi = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(ctx.packageName)
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = pi.createSession(params)
-        pi.openSession(id).use { s ->
-            s.openWrite("kaffeprat.apk", 0, f.length()).use { out ->
-                f.inputStream().use { it.copyTo(out) }
-                s.fsync(out)
+        try {
+            pi.openSession(id).use { s ->
+                s.openWrite("kaffeprat.apk", 0, f.length()).use { out ->
+                    f.inputStream().use { it.copyTo(out) }
+                    s.fsync(out)
+                }
+                val intent = Intent(ctx, UpdateReceiver::class.java).setAction(ACTION_STATUS)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+                s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
             }
-            val intent = Intent(ctx, UpdateReceiver::class.java).setAction(ACTION_STATUS)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-            s.commit(PendingIntent.getBroadcast(ctx, id, intent, flags).intentSender)
+        } catch (e: Exception) {
+            runCatching { pi.abandonSession(id) } // don't leave a half-copied app behind
+            throw e
         }
-        return true
     }
 
     private fun notifyReady(ctx: Context, info: Info) {

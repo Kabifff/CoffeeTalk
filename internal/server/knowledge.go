@@ -94,6 +94,8 @@ func splitPassages(text string) []string {
 			next = end
 		} else if sp := strings.IndexAny(text[next:end], " \n"); sp >= 0 {
 			next += sp + 1
+		} else {
+			next = validCut(text, next) // no spaces (Chinese, Japanese): at least between characters
 		}
 		start = next
 	}
@@ -333,8 +335,10 @@ func (s *Server) openKnowledge(ownerID int64, kbID string) (*kbIndex, error) {
 	ix := s.kbs.ixs[kbID]
 	s.kbs.mu.Unlock()
 	if ix != nil && ix.version == version {
-		ix.kb = kb
-		return ix, nil
+		// A copy: other questions may be reading this one right now.
+		fresh := *ix
+		fresh.kb = kb
+		return &fresh, nil
 	}
 	chunks, err := s.St.KnowledgeChunks(ownerID, kbID)
 	if err != nil {

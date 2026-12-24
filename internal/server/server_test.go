@@ -267,6 +267,7 @@ func (h *harness) client() *client {
 	return &client{h: h, c: &http.Client{Jar: jar, Timeout: 30 * time.Second}}
 }
 
+// Problems are reported with Error, not Fatal: some tests call this from other goroutines.
 func (c *client) do(method, path string, body any, out any) int {
 	c.h.t.Helper()
 	var rd io.Reader
@@ -282,13 +283,14 @@ func (c *client) do(method, path string, body any, out any) int {
 	}
 	resp, err := c.c.Do(req)
 	if err != nil {
-		c.h.t.Fatal(err)
+		c.h.t.Error(err)
+		return 0
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(resp.Body)
 	if out != nil {
 		if err := json.Unmarshal(data, out); err != nil {
-			c.h.t.Fatalf("%s %s: bad JSON %q", method, path, data)
+			c.h.t.Errorf("%s %s: bad JSON %q", method, path, data)
 		}
 	}
 	return resp.StatusCode
@@ -621,7 +623,8 @@ func (c *client) stream(chatID string, body map[string]any, onEvent func(event))
 	req.Header.Set("X-Kaffeprat", "1")
 	resp, err := c.c.Do(req)
 	if err != nil {
-		c.h.t.Fatal(err)
+		c.h.t.Error(err)
+		return nil
 	}
 	defer resp.Body.Close()
 	var out []event

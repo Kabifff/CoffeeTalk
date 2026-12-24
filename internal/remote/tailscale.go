@@ -41,7 +41,7 @@ func startTailscale(dir, hostname, authKey string, handler http.Handler) (tsRunn
 		srv.Close()
 		return nil, err
 	}
-	hs := &http.Server{Handler: handler}
+	hs := &http.Server{Handler: handler, ReadHeaderTimeout: 20 * time.Second}
 	go func() { _ = hs.Serve(ln) }()
 	r := &tsnetRunner{srv: srv, ln: ln, hs: hs}
 	// HTTPS too, with a real certificate Tailscale gets for this computer's .ts.net name. It only
@@ -49,7 +49,7 @@ func startTailscale(dir, hostname, authKey string, handler http.Handler) (tsRunn
 	// until then the plain http address keeps working on its own.
 	if tln, err := srv.ListenTLS("tcp", ":443"); err == nil {
 		r.tlsLn = tln
-		r.tlsHS = &http.Server{Handler: handler}
+		r.tlsHS = &http.Server{Handler: handler, ReadHeaderTimeout: 20 * time.Second}
 		go func() { _ = r.tlsHS.Serve(tln) }()
 	}
 	return r, nil

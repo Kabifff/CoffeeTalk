@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -77,6 +80,7 @@ func (s *Server) proxyByModel(path string, fallback bool) userHandler {
 			oaiError(w, http.StatusBadGateway, err.Error())
 			return
 		}
+		defer s.Eng.Use(runner)()
 		req, _ := http.NewRequestWithContext(r.Context(), http.MethodPost, runner.Base()+path, bytes.NewReader(body))
 		for _, h := range []string{"Content-Type", "Accept", "Anthropic-Version", "Anthropic-Beta"} {
 			if v := r.Header.Get(h); v != "" {
@@ -137,12 +141,59 @@ func (s *Server) handleOAIModels(w http.ResponseWriter, r *http.Request, u *stor
 
 func (s *Server) ollamaGate(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if currentUser(r) == nil && !(IsLocal(r) && s.St.GetSetting("api.ollamaLocal", "1") == "1") {
+		if currentUser(r) == nil && !(IsLocal(r) && fromThisComputersPages(r) && s.St.GetSetting("api.ollamaLocal", "1") == "1") {
 			writeErr(w, http.StatusUnauthorized, "add an API key (Account → API keys) as a Bearer token")
 			return
 		}
 		h(w, r)
 	}
+}
+
+// fromThisComputersPages reports whether a request without a key may be from a program here, not
+// from a website open in this computer's browser. Browsers send some requests to other addresses
+// without asking first, so any site could have made this computer's models work for it; and a site
+// whose name was pointed at 127.0.0.1 could have read the answers too. Ollama checks the same two
+// headers: a browser says which page is asking (Origin), and Host is the name it was asked for.
+func fromThisComputersPages(r *http.Request) bool {
+	if !localName(r.Host) {
+		return false
+	}
+	o := r.Header.Get("Origin")
+	if o == "" {
+		return true
+	}
+	u, err := url.Parse(o)
+	if err != nil {
+		return false
+	}
+	switch u.Scheme {
+	case "http", "https":
+		return localName(u.Host)
+	case "app", "file", "tauri", "vscode-webview", "vscode-file": // desktop apps, as in Ollama
+		return true
+	}
+	return false
+}
+
+// localName reports whether a host (with or without a port) is an address, or a name only this
+// computer or home network uses.
+func localName(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if host == "" || host == "localhost" || net.ParseIP(host) != nil {
+		return true
+	}
+	if name, err := os.Hostname(); err == nil && strings.EqualFold(host, name) {
+		return true
+	}
+	for _, end := range []string{".localhost", ".local", ".internal"} {
+		if strings.HasSuffix(host, end) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleOllamaVersion(w http.ResponseWriter, r *http.Request) {
@@ -169,10 +220,11 @@ func (s *Server) handleOllamaTags(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleOllamaPs(w http.ResponseWriter, r *http.Request) {
 	out := []map[string]any{}
+	idle := s.Eng.Idle()
 	for _, run := range s.Eng.Status().Running {
 		if m, err := s.St.GetModel(run.ModelID); err == nil {
-			expires := run.LastUsed.Add(s.Eng.IdleTimeout)
-			if s.Eng.IdleTimeout == 0 { // kept loaded until CoffeeTalk closes
+			expires := run.LastUsed.Add(idle)
+			if idle == 0 { // kept loaded until CoffeeTalk closes
 				expires = run.LastUsed.AddDate(100, 0, 0)
 			}
 			out = append(out, map[string]any{"name": m.ID, "model": m.ID, "size": m.Size, "digest": m.ID, "details": ollamaDetails(*m),
@@ -293,7 +345,7 @@ func (s *Server) ollamaRun(w http.ResponseWriter, r *http.Request, generate bool
 	}
 	// Nothing to answer and keep_alive 0: just unload, like Ollama (without loading it first).
 	if keepAliveZero(in.KeepAlive) && ((generate && in.Prompt == "") || (!generate && len(in.Messages) == 0)) {
-		s.Eng.Stop(mod.ID)
+		s.Eng.StopUnused(mod.ID)
 		out := map[string]any{"model": mod.ID, "created_at": time.Now().Format(time.RFC3339), "done": true, "done_reason": "unload"}
 		if generate {
 			out["response"] = ""
@@ -349,13 +401,14 @@ func (s *Server) ollamaRun(w http.ResponseWriter, r *http.Request, generate bool
 		body["chat_template_kwargs"] = quickThinking
 	}
 	if keepAliveZero(in.KeepAlive) {
-		defer s.Eng.Stop(mod.ID)
+		defer s.Eng.StopUnused(mod.ID)
 	}
 	runner, err := s.Eng.Ensure(r.Context(), mod)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	defer s.Eng.Use(runner)()
 	stream := in.Stream == nil || *in.Stream
 	start := time.Now()
 	f, _ := w.(http.Flusher)

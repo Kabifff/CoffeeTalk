@@ -1185,6 +1185,7 @@
     });
   }
   function knowledgeDialog() {
+    const chat = state.chat; // the one it was opened for, even if another chat opens meanwhile
     const picked = new Set(chatKBs());
     const boxes = state.knowledge.map((k) => {
       const cb = h('input', { type: 'checkbox', checked: picked.has(k.id), disabled: !!k.locked });
@@ -1200,7 +1201,10 @@
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: safe(async () => {
           const ids = [...picked];
-          if (state.chat) { await api('PATCH', '/api/chats/' + state.chat.id, { knowledge: ids }); state.chatKnowledge = ids; } else state.pendingKnowledge = ids;
+          if (chat) {
+            await api('PATCH', '/api/chats/' + chat.id, { knowledge: ids });
+            if (state.chat?.id === chat.id) state.chatKnowledge = ids;
+          } else state.pendingKnowledge = ids;
           d.close(); drawKnowledgeButton();
         }) }, 'Save')));
   }
@@ -1431,8 +1435,11 @@
   function phoneReply(active) {
     try { window.KaffepratApp?.replyActive?.(active); } catch (_) { /* the server still saves the reply */ }
   }
+  let startingChat = false; // a second tap mustn't make a second chat
   async function startChat(text, images, opts = {}) {
+    if (startingChat) return;
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    startingChat = true;
     phoneReply(true);
     try {
       const proj = state.projects.find((p) => p.id === state.pendingProject);
@@ -1450,7 +1457,7 @@
       renderChatList();
       if (opts.noSend) return c;
       sendMessage(text, images, false);
-    } catch (e) { phoneReply(false); toast(e.message, 'err'); }
+    } catch (e) { phoneReply(false); toast(e.message, 'err'); } finally { startingChat = false; }
   }
 
   async function showChat(id) {
@@ -1619,7 +1626,7 @@
     document.body.append(ta);
     ta.select();
     ta.setSelectionRange(0, text.length);
-    let ok = false;
+    let ok;
     try { ok = document.execCommand('copy'); } catch { ok = false; }
     ta.remove();
     if (keep && keep.focus) keep.focus({ preventScroll: true });
@@ -1630,7 +1637,9 @@
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
     if (text === null) return;
-    await api('POST', '/api/chats/' + state.chat.id + '/truncate', { fromId: m.id });
+    const id = state.chat.id;
+    await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
+    if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
     sendMessage(text, m.images || [], false);
@@ -1645,7 +1654,9 @@
     } catch (e) { toast(e.message, 'err'); }
   }
   async function regenerate(m) {
-    await api('POST', '/api/chats/' + state.chat.id + '/truncate', { fromId: m.id });
+    const id = state.chat.id;
+    await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
+    if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
     sendMessage('', [], true);
@@ -1769,8 +1780,8 @@
     } finally {
       resumeStream = null;
       if (!dropped || !answered || state.chat !== chat) phoneReply(false);
-      state.streaming = false;
-      state.abort = null;
+      // Only this reply's own state: another one may have started since.
+      if (!state.abort || state.abort === ctrl) { state.streaming = false; state.abort = null; }
       // Carry on following the reply live, as written on the computer, instead of an error.
       if (dropped) adopted = chat.id;
       setSendButton();
@@ -2091,11 +2102,13 @@
 
   let voiceOpen = false;
   // A spoken conversation, like Gemini Live: listen, answer out loud, listen again.
-  async function voiceMode(fromWake) {
+  async function voiceMode() {
     if (voiceOpen) return;
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
-    if (!(await voiceReady())) return;
-    voiceOpen = true;
+    voiceOpen = true; // before waiting, so a double tap doesn't open two
+    let ready = false;
+    try { ready = await voiceReady(); } finally { voiceOpen = ready; }
+    if (!ready) return;
     KPVoice.pauseWake();
     const keep = KPVoice.listen(() => {}); // keep the microphone open between turns
     const ctrl = { active: true, rec: null, speaker: null, interrupt: false };
@@ -2187,7 +2200,7 @@
     try {
       await KPVoice.startWake(async () => {
         if (window.kaffepratShow) { try { window.kaffepratShow(); } catch (_) { /* ignore */ } }
-        if (!voiceOpen) voiceMode(true);
+        if (!voiceOpen) voiceMode();
       }, Number(voicePref('sensitivity', 0.5)));
     } catch (e) {
       KPVoice.wakeState.error = e.message;
