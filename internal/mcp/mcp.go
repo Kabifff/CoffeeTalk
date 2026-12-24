@@ -292,6 +292,25 @@ func (m *Manager) startAsync(c Config, retry bool) chan struct{} {
 			return
 		}
 		cur.starting = nil
+		// It may have been turned off or changed while it was starting.
+		now, wanted := Config{}, false
+		for _, x := range m.Configs() {
+			if x.ID == c.ID && m.runnable(x) {
+				now, wanted = x, true
+			}
+		}
+		if !m.closed && (!wanted || !sameConfig(now, c)) {
+			delete(m.states, c.ID)
+			m.mu.Unlock()
+			if cl != nil {
+				cl.close()
+			}
+			if wanted {
+				m.startAsync(now, true)
+			}
+			close(ch)
+			return
+		}
 		switch {
 		case err == nil && m.closed:
 			m.mu.Unlock()
@@ -312,7 +331,7 @@ func (m *Manager) startAsync(c Config, retry bool) chan struct{} {
 		default:
 			cur.state, cur.err, cur.log, cur.ready, cur.nextTry = "ready", "", "", time.Now(), time.Time{}
 			m.clients[c.ID] = cl
-			cl.onExit = func(err error) { m.lost(c, cl, err) }
+			cl.watch(func(err error) { m.lost(c, cl, err) })
 		}
 		m.mu.Unlock()
 		close(ch)

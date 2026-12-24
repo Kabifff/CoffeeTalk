@@ -33,7 +33,7 @@ type streamable struct {
 
 func newStreamable(u string, headers map[string]string, r *rpc) *streamable {
 	s := &streamable{url: u, headers: headers, r: r}
-	r.send = s.send
+	r.setSend(s.send)
 	return s
 }
 
@@ -184,7 +184,7 @@ func startLegacySSE(u string, headers map[string]string, r *rpc) (*legacySSE, er
 		cancel()
 		return nil, errors.New("the tool server didn't say where to send requests")
 	}
-	r.send = s.send
+	r.setSend(s.send)
 	return s, nil
 }
 

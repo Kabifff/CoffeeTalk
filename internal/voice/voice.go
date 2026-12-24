@@ -212,13 +212,17 @@ func (m *Manager) SetModel(id, lang string) error {
 		if _, ok := FindModel(id); !ok {
 			return errors.New("unknown voice model")
 		}
-		_ = m.st.SetSetting("voice.model", id)
+		if err := m.st.SetSetting("voice.model", id); err != nil {
+			return err
+		}
 	}
 	if lang != "" {
 		if !regexp.MustCompile(`^(auto|[a-z]{2})$`).MatchString(lang) {
 			return errors.New("unknown language")
 		}
-		_ = m.st.SetSetting("voice.language", lang)
+		if err := m.st.SetSetting("voice.language", lang); err != nil {
+			return err
+		}
 	}
 	m.mu.Lock()
 	m.stopLocked() // restart with the new choice next time
@@ -299,6 +303,9 @@ func (m *Manager) installEngine() error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GitHub answered %s", resp.Status)
+	}
 	var rels []struct {
 		Tag    string `json:"tag_name"`
 		Assets []struct {
@@ -367,10 +374,14 @@ func (m *Manager) ensure(ctx context.Context) (string, error) {
 	path := m.modelPath(md)
 	m.mu.Lock()
 	if m.cmd != nil && m.running == path {
-		m.lastUsed = time.Now()
-		base := "http://127.0.0.1:" + strconv.Itoa(m.port)
-		m.mu.Unlock()
-		return base, nil
+		select {
+		case <-m.exited: // it crashed since: start it again below
+		default:
+			m.lastUsed = time.Now()
+			base := "http://127.0.0.1:" + strconv.Itoa(m.port)
+			m.mu.Unlock()
+			return base, nil
+		}
 	}
 	m.stopLocked()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -412,6 +423,7 @@ func (m *Manager) ensure(ctx context.Context) (string, error) {
 			m.Stop()
 			return "", fmt.Errorf("the speech engine stopped while starting: %s", lastLines(logs.String(), 6))
 		case <-ctx.Done():
+			m.Stop() // it isn't ready yet, and the next question would take it for ready
 			return "", ctx.Err()
 		case <-time.After(250 * time.Millisecond):
 		}

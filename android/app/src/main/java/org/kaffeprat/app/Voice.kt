@@ -25,20 +25,29 @@ class Voice(private val ctx: Context, private val toPage: (String) -> Unit) {
     @Volatile private var recorder: AudioRecord? = null
     @Volatile private var wanted = false
     private var tts: TextToSpeech? = null
-    private var ttsReady = false
+    @Volatile private var ttsReady = false
+    private var ttsFailed = false // no voice on this phone; guarded by pending
     private val pending = ArrayDeque<Triple<String, String, Float>>()
 
     init {
         tts = TextToSpeech(ctx) { status ->
-            ttsReady = status == TextToSpeech.SUCCESS
-            if (ttsReady) {
+            if (status == TextToSpeech.SUCCESS) {
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(id: String?) {}
                     override fun onDone(id: String?) = done(id)
                     @Deprecated("Deprecated in Java") override fun onError(id: String?) = done(id)
                     override fun onError(id: String?, errorCode: Int) = done(id)
                 })
-                synchronized(pending) { while (pending.isNotEmpty()) pending.removeFirst().let { speak(it.first, it.second, it.third) } }
+                synchronized(pending) {
+                    ttsReady = true
+                    while (pending.isNotEmpty()) pending.removeFirst().let { speak(it.first, it.second, it.third) }
+                }
+            } else {
+                // The page waits for each sentence to be read: tell it they're over.
+                synchronized(pending) {
+                    ttsFailed = true
+                    while (pending.isNotEmpty()) done(pending.removeFirst().second)
+                }
             }
         }
     }
@@ -59,8 +68,12 @@ class Voice(private val ctx: Context, private val toPage: (String) -> Unit) {
                 AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 1280 * 2 * 4))
         } catch (e: Exception) { return false }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return false }
+        // Another app may be using the microphone.
+        if (runCatching { rec.startRecording() }.isFailure || rec.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+            rec.release()
+            return false
+        }
         recorder = rec
-        rec.startRecording()
         thread(name = "kaffeprat-mic", isDaemon = true) {
             val buf = ShortArray(1280)
             val bytes = ByteArray(2560)
@@ -79,6 +92,7 @@ class Voice(private val ctx: Context, private val toPage: (String) -> Unit) {
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                 toPage("window.KPVoice && KPVoice._onNativeFrame('$b64')")
             }
+            if (recorder === rec) recorder = null // it stopped by itself; it can be started again
             runCatching { rec.stop() }
             rec.release()
         }
@@ -95,12 +109,18 @@ class Voice(private val ctx: Context, private val toPage: (String) -> Unit) {
     fun resume() { if (wanted && recorder == null) start() }
 
     fun speak(text: String, id: String, rate: Float) {
-        if (!ttsReady) { synchronized(pending) { pending.addLast(Triple(text, id, rate)) }; return }
+        synchronized(pending) {
+            if (ttsFailed) return done(id)
+            if (!ttsReady) { pending.addLast(Triple(text, id, rate)); return }
+        }
         tts?.setSpeechRate(rate.coerceIn(0.5f, 2f))
-        tts?.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id)
+        if (tts?.speak(text, TextToSpeech.QUEUE_ADD, Bundle(), id) != TextToSpeech.SUCCESS) done(id)
     }
 
-    fun stopSpeaking() { tts?.stop() }
+    fun stopSpeaking() {
+        synchronized(pending) { while (pending.isNotEmpty()) done(pending.removeFirst().second) }
+        tts?.stop()
+    }
 
     fun close() {
         stop()

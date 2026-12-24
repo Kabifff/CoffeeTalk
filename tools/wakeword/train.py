@@ -30,7 +30,6 @@ import json
 import math
 import os
 import random
-import sys
 import time
 import warnings
 from multiprocessing import Pool
@@ -504,7 +503,6 @@ def main():
         # Each epoch: every wake word and look-alike, a fresh sample of ordinary speech, and the
         # speech the model got most wrong so far ("hard negatives").
         pick = rng.integers(0, len(seq_ids), per_epoch)
-        n_neg = per_epoch + len(hard_ids)
         parts = [("p", len(Xp2)), ("a", len(Xa2)), ("s", per_epoch), ("h", len(hard_ids))]
         order = rng.permutation(sum(n for _, n in parts))
         bounds = np.cumsum([0] + [n for _, n in parts])

@@ -85,24 +85,29 @@ class Speaker(ctx: Context) {
         val f = File.createTempFile("kp-voice", ".wav", cache)
         try {
             f.writeBytes(wav)
-            val mp = runCatching {
-                MediaPlayer().apply {
+            val mp = MediaPlayer()
+            val opened = runCatching {
+                mp.apply {
                     setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                     setDataSource(f.path)
                     prepare()
                 }
-            }.getOrNull() ?: return false
-            suspendCancellableCoroutine { cont ->
-                val done: () -> Unit = { synchronized(this) { playing = null }; if (cont.isActive) cont.resume(Unit) }
-                synchronized(this) { player = mp; playing = done }
-                mp.setOnCompletionListener { done() }
-                mp.setOnErrorListener { _, _, _ -> done(); true }
-                cont.invokeOnCancellation { runCatching { mp.stop() } }
-                mp.start()
+            }.isSuccess
+            if (!opened) { mp.release(); return false }
+            try {
+                suspendCancellableCoroutine { cont ->
+                    val done: () -> Unit = { synchronized(this) { playing = null }; if (cont.isActive) cont.resume(Unit) }
+                    synchronized(this) { player = mp; playing = done }
+                    mp.setOnCompletionListener { done() }
+                    mp.setOnErrorListener { _, _, _ -> done(); true }
+                    cont.invokeOnCancellation { runCatching { mp.stop() } }
+                    mp.start()
+                }
+            } finally {
+                synchronized(this) { if (player === mp) player = null }
+                mp.release()
             }
-            synchronized(this) { if (player === mp) player = null }
-            mp.release()
             return true
         } finally {
             f.delete()
@@ -119,7 +124,8 @@ class Speaker(ctx: Context) {
             parts.forEachIndexed { i, p ->
                 val id = "kp-${System.nanoTime()}-$i"
                 if (i == parts.lastIndex) lastId = id
-                tts.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
+                val queued = tts.speak(p, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, id)
+                if (queued != TextToSpeech.SUCCESS) release() // it won't call back, so don't wait for it
             }
         }
     }
@@ -133,7 +139,7 @@ class Speaker(ctx: Context) {
         done?.invoke()
     }
 
-    fun shutdown() { tts.stop(); tts.shutdown() }
+    fun shutdown() { stop(); tts.shutdown() }
 
     companion object {
         /** Takes out markdown and links, so they aren't read out letter by letter. */

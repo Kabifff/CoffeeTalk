@@ -46,14 +46,14 @@ func startBuiltin(name string, r *rpc) (func(), error) {
 	}
 	srv := mk()
 	ctx, cancel := context.WithCancel(context.Background())
-	r.send = func(_ context.Context, msg []byte) error {
+	r.setSend(func(_ context.Context, msg []byte) error {
 		go func() {
 			if out := srv.handle(ctx, msg); out != nil {
 				r.deliver(out)
 			}
 		}()
 		return nil
-	}
+	})
 	return func() { cancel(); r.shutdown(errors.New("closed")) }, nil
 }
 

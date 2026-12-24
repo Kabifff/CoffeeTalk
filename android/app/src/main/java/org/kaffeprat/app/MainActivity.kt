@@ -130,8 +130,9 @@ class MainActivity : ComponentActivity() {
         Updater.onAppOpen(this)
         WatchLink.refreshWatch(applicationContext)
         if (savedInstanceState == null) askAboutCrashes()
-        if (intent?.action == Updater.ACTION_INSTALL) installUpdate()
-        if (!handleLink(intent)) {
+        if (savedInstanceState == null && intent?.action == Updater.ACTION_INSTALL) installUpdate()
+        // Only the first time: a link's code works once, and the screen can be made again later.
+        if (savedInstanceState != null || !handleLink(intent)) {
             val last = prefs.getString("last", "") ?: ""
             val auto = prefs.getBoolean("auto", true)
             val computer = if (last.startsWith("http")) Computers.indexOf(this, last) else -1
@@ -199,6 +200,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         setReplyActive(false)
         voice.close()
+        (web.parent as? ViewGroup)?.removeView(web)
+        web.destroy()
         super.onDestroy()
     }
 
@@ -349,8 +352,8 @@ class MainActivity : ComponentActivity() {
             .setMessage("CoffeeTalk's report service couldn't be reached. Send it as an email to ${Reports.EMAIL} instead? You'll see the email before it goes.")
             .setPositiveButton("Write email") { _, _ ->
                 runCatching { startActivity(Reports.emailIntent(r)) }
+                    .onSuccess { after() } // the report is kept if there's no email app to send it
                     .onFailure { Toast.makeText(this, "No email app found.", Toast.LENGTH_LONG).show() }
-                after()
             }
             .setNegativeButton("Not now", null)
             .show()
@@ -360,8 +363,6 @@ class MainActivity : ComponentActivity() {
         /** The crash question is asked once each time the app starts. */
         @Volatile private var askedThisRun = false
     }
-
-    private fun servers(): JSONArray = Computers.list(this)
 
     private fun addServer(name: String, url: String) = Computers.add(this, name, url)
 
@@ -573,7 +574,11 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun emailReport(id: String) {
             if (!allowed()) return
             val r = Reports.pending(this@MainActivity).firstOrNull { it.optString("id") == id } ?: return
-            runOnUiThread { runCatching { startActivity(Reports.emailIntent(r)) }; Reports.discard(this@MainActivity, id) }
+            runOnUiThread {
+                runCatching { startActivity(Reports.emailIntent(r)) }
+                    .onSuccess { Reports.discard(this@MainActivity, id) }
+                    .onFailure { Toast.makeText(this@MainActivity, "No email app found.", Toast.LENGTH_LONG).show() }
+            }
         }
 
         /** Makes a bug report from the form, for the person to read before sending. */

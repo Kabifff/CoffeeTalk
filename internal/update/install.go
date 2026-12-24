@@ -75,7 +75,8 @@ func swapPortable(dir, staged, relaunch string) error {
 	cmd.Dir = dir
 	proc.Detach(cmd)
 	if err := cmd.Start(); err != nil {
-		return err
+		undo() // the version that worked is there for the next time it's opened
+		return fmt.Errorf("couldn't start the new version, so the old one was put back: %w", err)
 	}
 	_ = os.RemoveAll(staged)
 	return cmd.Process.Release()

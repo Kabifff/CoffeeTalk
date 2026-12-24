@@ -157,8 +157,8 @@ func (s *Server) handleRedeemLink(w http.ResponseWriter, r *http.Request) {
 	if device == "" {
 		device = "phone"
 	}
-	if len(device) > 50 {
-		device = device[:50]
+	if r := []rune(device); len(r) > 50 {
+		device = string(r[:50])
 	}
 	tok := auth.NewToken("kps_")
 	if err := s.St.CreateSession(auth.HashToken(tok), u.ID, "Phone app: "+device, sessionTTL); err != nil {

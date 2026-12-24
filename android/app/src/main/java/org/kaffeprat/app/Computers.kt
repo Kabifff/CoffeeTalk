@@ -105,11 +105,11 @@ object Computers {
     }
 
     /** One request to a CoffeeTalk computer. Throws IOException when it can't be reached at all. */
-    fun http(method: String, url: String, body: JSONObject? = null, token: String = "", timeout: Int = 6000): Answer {
+    fun http(method: String, url: String, body: JSONObject? = null, token: String = "", timeout: Int = 6000, readTimeout: Int = timeout + 6000): Answer {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = timeout
-            readTimeout = timeout + 6000
+            this.readTimeout = readTimeout
             setRequestProperty("X-Kaffeprat", "1")
             setRequestProperty("Accept", "application/json")
             if (token.isNotEmpty()) setRequestProperty("Authorization", "Bearer $token")

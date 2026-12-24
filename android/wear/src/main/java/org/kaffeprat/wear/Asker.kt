@@ -4,13 +4,14 @@ package org.kaffeprat.wear
 
 import android.content.Context
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.io.DataOutputStream
 import java.io.IOException
@@ -74,7 +75,13 @@ object Asker {
         if (Saved.route(ctx, s) == "phone") return@withContext null
         val failed = synchronized(speechFailed) { speechFailed[s.url] ?: 0L }
         if (System.currentTimeMillis() - failed < 10 * 60_000) return@withContext null
-        val wav = runCatching { directAnyBytes(s) { base -> speechFrom(s, base, text) } }.getOrNull()
+        val wav = try {
+            directAnyBytes(s) { base -> speechFrom(s, base, text) }
+        } catch (e: CancellationException) {
+            throw e // stopped by the person: the voice itself is fine
+        } catch (e: Exception) {
+            null
+        }
         if (wav == null) synchronized(speechFailed) { speechFailed[s.url] = System.currentTimeMillis() }
         wav
     }
@@ -271,6 +278,8 @@ object Asker {
     private suspend fun throughPhone(ctx: Context, h: JSONObject, data: ByteArray): String {
         val nodes = try {
             Wearable.getNodeClient(ctx).connectedNodes.await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw NotReached("no phone")
         }
@@ -278,6 +287,8 @@ object Asker {
         val cc = Wearable.getChannelClient(ctx)
         val channel = try {
             cc.openChannel(phone.id, Saved.ASK_PATH).await()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw NotReached("couldn't open a channel to the phone")
         }
@@ -288,7 +299,8 @@ object Asker {
                 DataOutputStream(out).use { d -> d.writeInt(header.size); d.write(header); d.write(data) }
             }
             val input = cc.getInputStream(channel).await()
-            return withTimeout(330_000) {
+            // Not withTimeout: running out of time isn't being cancelled, and has to be said.
+            return withTimeoutOrNull(330_000) {
                 suspendCancellableCoroutine { cont ->
                     cont.invokeOnCancellation { runCatching { cc.close(channel) } }
                     Thread({
@@ -296,7 +308,7 @@ object Asker {
                         if (cont.isActive) cont.resumeWith(r)
                     }, "kaffeprat-phone-reply").apply { isDaemon = true }.start()
                 }
-            }.ifEmpty { throw IOException("The phone didn't answer. Is CoffeeTalk installed on it?") }
+            }?.ifEmpty { null } ?: throw IOException("The phone didn't answer. Is CoffeeTalk installed on it?")
         } finally {
             runCatching { cc.close(channel) }
         }

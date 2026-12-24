@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -90,6 +91,7 @@ type Manager struct {
 	ts       tsRunner
 	tsStatus TSStatus
 	cf       *exec.Cmd
+	cfRun    int // goes up each time the tunnel is started or stopped, so an older start can tell
 	cfStatus CFStatus
 	cfLog    []string
 	lan      []*lanListener
@@ -284,7 +286,7 @@ func cloudflaredURL() (string, error) {
 	return "", errors.New("download cloudflared yourself for this system and put it next to CoffeeTalk")
 }
 
-func (m *Manager) ensureCloudflared(ctx context.Context) (string, error) {
+func (m *Manager) ensureCloudflared(ctx context.Context, set func(func(*CFStatus))) (string, error) {
 	if p := m.cloudflaredPath(); p != "" {
 		return p, nil
 	}
@@ -293,7 +295,7 @@ func (m *Manager) ensureCloudflared(ctx context.Context) (string, error) {
 		return "", err
 	}
 	dest := filepath.Join(m.toolsDir, m.cloudflaredName())
-	m.setCF(func(s *CFStatus) { s.State = "Downloading cloudflared" })
+	set(func(s *CFStatus) { s.State = "Downloading cloudflared" })
 	if err := download.File(ctx, u, dest, nil, nil); err != nil {
 		return "", fmt.Errorf("couldn't download cloudflared: %w", err)
 	}
@@ -301,22 +303,20 @@ func (m *Manager) ensureCloudflared(ctx context.Context) (string, error) {
 	return dest, nil
 }
 
-func (m *Manager) setCF(f func(*CFStatus)) {
-	m.mu.Lock()
-	f(&m.cfStatus)
-	m.mu.Unlock()
-}
-
 func (m *Manager) stopCFLocked() {
 	if m.cf != nil && m.cf.Process != nil {
 		_ = m.cf.Process.Kill()
 	}
 	m.cf = nil
+	m.cfRun++
 	m.cfStatus.State = "Stopped"
 	m.cfStatus.PublicURL = ""
 }
 
-var quickURL = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
+var (
+	quickURL   = regexp.MustCompile(`https://[a-z0-9-]+\.trycloudflare\.com`)
+	registered = regexp.MustCompile(`(?i)registered tunnel connection`)
+)
 
 // ApplyCloudflare (re)starts or stops the Cloudflare tunnel to match the settings.
 func (m *Manager) ApplyCloudflare() {
@@ -336,14 +336,23 @@ func (m *Manager) ApplyCloudflare() {
 		return
 	}
 	m.cfStatus = CFStatus{State: "Starting"}
+	run := m.cfRun
 	m.mu.Unlock()
+	// Everything below may finish long after the tunnel was turned off or set up differently.
+	set := func(f func(*CFStatus)) {
+		m.mu.Lock()
+		if m.cfRun == run {
+			f(&m.cfStatus)
+		}
+		m.mu.Unlock()
+	}
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-		bin, err := m.ensureCloudflared(ctx)
+		bin, err := m.ensureCloudflared(ctx, set)
 		cancel()
 		if err != nil {
-			m.setCF(func(s *CFStatus) { s.State, s.Error = "Error", err.Error() })
+			set(func(s *CFStatus) { s.State, s.Error = "Error", err.Error() })
 			return
 		}
 		args := []string{"tunnel", "--no-autoupdate"}
@@ -354,19 +363,34 @@ func (m *Manager) ApplyCloudflare() {
 		}
 		cmd := exec.Command(bin, args...)
 		proc.HideWindow(cmd)
-		pr, pw, _ := os.Pipe()
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			set(func(s *CFStatus) { s.State, s.Error = "Error", err.Error() })
+			return
+		}
 		cmd.Stdout, cmd.Stderr = pw, pw
-		if err := cmd.Start(); err != nil {
+		m.mu.Lock()
+		if m.cfRun != run {
+			// Turned off (or set up differently) while cloudflared was downloading: this one must
+			// not open the computer to the internet.
+			m.mu.Unlock()
 			pw.Close()
-			m.setCF(func(s *CFStatus) { s.State, s.Error = "Error", err.Error() })
+			pr.Close()
+			return
+		}
+		if err := cmd.Start(); err != nil {
+			m.cfStatus.State, m.cfStatus.Error = "Error", err.Error()
+			m.mu.Unlock()
+			pw.Close()
+			pr.Close()
 			return
 		}
 		pw.Close()
-		m.mu.Lock()
 		m.cf = cmd
 		m.cfStatus.State = "Connecting"
 		m.mu.Unlock()
 		go func() {
+			defer pr.Close()
 			sc := bufio.NewScanner(pr)
 			for sc.Scan() {
 				line := sc.Text()
@@ -379,7 +403,7 @@ func (m *Manager) ApplyCloudflare() {
 					if u := quickURL.FindString(line); u != "" && mode == "quick" {
 						m.cfStatus.PublicURL = u
 					}
-					if regexp.MustCompile(`(?i)registered tunnel connection`).MatchString(line) {
+					if registered.MatchString(line) {
 						m.cfStatus.State = "Running"
 					}
 				}
@@ -399,7 +423,7 @@ func (m *Manager) ApplyCloudflare() {
 
 func redact(line, token string) string {
 	if token != "" && len(token) > 8 {
-		return regexp.MustCompile(regexp.QuoteMeta(token)).ReplaceAllString(line, "[token]")
+		return strings.ReplaceAll(line, token, "[token]")
 	}
 	return line
 }
@@ -441,17 +465,31 @@ func (m *Manager) ApplyLAN() {
 	want := m.st.GetSetting("remote.lan.enabled", "") == "1"
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.stopLANLocked()
 	m.lanErr = ""
 	if !want {
+		m.stopLANLocked()
 		return
 	}
 	ips := privateIPs()
+	// Addresses already listened on stay as they are, so nobody using them is cut off.
+	keep := []*lanListener{}
+	have := map[string]bool{}
+	for _, l := range m.lan {
+		if slices.Contains(ips, l.ip) {
+			keep, have[l.ip] = append(keep, l), true
+		} else {
+			_ = l.srv.Close()
+		}
+	}
+	m.lan = keep
 	if len(ips) == 0 {
 		m.lanErr = "this computer doesn't seem to be on a home network"
 		return
 	}
 	for _, ip := range ips {
+		if have[ip] {
+			continue
+		}
 		ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(m.localPort)))
 		if err != nil {
 			m.lanErr = err.Error()
@@ -463,7 +501,7 @@ func (m *Manager) ApplyLAN() {
 	}
 }
 
-// refreshLAN re-listens if the computer's home-network address changed.
+// refreshLAN listens again if the computer's home-network address changed.
 func (m *Manager) refreshLAN() {
 	if m.st.GetSetting("remote.lan.enabled", "") != "1" {
 		return
@@ -474,6 +512,7 @@ func (m *Manager) refreshLAN() {
 		have = append(have, l.ip)
 	}
 	m.mu.Unlock()
+	sort.Strings(have)
 	if strings.Join(have, ",") != strings.Join(privateIPs(), ",") {
 		m.ApplyLAN()
 	}

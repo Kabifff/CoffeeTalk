@@ -496,20 +496,20 @@ func (s *Store) searchMessages(chatID, lq string) (string, bool) {
 	return "", false
 }
 
+// snippet is the part of text around the first place q is in it. It works in characters, one at a
+// time: lower case can take more bytes than upper case (İ), so a place in the lower-case text
+// isn't the same place in the text itself.
 func snippet(text, q string) string {
-	i := strings.Index(strings.ToLower(text), strings.ToLower(q))
-	if i < 0 {
-		i = 0
+	r, want := []rune(text), []rune(q)
+	at := 0
+	for i := 0; i+len(want) <= len(r); i++ {
+		if strings.EqualFold(string(r[i:i+len(want)]), q) {
+			at = i
+			break
+		}
 	}
-	start := i - 60
-	if start < 0 {
-		start = 0
-	}
-	r := []rune(text[start:])
-	if len(r) > 180 {
-		r = r[:180]
-	}
-	return strings.TrimSpace(string(r))
+	start := max(at-60, 0)
+	return strings.TrimSpace(string(r[start:min(start+180, len(r))]))
 }
 
 // dropStaleKeys takes chat keys back from people who may no longer read those chats.

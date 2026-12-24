@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -241,7 +242,7 @@ func (s *Server) handleOllamaEmbed(legacy bool) http.HandlerFunc {
 			return
 		}
 		if keepAliveZero(in.KeepAlive) {
-			s.Eng.Stop(mod.ID)
+			s.Eng.StopUnused(mod.ID)
 		}
 		if legacy {
 			var first []float64
@@ -264,6 +265,7 @@ func (s *Server) embedCtx(ctx context.Context, mod *store.Model, input any) ([][
 	if err != nil {
 		return nil, err
 	}
+	defer s.Eng.Use(runner)()
 	b, _ := json.Marshal(map[string]any{"model": mod.ID, "input": input})
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, runner.Base()+"/v1/embeddings", bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
@@ -272,7 +274,10 @@ func (s *Server) embedCtx(ctx context.Context, mod *store.Model, input any) ([][
 		return nil, errors.New("the engine didn't answer")
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(resp.Body)
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("the engine's answer was cut short: %w", err)
+	}
 	var out struct {
 		Data []struct {
 			Embedding []float64 `json:"embedding"`
@@ -281,7 +286,9 @@ func (s *Server) embedCtx(ctx context.Context, mod *store.Model, input any) ([][
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	_ = json.Unmarshal(raw, &out)
+	if err := json.Unmarshal(raw, &out); err != nil && resp.StatusCode == http.StatusOK {
+		return nil, errors.New("couldn't read the engine's answer")
+	}
 	if resp.StatusCode != http.StatusOK {
 		msg := strings.TrimSpace(string(raw))
 		if out.Error != nil && out.Error.Message != "" {

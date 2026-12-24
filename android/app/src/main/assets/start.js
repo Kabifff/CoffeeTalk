@@ -97,7 +97,9 @@
     if (!/^https?:\/\//i.test(url)) url = (/\.ts\.net|^\d+\.\d+\.\d+\.\d+/.test(url) ? 'http://' : 'https://') + url;
     let host = '';
     try { host = new URL(url).host; } catch (_) { notice('That address doesn’t look right.', 'err'); return; }
-    const isPrivate = /\.ts\.net$|^(10|192\.168|172\.(1[6-9]|2\d|3[01])|100)\./.test(host.replace(/:\d+$/, ''));
+    const bare = host.replace(/:\d+$/, '');
+    // Whole addresses only: "10.example.com" isn't at home.
+    const isPrivate = /\.ts\.net$/.test(bare) || (/^\d+(\.\d+){3}$/.test(bare) && /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|100)\./.test(bare));
     if (url.startsWith('http://') && !isPrivate && !confirm('This address isn’t encrypted (http). Only use it on networks you trust. Continue?')) return;
     app.addServer(String(f.get('name') || host), url);
     app.connect(url.replace(/\/?$/, '/'));

@@ -66,9 +66,3 @@ func keyRefusal(scope string, r *http.Request) string {
 		return "this API key can only use the model APIs (/v1/…): give it more permission under Account → API keys"
 	}
 }
-
-// currentKey is the API key a request came with, or nil (a browser or app sign-in).
-func currentKey(r *http.Request) *store.APIKey {
-	k, _ := r.Context().Value(keyKey).(*store.APIKey)
-	return k
-}
