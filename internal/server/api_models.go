@@ -279,7 +279,12 @@ func (s *Server) handleHubFiles(w http.ResponseWriter, r *http.Request, u *store
 
 // --- engine ---
 
+// handleEngine answers straight away with the graphics cards seen last time; with ?wait=1, once
+// the engine has listed them again.
 func (s *Server) handleEngine(w http.ResponseWriter, r *http.Request, u *store.User) {
+	if r.URL.Query().Get("wait") == "1" {
+		s.Eng.WaitDevices(r.Context())
+	}
 	writeJSON(w, http.StatusOK, s.Eng.Status())
 }
 

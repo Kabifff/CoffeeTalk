@@ -312,6 +312,7 @@ func (a *app) run(withWindow bool) error {
 		storage.TidyTemp(a.opts.TempDir, a.opts.DataDir)
 		storage.FinishProgramMove(a.opts.DataDir, config.ExeDir()) // after the portable program moved
 	}()
+	a.eng.WarmUp()
 	a.mcp.Start()
 	a.upd.Exit = func(after func()) {
 		a.afterExit = after
