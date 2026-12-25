@@ -7,8 +7,13 @@
    major × 100000 + minor × 1000 + patch × 10, so 0.6.1 is `6010` and 0.7.0 is `7000`.
 2. Open **Actions → Build → Run workflow** and type the version, such as `0.6.1`.
 
-The workflow writes the version into `android/version.properties`, commits that to `main` as
-"CoffeeTalk 0.6.1", builds everything from that commit, tags it `v0.6.1` and publishes the release.
+The workflow builds everything, then writes the version into `android/version.properties` in a commit
+called "CoffeeTalk 0.6.1", tags that commit `v0.6.1` and publishes the release. Only the tag is
+pushed, because the rules protecting the branches refuse the workflow's pushes: the commit isn't on
+`main`, where the file keeps an older version. That's fine, as every build is told its version. If a
+build fails, nothing is tagged: fix it and run the workflow again. If the `release` job fails after
+tagging, use **Re-run failed jobs**.
+
 Pushing a tag yourself works too, but only if `android/version.properties` in that commit already
 says the same version (the workflow stops if it doesn't).
 

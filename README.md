@@ -512,7 +512,7 @@ cd android
 ./gradlew assembleRelease -Pkp.fdroid=true    # the F-Droid edition (unsigned: F-Droid signs it)
 ```
 
-GitHub Actions builds the Windows installer, the portable zip and both APKs on every push, and checks that the F-Droid edition builds without Google Play services. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/CoffeeTalk -f release=0.2.1`). The workflow writes that version into `android/version.properties`, commits it and tags the commit, so every release tag holds its own version number. Installed copies then update themselves.
+GitHub Actions builds the Windows installer, the portable zip and both APKs on every push, and checks that the F-Droid edition builds without Google Play services. To publish a release, open **Actions → Build → Run workflow** and type a version such as `0.2.1` (or run `gh workflow run build.yml --repo Kabifff/CoffeeTalk -f release=0.2.1`). Once everything is built, the workflow tags a commit with that version in `android/version.properties`, so every release tag holds its own version number. Installed copies then update themselves.
 
 ### F-Droid
 
