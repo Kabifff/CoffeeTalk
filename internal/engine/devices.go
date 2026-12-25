@@ -5,6 +5,11 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -48,15 +53,34 @@ var integratedNames = regexp.MustCompile(`(?i)(Radeon\(TM\) Graphics$|Radeon Gra
 
 func integratedGPU(name string) bool { return integratedNames.MatchString(strings.TrimSpace(name)) }
 
+// probe is one run of the engine's --list-devices, shared by everyone who wants the answer.
+// The fields are set before done closes.
+type probe struct {
+	done chan struct{}
+	list []Device
+	err  error
+	at   time.Time // when it finished
+}
+
+func (p *probe) finished() bool {
+	select {
+	case <-p.done:
+		return true
+	default:
+		return false
+	}
+}
+
 var (
-	devicesSeen   sync.Map // engine path → []Device
-	devicesFailed sync.Map // engine path → when it last failed to answer
+	probeMu sync.Mutex
+	probes  = map[string]*probe{} // engineKey → the latest probe
 )
 
 // forgetEngineInfo drops what was learned from the engine program, after it's been replaced.
 func forgetEngineInfo() {
-	devicesSeen.Clear()
-	devicesFailed.Clear()
+	probeMu.Lock()
+	clear(probes)
+	probeMu.Unlock()
 	loadModeSeen.Clear()
 }
 
@@ -66,39 +90,141 @@ func (m *Manager) installing() bool {
 	return m.install.Active
 }
 
-// Devices lists what the engine can run models on (asked once per engine).
-func (m *Manager) Devices() []Device {
-	bin := m.Binary()
+// engineKey changes whenever the engine's files do (the libraries beside llama-server too), and on
+// another computer (the portable version on a USB stick). Answers saved from the engine count only
+// while it stays the same.
+func engineKey(bin string) string {
+	sum := sha256.New()
+	host, _ := os.Hostname()
+	fmt.Fprintln(sum, host, bin)
+	files, _ := os.ReadDir(filepath.Dir(bin)) // sorted by name
+	for _, f := range files {
+		// Stat, not Info, so a link counts as the file it leads to.
+		if fi, err := os.Stat(filepath.Join(filepath.Dir(bin), f.Name())); err == nil && !fi.IsDir() {
+			fmt.Fprintln(sum, f.Name(), fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+	return hex.EncodeToString(sum.Sum(nil)[:16])
+}
+
+// Settings that keep the engine's answers between runs, so starting CoffeeTalk and loading the
+// first model don't wait for them again.
+const (
+	savedDevicesKey  = "engine.savedDevices"
+	savedLoadModeKey = "engine.savedLoadMode"
+)
+
+type savedAnswer[T any] struct {
+	Engine string `json:"engine"` // engineKey
+	Answer T      `json:"answer"`
+}
+
+func savedFor[T any](m *Manager, setting, key string) (answer T, ok bool) {
+	if m.st == nil {
+		return answer, false
+	}
+	var s savedAnswer[T]
+	if json.Unmarshal([]byte(m.st.GetSetting(setting, "")), &s) != nil || s.Engine != key {
+		return answer, false
+	}
+	return s.Answer, true
+}
+
+func saveFor[T any](m *Manager, setting, key string, answer T) {
+	if m.st == nil {
+		return
+	}
+	if b, err := json.Marshal(savedAnswer[T]{key, answer}); err == nil {
+		_ = m.st.SetSetting(setting, string(b)) // not saved: asked again next time
+	}
+}
+
+// probeDevices asks the engine for its devices in the background, once per run of CoffeeTalk. It
+// returns nil when there's nothing to ask.
+func (m *Manager) probeDevices(bin, key string) *probe {
 	if bin == "" || m.FixedBinary != "" {
 		return nil
 	}
-	if v, ok := devicesSeen.Load(bin); ok {
-		return v.([]Device)
+	busy := m.installing() // the program may be half replaced; ask once it's done
+	probeMu.Lock()
+	defer probeMu.Unlock()
+	// If the engine couldn't answer (a driver hiccup), ask again in a couple of minutes, not on
+	// every load and every refresh of the screen.
+	if p := probes[key]; p != nil && (!p.finished() || p.err == nil || time.Since(p.at) < 2*time.Minute) {
+		return p
 	}
-	if m.installing() {
-		return nil // the program may be half replaced; ask once it's done
-	}
-	if t, ok := devicesFailed.Load(bin); ok && time.Since(t.(time.Time)) < 2*time.Minute {
+	if busy {
 		return nil
 	}
-	// A time limit, because this runs on the way to loading a model (and for the Settings
-	// screen): a graphics driver that hangs here mustn't hang the load or the screen with it.
+	p := &probe{done: make(chan struct{})}
+	probes[key] = p
+	go func() {
+		p.list, p.err = listDevices(bin)
+		p.at = time.Now()
+		if p.err == nil {
+			saveFor(m, savedDevicesKey, key, p.list)
+		}
+		close(p.done)
+	}()
+	return p
+}
+
+func listDevices(bin string) ([]Device, error) {
+	// A time limit, because a first load may be waiting for this: a graphics driver that hangs
+	// here mustn't hang the load with it.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--list-devices")
 	cmd.Dir = filepath.Dir(bin)
 	proc.HideWindow(cmd)
 	out, err := cmd.CombinedOutput()
-	list := parseDevices(string(out))
-	// If the engine couldn't answer (a driver hiccup), ask again in a couple of minutes, not on
-	// every load and every refresh of the screen.
-	if err == nil {
-		devicesSeen.Store(bin, list)
-		devicesFailed.Delete(bin)
-	} else {
-		devicesFailed.Store(bin, time.Now())
+	return parseDevices(string(out)), err
+}
+
+// knownDevices is what's known about the devices without waiting: this run's answer, or the last
+// run's while the engine is being asked again. checking is that question, until it's answered.
+func (m *Manager) knownDevices() (list []Device, known bool, checking *probe) {
+	bin := m.Binary()
+	if bin == "" || m.FixedBinary != "" {
+		return nil, true, nil
 	}
-	return list
+	key := engineKey(bin)
+	p := m.probeDevices(bin, key)
+	if p != nil && p.finished() {
+		if p.err == nil {
+			return p.list, true, nil
+		}
+		p = nil
+	}
+	list, known = savedFor[[]Device](m, savedDevicesKey, key)
+	return list, known, p
+}
+
+// WaitDevices waits until the engine has said what it can run models on, or ctx ends.
+func (m *Manager) WaitDevices(ctx context.Context) {
+	if _, _, p := m.knownDevices(); p != nil {
+		p.wait(ctx)
+	}
+}
+
+func (p *probe) wait(ctx context.Context) {
+	select {
+	case <-p.done:
+	case <-ctx.Done():
+	}
+}
+
+// WarmUp asks the engine, in the background, what a model load needs to know, so the first load
+// doesn't have to wait for it.
+func (m *Manager) WarmUp() {
+	go func() {
+		bin := m.Binary()
+		if bin == "" || m.FixedBinary != "" || m.installing() {
+			return
+		}
+		m.knownDevices()
+		m.supportsLoadMode(bin)
+	}()
 }
 
 // pickDevices chooses where models run when nobody said: every real graphics card, leaving out

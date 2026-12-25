@@ -234,6 +234,16 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   strings, seed) plus a `coffeetalk` block for a lossless round trip; import reads either, a
   list, several files or pasted JSON.
 
+### 5.4b Starting and loading without waiting for the engine's checks
+- Never make `Status()` (`/api/engine`) wait for the engine: the page asks for it before it draws
+  anything, and `llama-server --list-devices` wakes the graphics driver, which can take many seconds.
+- `internal/engine/devices.go`: the device list and whether the engine has `-lm` are kept in the
+  settings (`engine.savedDevices`, `engine.savedLoadMode`), tied to the engine's files and the
+  computer (`engineKey`). `WarmUp()` asks for the devices again in the background on every start.
+  If a load used the saved cards and they turn out to have changed, `start()` starts it again.
+- `/api/engine?wait=1` answers once the cards are known; `checkingDevices` says they're being asked.
+- Tests: `internal/engine/startup_test.go`.
+
 ### 5.5 Loading a model keeps going when the phone app is in the background
 - Pressing **Load** on the phone and switching to another app used to stop the load on the
   computer (the request's context ended, so `Ensure` lost its last waiter and cancelled it), and

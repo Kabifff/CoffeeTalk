@@ -154,7 +154,7 @@ func (lc *loadCall) info(id string) Loading {
 }
 
 // Snapshot lists the loaded models and the loads in progress (cheaper than Status, which also
-// asks the engine about graphics cards).
+// looks up the engine and its graphics cards).
 func (m *Manager) Snapshot() (loaded map[string]bool, loading map[string]Loading) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -259,16 +259,19 @@ type Status struct {
 	IdleMins  int          `json:"idleMinutes"`
 	Devices   []Device     `json:"devices"` // graphics cards the engine can use
 	UsesDev   string       `json:"usesDevices"`
+	// Checking: the engine is still being asked about graphics cards; Devices is the last answer.
+	Checking bool `json:"checkingDevices"`
 }
 
-// Status returns the current engine status.
+// Status returns the current engine status. It never waits for the engine: the app asks for it
+// before it draws anything, and waking the graphics driver can take many seconds.
 func (m *Manager) Status() Status {
-	devs := m.Devices() // asks the engine once, so not while holding the lock
+	devs, _, checking := m.knownDevices() // not while holding the lock
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := Status{Installed: m.Binary() != "", Bundled: m.FixedBinary != "", Version: m.st.GetSetting("engine.version", ""),
 		Variant: m.st.GetSetting("engine.variant", ""), Variants: Variants(), Install: m.install,
-		MaxLoaded: m.MaxLoaded, IdleMins: int(m.IdleTimeout / time.Minute), Devices: devs, UsesDev: pickDevices(devs)}
+		MaxLoaded: m.MaxLoaded, IdleMins: int(m.IdleTimeout / time.Minute), Devices: devs, UsesDev: pickDevices(devs), Checking: checking != nil}
 	if s.Bundled {
 		s.Version = "bundled"
 	} else if s.Installed && m.st.GetSetting("engine.path", "") == "" {
@@ -720,7 +723,45 @@ func fileSize(p string) int64 {
 	return 0
 }
 
+// start runs the engine for a model on the right graphics cards. The cards CoffeeTalk saw last
+// time are used without waiting for the engine to list them again; if it turns out meanwhile that
+// they changed, the model is started again on the right ones.
 func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (*Runner, error) {
+	if m.FixedBinary != "" || hasDevice(SplitArgs(ParseSettings(model.Settings).ExtraArgs)) {
+		return m.startOn(ctx, model, lc, "")
+	}
+	list, known, checking := m.knownDevices()
+	if !known && checking != nil {
+		checking.wait(ctx)
+		if ctx.Err() != nil {
+			return nil, context.Cause(ctx)
+		}
+		list, _, checking = m.knownDevices()
+	}
+	dev := pickDevices(list)
+	r, err := m.startOn(ctx, model, lc, dev)
+	if checking == nil || ctx.Err() != nil {
+		return r, err
+	}
+	if err != nil {
+		checking.wait(ctx) // perhaps it failed because a card is gone
+	}
+	if ctx.Err() != nil || !checking.finished() || checking.err != nil || pickDevices(checking.list) == dev {
+		return r, err
+	}
+	if r != nil {
+		_ = r.cmd.Process.Kill()
+		select {
+		case <-r.exited:
+		case <-ctx.Done():
+			return nil, context.Cause(ctx)
+		}
+	}
+	return m.startOn(ctx, model, lc, pickDevices(checking.list))
+}
+
+// startOn runs the engine for a model on the given devices ("": the engine decides).
+func (m *Manager) startOn(ctx context.Context, model *store.Model, lc *loadCall, dev string) (*Runner, error) {
 	bin := m.Binary()
 	if bin == "" {
 		return nil, errors.New("no engine installed yet: open Settings → Engine and install one")
@@ -786,17 +827,15 @@ func (m *Manager) start(ctx context.Context, model *store.Model, lc *loadCall) (
 	}
 	args = append(args, tuningArgs(set, extra, tmpl)...)
 	args = append(args, extra...)
-	if m.FixedBinary == "" && !hasDevice(extra) {
-		if dev := pickDevices(m.Devices()); dev != "" {
-			args = append(args, "-dev", dev)
-			if set.Draft != "" {
-				args = append(args, "-devd", dev)
-			}
+	if dev != "" {
+		args = append(args, "-dev", dev)
+		if set.Draft != "" {
+			args = append(args, "-devd", dev)
 		}
 	}
 	// The engine built into the Android app is a llama.cpp with -lm (android/native/versions.env).
 	bundled := m.FixedBinary != ""
-	args = append(args, loadArgs(set, extra, bundled, bundled || supportsLoadMode(bin))...)
+	args = append(args, loadArgs(set, extra, bundled, bundled || m.supportsLoadMode(bin))...)
 	cmd := exec.Command(bin, args...)
 	cmd.Dir = filepath.Dir(bin)
 	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(bin))
@@ -1112,12 +1151,23 @@ func cacheArgs(set ModelSettings) []string {
 	return []string{"-ctk", set.CacheType, "-ctv", set.CacheType}
 }
 
-var loadModeSeen sync.Map // engine path → whether it knows -lm
+var (
+	loadModeSeen sync.Map   // engineKey → whether it knows -lm
+	loadModeMu   sync.Mutex // one question at a time; whoever comes second finds the answer
+)
 
-// supportsLoadMode asks the engine once whether it has the -lm/--load-mode option (newer builds).
-func supportsLoadMode(bin string) bool {
-	if v, ok := loadModeSeen.Load(bin); ok {
+// supportsLoadMode reports whether the engine has the -lm/--load-mode option (newer builds). It's
+// asked once per engine, and the answer kept between runs.
+func (m *Manager) supportsLoadMode(bin string) bool {
+	loadModeMu.Lock()
+	defer loadModeMu.Unlock()
+	key := engineKey(bin)
+	if v, ok := loadModeSeen.Load(key); ok {
 		return v.(bool)
+	}
+	if v, ok := savedFor[bool](m, savedLoadModeKey, key); ok {
+		loadModeSeen.Store(key, v)
+		return v
 	}
 	// A time limit, because this runs on the way to loading a model: an engine that hangs here
 	// (a graphics driver stuck after the last model was closed) mustn't hang the load with it.
@@ -1126,9 +1176,12 @@ func supportsLoadMode(bin string) bool {
 	cmd := exec.CommandContext(ctx, bin, "--help")
 	cmd.Dir = filepath.Dir(bin)
 	proc.HideWindow(cmd)
-	out, _ := cmd.CombinedOutput()
+	out, err := cmd.CombinedOutput()
 	ok := strings.Contains(string(out), "--load-mode")
-	loadModeSeen.Store(bin, ok)
+	loadModeSeen.Store(key, ok)
+	if ok || err == nil { // an engine that hung or crashed is asked again next time
+		saveFor(m, savedLoadModeKey, key, ok)
+	}
 	return ok
 }
 

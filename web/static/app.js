@@ -2688,6 +2688,7 @@
               : h('span', { class: 'hint' }, 'Ask the admin to download it'))));
     };
     draw();
+    whenCardsKnown(draw);
     return h('div', {}, h('p', { class: 'hint' }, 'Hand-picked open models that are free to download and use. Sizes are for the recommended version; you can pick others under “Search Hugging Face”.'), filter, grid);
   }
 
@@ -2741,6 +2742,7 @@
       if (!state.engine) state.engine = await api('GET', '/api/engine').catch(() => null);
       list = await api('GET', '/api/hub/search?q=' + encodeURIComponent(q.value) + '&sort=' + sortSel.value);
       draw();
+      whenCardsKnown(draw);
       if (!list.length) status.replaceChildren(h('p', { class: 'hint' }, 'No GGUF models found. Try another word.'));
     });
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
@@ -3896,11 +3898,13 @@
   }
 
   let engineSig = '';
+  // Changes when the engine card in Settings needs drawing again.
+  const engineState = (e) => JSON.stringify([e.installed, e.version, e.variant, e.install.active, e.usesDevices, (e.devices || []).map((d) => [d.id, d.name, d.memoryMB])]);
   async function drawEngine() {
     const box = $('#engine-box');
     if (!box) return;
     const e = state.engine = await api('GET', '/api/engine');
-    engineSig = JSON.stringify([e.installed, e.version, e.variant, e.install.active]);
+    engineSig = engineState(e);
     if (e.bundled) {
       box.replaceChildren(h('div', { class: 'card' }, h('p', {}, h('span', { class: 'dot on' }), ' The engine is built into this app.'), limitsRow(e)));
       return;
@@ -3933,6 +3937,13 @@
         h('span', { class: 'pill' + (isUsed(d) ? '' : ' grey') }, isUsed(d) ? 'Runs models' : 'Not used')))),
       used.length ? h('p', { class: 'hint' }, 'Graphics built into the processor are left out: they share the computer’s slower memory, so models load and answer much more slowly there. To choose yourself, add -dev to a model’s extra options.') : null);
   }
+  // CoffeeTalk opens without waiting for the engine to list the graphics cards. When that's still
+  // going on, this calls redraw once it's done, if the answer is different from the last one.
+  function whenCardsKnown(redraw) {
+    if (!state.engine || !state.engine.checkingDevices) return;
+    const before = gpuBytes();
+    api('GET', '/api/engine?wait=1').then((e) => { state.engine = e; if (gpuBytes() !== before) redraw(); }).catch(() => { /* the labels stay as they are */ });
+  }
   // Graphics card memory models can use, in bytes (0 if unknown).
   function gpuBytes() {
     const e = state.engine;
@@ -3963,7 +3974,7 @@
     const box = $('#engine-progress');
     if (!box) return;
     const e = await api('GET', '/api/engine');
-    const sig = JSON.stringify([e.installed, e.version, e.variant, e.install.active]);
+    const sig = engineState(e);
     if (sig !== engineSig) { engineSig = sig; return drawEngine(); }
     const i = e.install;
     box.replaceChildren(i.active ? h('div', { style: { margin: '.5rem 0 1rem' } }, h('div', { class: 'hint' }, i.stage + (i.total ? ' · ' + fmtBytes(i.done) + ' of ' + fmtBytes(i.total) : '')), h('div', { class: 'progress' }, h('i', { style: { width: (i.total ? 100 * i.done / i.total : 5) + '%' } })))
