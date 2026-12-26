@@ -27,6 +27,7 @@ type modelView struct {
 	Thinking  bool   `json:"thinking"`
 	Params    int64  `json:"params,omitempty"`
 	Context   int64  `json:"context,omitempty"`
+	CtxSize   int    `json:"ctxSize,omitempty"` // loaded: how many tokens a conversation can hold now
 	Arch      string `json:"arch,omitempty"`
 	Quant     string `json:"quant,omitempty"`
 	SizeLabel string `json:"sizeLabel,omitempty"`
@@ -39,7 +40,7 @@ func (s *Server) installedModels() []modelView {
 	loaded, loading := s.Eng.Snapshot()
 	out := []modelView{}
 	for _, m := range list {
-		v := modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""}
+		v := modelView{Model: m, Loaded: loaded[m.ID], CtxSize: s.Eng.LoadedContext(m.ID), Vision: m.MMProj != ""}
 		info, err := models.CachedInfo(m.Path)
 		if err == nil {
 			v.Tools, v.Thinking, v.Params, v.Context, v.Arch, v.Quant, v.SizeLabel = info.Tools, info.Thinking, info.Params, info.Context, info.Arch, info.FileType, info.SizeLabel

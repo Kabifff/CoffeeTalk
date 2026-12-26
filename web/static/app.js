@@ -894,9 +894,52 @@
         load(), state.user.isAdmin ? loaded.map(unload) : null));
     } else {
       el.replaceChildren(h('div', { class: 'model-loaded' }, h('span', { class: 'dot on' }),
-        h('span', { class: 'grow' }, tr('{0} is loaded', loaded.map((m) => m.name).join(', '))),
+        h('span', { class: 'grow' }, tr('{0} is loaded', loaded.map((m) => m.name).join(', '))), fullness(want),
         state.user.isAdmin ? loaded.map(unload) : null));
     }
+  }
+  // How full the open chat is: what its newest reply used of the model's memory for the
+  // conversation. Other models count words differently, so it waits for a reply by this one.
+  function chatFullness(model) {
+    const last = state.chat && state.messages.filter((m) => m.role === 'assistant' && m.ctxUsed).pop();
+    const size = last && last.model === model.id ? model.ctxSize || last.ctxSize : 0;
+    return size ? { used: last.ctxUsed, size, percent: Math.min(100, Math.round(last.ctxUsed / size * 100)) } : null;
+  }
+  function fullness(model) {
+    const f = chatFullness(model);
+    if (!f) return null;
+    return h('button', { class: 'chat-full' + (f.percent >= 90 ? ' high' : f.percent >= 75 ? ' some' : ''), title: tr('How full this chat is'), onclick: () => fullnessDialog(model) },
+      h('span', { class: 'progress', 'aria-hidden': 'true' }, h('i', { style: { width: f.percent + '%' } })), tr('Chat {0}% full', f.percent));
+  }
+  function fullnessDialog(model) {
+    const f = chatFullness(model);
+    const n = (v) => v.toLocaleString(KPI18N.locale);
+    const go = (fn) => () => { d.close(); fn(); };
+    const d = dialog(h('h2', {}, 'How full this chat is'),
+      f ? h('div', { class: 'progress' }, h('i', { style: { width: f.percent + '%' } })) : null,
+      f ? h('p', {}, h('b', {}, tr('{0}% full', f.percent)), ' · ', tr('{0} of {1} tokens', n(f.used), n(f.size))) : null,
+      h('p', {}, 'The model reads the whole chat again for every reply: your messages, its answers, attached documents and what its tools found. A token is a short word or a piece of a longer one.'),
+      h('p', {}, 'When it’s full, replies stop part-way or can’t start. To make room, start a new chat, or give the model more memory for conversations in its settings.'),
+      h('div', { class: 'row end' },
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
+        state.user.isAdmin ? h('button', { class: 'btn', onclick: go(() => modelSettings(model)) }, 'Model settings') : null,
+        h('button', { class: 'btn primary', onclick: go(() => { location.hash = '#/'; }) }, 'New chat')));
+  }
+  // Under a reply that ends part-way: why, and a button to go on with it (only on the newest one).
+  function cutNote(m) {
+    if (!m.cut) return null;
+    const model = state.models.find((x) => x.id === m.model);
+    return h('div', { class: 'cut-note' },
+      h('span', { class: 'grow' }, m.cut === 'full' ? 'Cut off: this chat has filled the model’s memory.' : 'Cut off: it reached the longest reply that’s set for this chat or model.'),
+      state.chat && state.chat.access >= 2 ? [
+        m.cut === 'full' && model ? h('button', { class: 'btn small', onclick: () => fullnessDialog(model) }, 'Make room') : null,
+        h('button', { class: 'btn small primary', onclick: () => { if (!replyBusy()) sendMessage('', [], true, { continueOf: m }); } }, icon('play'), 'Continue')] : null);
+  }
+  // A reply that's being continued is written again from its first word: take the old one away.
+  function dropMessage(id) {
+    if (!state.messages.some((m) => m.id === id)) return;
+    state.messages = state.messages.filter((m) => m.id !== id);
+    $('#msgs')?.querySelector('.msg[data-id="' + id + '"]')?.remove();
   }
   // Loads a model. The computer goes on loading it when this page goes away meanwhile (the phone
   // app in the background, a dropped connection, a proxy giving up on a long wait), so when the
@@ -1742,6 +1785,8 @@
       renderTools(details, tools, null, false);
       bubble.append(details);
     }
+    const cut = cutNote(m);
+    if (cut) bubble.append(cut);
     return h('div', { class: 'msg assistant', 'data-id': m.id },
       h('div', { class: 'meta' }, h('b', {}, model ? model.name : (m.model || 'Assistant'))),
       bubble,
@@ -1845,7 +1890,7 @@
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         // A chat whose model was deleted goes on with the one shown instead.
-        body: JSON.stringify({ content: text, images, regenerate, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
+        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -1865,7 +1910,7 @@
           const line = chunk.split('\n').find((l) => l.startsWith('data:'));
           if (!line) continue;
           const ev = JSON.parse(line.slice(5));
-          if (ev.type === 'delta' && firstText === null && ev.text.trim()) firstText = ((performance.now() - startedAt) / 1000).toFixed(1);
+          if (ev.type === 'delta' && firstText === null && !opts.continueOf && ev.text.trim()) firstText = ((performance.now() - startedAt) / 1000).toFixed(1);
           if (ev.type === 'delta' && opts.onDelta) opts.onDelta(ev.text);
           if (ev.type === 'done') {
             final = ev.message;
@@ -1879,7 +1924,7 @@
           switch (ev.type) {
             case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
             case 'status': statusLine.style.display = ''; statusLine.lastChild.textContent = ev.text; break;
-            case 'start': statusLine.lastChild.textContent = 'Thinking…'; liveSources = (ev.message && ev.message.sources) || []; break;
+            case 'start': if (ev.message) dropMessage(ev.message.id); statusLine.lastChild.textContent = 'Thinking…'; liveSources = (ev.message && ev.message.sources) || []; break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
             // Words written just before a tool call were the model thinking out loud: they move
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
@@ -2082,20 +2127,22 @@
   }
   function watchedEvent(ev) {
     if (ev.kind === 'done') {
-      const w = watching;
+      const w = watching, s = $('#scroller');
+      const atBottom = s && s.scrollHeight - s.scrollTop - s.clientHeight < 160;
       endWatching();
       if (ev.message && !state.messages.some((m) => m.id === ev.message.id)) state.messages.push(ev.message);
       const el = ev.message ? msgEl(ev.message) : null;
       if (w && w.el.isConnected && el) w.el.replaceWith(el); else if (el) $('#msgs')?.append(el);
       if (ev.title && state.chat && ev.title !== state.chat.title) { state.chat.title = ev.title; const t = $('.topbar .title'); if (t) t.textContent = ev.title; }
-      scrollDown();
+      document.querySelectorAll('.model-bar').forEach(drawModelBar); // how full the chat is now
+      scrollDown(atBottom);
       return;
     }
     if (ev.kind === 'error' || ev.kind === 'end') { endWatching(); reloadChat(); return; }
     const w = watchReply(ev.chatId, ev.message && ev.message.model);
     const off = ev.offset || 0;
     switch (ev.kind) {
-      case 'start': w.status = ''; if (ev.message) w.messageId = ev.message.id; break;
+      case 'start': w.status = ''; if (ev.message) { w.messageId = ev.message.id; dropMessage(ev.message.id); } break;
       case 'status': w.status = ev.text || ''; break;
       case 'delta':
         if (off > w.content.length) { reloadChat(); return; } // missed a piece: load it as it stands

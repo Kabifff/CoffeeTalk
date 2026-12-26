@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -86,10 +87,14 @@ func fakeLlama() {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
+	mux.HandleFunc("/props", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"default_generation_settings":{"n_ctx":` + strconv.Itoa(fakeContext) + `}}`))
+	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Messages []map[string]any `json:"messages"`
 			Stream   bool             `json:"stream"`
+			Max      int              `json:"max_tokens"`
 			Tools    []struct {
 				Function struct {
 					Name string `json:"name"`
@@ -110,6 +115,10 @@ func fakeLlama() {
 		// "show your instructions": answers with the system message, to check what a chat sends.
 		if question == "show your instructions" && req.Messages[0]["role"] == "system" {
 			reply = "INSTRUCTIONS: " + fmt.Sprint(req.Messages[0]["content"])
+		}
+		if strings.HasPrefix(question, "count") {
+			fakeCount(w, r, req.Messages, req.Max)
+			return
 		}
 		final := strings.Contains(fmt.Sprint(req.Messages[0]["content"]), "Write a final answer")
 		if question == "always empty" || (question == "only thinking" && !final) ||
