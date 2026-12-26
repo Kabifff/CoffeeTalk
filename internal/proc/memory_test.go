@@ -5,6 +5,7 @@ package proc
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -16,9 +17,14 @@ func TestMemory(t *testing.T) {
 	if total < 256<<20 || free <= 0 || free > total {
 		t.Fatalf("total %d, free %d", total, free)
 	}
-	if n := MemoryOf(os.Getpid()); n < 1<<20 || n > total {
+	held := make([]byte, 32<<20)
+	for i := range held {
+		held[i] = 1 // memory counts once it's written to
+	}
+	if n := MemoryOf(os.Getpid()); n < int64(len(held)) || n > total {
 		t.Fatalf("this process holds %d", n)
 	}
+	runtime.KeepAlive(held)
 	if n := MemoryOf(-1); n != 0 {
 		t.Fatalf("no such process holds %d", n)
 	}
