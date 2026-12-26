@@ -96,6 +96,10 @@ type Manager struct {
 	cfLog    []string
 	lan      []*lanListener
 	lanErr   string
+	lanWatch chan struct{} // closed by Stop; nil until Apply starts the watcher
+	stopped  bool
+
+	addrs func() []lanAddr // this computer's private addresses; tests replace it
 }
 
 type lanListener struct {
@@ -105,12 +109,13 @@ type lanListener struct {
 
 // New makes a remote-access manager. handler is the CoffeeTalk web app.
 func New(st *store.Store, dataDir, toolsDir string, handler http.Handler, localPort int) *Manager {
-	return &Manager{st: st, dataDir: dataDir, toolsDir: toolsDir, handler: handler, localPort: localPort}
+	return &Manager{st: st, dataDir: dataDir, toolsDir: toolsDir, handler: handler, localPort: localPort, addrs: lanAddrs}
 }
 
 // Apply starts or stops each method to match the settings.
 func (m *Manager) Apply() {
 	m.ApplyLAN()
+	m.watchLAN(15 * time.Second)
 	m.ApplyTailscale()
 	m.ApplyCloudflare()
 }
@@ -119,6 +124,10 @@ func (m *Manager) Apply() {
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.lanWatch != nil && !m.stopped {
+		close(m.lanWatch)
+	}
+	m.stopped = true
 	if m.ts != nil {
 		m.ts.Close()
 		m.ts = nil
@@ -131,11 +140,14 @@ func (m *Manager) Stop() {
 func (m *Manager) Status() Status {
 	m.applyTSStatus()
 	m.refreshLAN()
+	lan := phoneAddrs(m.addrs())
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s0 := LANStatus{Enabled: m.st.GetSetting("remote.lan.enabled", "") == "1", Error: m.lanErr, URLs: []string{}}
-	for _, l := range m.lan {
-		s0.URLs = append(s0.URLs, "http://"+net.JoinHostPort(l.ip, strconv.Itoa(m.localPort)))
+	for _, a := range lan {
+		if slices.ContainsFunc(m.lan, func(l *lanListener) bool { return l.ip == a.ip }) {
+			s0.URLs = append(s0.URLs, "http://"+net.JoinHostPort(a.ip, strconv.Itoa(m.localPort)))
+		}
 	}
 	s := Status{Tailscale: m.tsStatus, Cloudflare: m.cfStatus, TailscaleAvailable: tailscaleAvailable, LocalPort: m.localPort, LAN: s0}
 	s.Tailscale.Enabled = m.st.GetSetting("remote.tailscale.enabled", "") == "1"
@@ -430,28 +442,6 @@ func redact(line, token string) string {
 
 // --- home network ---
 
-// privateIPs lists this computer's home-network IPv4 addresses (like 192.168.1.20).
-func privateIPs() []string {
-	var out []string
-	addrs, err := net.InterfaceAddrs()
-	if err != nil {
-		return nil
-	}
-	for _, a := range addrs {
-		ipn, ok := a.(*net.IPNet)
-		if !ok {
-			continue
-		}
-		ip := ipn.IP.To4()
-		if ip == nil || ip.IsLoopback() || !ip.IsPrivate() {
-			continue
-		}
-		out = append(out, ip.String())
-	}
-	sort.Strings(out)
-	return out
-}
-
 func (m *Manager) stopLANLocked() {
 	for _, l := range m.lan {
 		_ = l.srv.Close()
@@ -466,11 +456,15 @@ func (m *Manager) ApplyLAN() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.lanErr = ""
+	if m.stopped {
+		return
+	}
 	if !want {
 		m.stopLANLocked()
 		return
 	}
-	ips := privateIPs()
+	addrs := m.addrs()
+	ips, phone := addrIPs(addrs), addrIPs(phoneAddrs(addrs))
 	// Addresses already listened on stay as they are, so nobody using them is cut off.
 	keep := []*lanListener{}
 	have := map[string]bool{}
@@ -492,13 +486,39 @@ func (m *Manager) ApplyLAN() {
 		}
 		ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(m.localPort)))
 		if err != nil {
-			m.lanErr = err.Error()
+			if slices.Contains(phone, ip) { // a virtual network's trouble isn't the phone's
+				m.lanErr = err.Error()
+			}
 			continue
 		}
 		srv := &http.Server{Handler: m.handler, ReadHeaderTimeout: 20 * time.Second}
 		go func() { _ = srv.Serve(ln) }()
 		m.lan = append(m.lan, &lanListener{ip: ip, srv: srv})
 	}
+}
+
+// watchLAN keeps checking the network, so CoffeeTalk listens there even when it started before the
+// Wi-Fi was connected, or the address changed, and nobody has the settings open.
+func (m *Manager) watchLAN(every time.Duration) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped || m.lanWatch != nil {
+		return
+	}
+	stop := make(chan struct{})
+	m.lanWatch = stop
+	go func() {
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				m.refreshLAN()
+			}
+		}
+	}()
 }
 
 // refreshLAN listens again if the computer's home-network address changed.
@@ -512,8 +532,10 @@ func (m *Manager) refreshLAN() {
 		have = append(have, l.ip)
 	}
 	m.mu.Unlock()
+	want := addrIPs(m.addrs())
 	sort.Strings(have)
-	if strings.Join(have, ",") != strings.Join(privateIPs(), ",") {
+	sort.Strings(want)
+	if !slices.Equal(have, want) {
 		m.ApplyLAN()
 	}
 }
