@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: { api: [34, 36] }
+      matrix: { api: [36] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

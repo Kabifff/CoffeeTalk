@@ -252,6 +252,21 @@ class MainActivity : ComponentActivity() {
     private fun giveShares() {
         if (!trusted()) return
         Shares.all().forEach { web.evaluateJavascript("window.kaffepratShared && kaffepratShared(${it.toJson()})", null) }
+        checkTakesShares()
+    }
+
+    /**
+     * The page comes from the computer, whose CoffeeTalk may be older than this app and know nothing
+     * of shares: say so. (#app is on CoffeeTalk's page, not on an error page or Cloudflare's sign-in.)
+     */
+    private fun checkTakesShares() {
+        val page = currentUrl
+        if (isDestroyed || page.startsWith(startUrl) || Shares.all().isEmpty() || !trusted()) return
+        web.evaluateJavascript("document.readyState === 'complete' && !!document.getElementById('app') && !window.kaffepratShared") { r ->
+            if (r != "true" || isDestroyed || currentUrl != page) return@evaluateJavascript
+            Shares.all().forEach { Shares.done(it.id) }
+            Toast.makeText(this, "Update CoffeeTalk on the computer to share things to it.", Toast.LENGTH_LONG).show()
+        }
     }
 
     /**
@@ -438,17 +453,7 @@ class MainActivity : ComponentActivity() {
             return assetLoader.shouldInterceptRequest(request.url)
         }
 
-        override fun onPageFinished(view: WebView, url: String) {
-            if (url.startsWith(startUrl) || Shares.all().isEmpty() || !trusted()) return
-            // The page comes from the computer, whose CoffeeTalk may be older than this app. (#app is
-            // on CoffeeTalk's page, and not on an error page or Cloudflare's own sign-in.)
-            view.evaluateJavascript("!!document.getElementById('app') && !window.kaffepratShared") { r ->
-                if (r == "true" && !isDestroyed && currentUrl == url) {
-                    Shares.all().forEach { Shares.done(it.id) }
-                    Toast.makeText(this@MainActivity, "Update CoffeeTalk on the computer to share things to it.", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+        override fun onPageFinished(view: WebView, url: String) = checkTakesShares()
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
