@@ -45,6 +45,7 @@
     globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
     pin: 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7',
     x: 'M6 6l12 12M18 6L6 18',
+    back: 'M15 5l-7 7 7 7',
     sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
     moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z',
     folder: 'M3 6h6l2 2h10v11H3z',
@@ -418,7 +419,8 @@
       h('h1', {}, 'CoffeeTalk'),
       h('p', { class: 'tag' }, 'Free, private AI chat. Your computer, your models, your conversations.'),
       h('div', { class: 'card' }, ...kids),
-      h('div', { class: 'welcome-lang' }, languagePicker())));
+      h('div', { class: 'welcome-lang' }, languagePicker(),
+        h('button', { class: 'btn small', type: 'button', onclick: () => openHelp() }, icon('help'), 'Help'))));
   }
   // English, Español, Français, Norsk or Deutsch. Changing it reloads the page in that language.
   function languagePicker() {
@@ -618,7 +620,7 @@
       h('aside', { class: 'sidebar', 'aria-label': 'Chats and menu' },
         h('div', { class: 'brand-row' },
           h('a', { class: 'brand', href: '#/' }, h('img', { src: 'icon.svg', alt: '' }), h('b', {}, 'CoffeeTalk')),
-          h('a', { class: 'help-link', href: '#/help', 'data-nav': '#/help', title: tr('Help (F1)'), 'aria-label': tr('Help (F1)'), onclick: closeNav }, icon('help'))),
+          h('button', { class: 'help-link', type: 'button', title: tr('Help (F1)'), 'aria-label': tr('Help (F1)'), onclick: () => { closeNav(); openHelp(); } }, icon('help'))),
         wave(),
         h('div', { class: 'side-actions' },
           h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
@@ -683,7 +685,9 @@
   function topbar(title, ...right) {
     return h('header', { class: 'topbar' },
       h('button', { class: 'btn ghost icon menu-btn', 'aria-label': 'Open menu', onclick: openNav }, icon('menu')),
-      h('div', { class: 'title' }, title), ...right);
+      h('div', { class: 'title' }, title), ...right,
+      // On a phone the menu, with its own ?, is out of sight.
+      h('button', { class: 'btn ghost icon help-top', type: 'button', 'aria-label': 'Help', title: 'Help', onclick: () => openHelp() }, icon('help')));
   }
 
   // ---------- router ----------
@@ -702,19 +706,22 @@
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/settings')) return showSettings();
-    if (hash.startsWith('#/account/api')) return showAPIDocs();
+    if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
-    if (hash.startsWith('#/help')) return showHelp(hash.slice(7));
+    if (hash.startsWith('#/help')) { history.replaceState(null, '', '#/'); showHome(); openHelp(hash.slice(7)); return; }
     return showHome();
   }
   window.addEventListener('hashchange', () => { if (state.user) route(); });
   // Keyboard shortcuts, like LM Studio and ChatGPT: Ctrl+Shift+O new chat, Ctrl+K search chats,
   // Esc stops a reply that's being written, Ctrl+Shift+C copies the last answer.
   document.addEventListener('keydown', (e) => {
-    // F1 opens Help, the Windows way. Always taken from the browser, so it never opens a web page instead.
+    // F1 opens Help, the Windows way, over whatever is on screen and before signing in too; F1 again
+    // closes it. Always taken from the browser, so it never opens a web page instead.
     if (e.key === 'F1') {
       e.preventDefault();
-      if (state.user && !document.querySelector('dialog[open]')) { closeNav(); location.hash = '#/help'; }
+      if (e.repeat) return;
+      const open = $('dialog.help[open]');
+      if (open) open.close(); else openHelp();
       return;
     }
     if (!state.user || document.querySelector('dialog[open]')) return;
@@ -2635,7 +2642,24 @@
   function page(title, ...kids) {
     $('#main').replaceChildren(topbar(tr(title)), h('div', { class: 'page' }, h('div', { class: 'page-inner' }, ...kids)));
   }
-  function sectionTitle(text, ...extra) { return h('div', { class: 'section-title' }, h('span', { class: 'bar' }), h('h2', { style: { margin: 0, flex: 1 } }, text), ...extra); }
+  function sectionTitle(text, ...extra) { return h('div', { class: 'section-title', 'data-section': typeof text === 'string' ? text.toLowerCase().replace(/[^a-z]+/g, '-') : null }, h('span', { class: 'bar' }), h('h2', { style: { margin: 0, flex: 1 } }, text), ...extra); }
+
+  // Goes to the part of Settings or Account an address names, like #/settings/updates (the start of
+  // its title is enough). The parts above fill in a moment later, so it holds its place for a while,
+  // until the person scrolls or clicks.
+  function goToSection() {
+    const want = location.hash.split('/')[2];
+    const target = want && $('.section-title[data-section^="' + CSS.escape(want) + '"]');
+    if (!target) return;
+    const go = () => target.scrollIntoView({ block: 'start' });
+    const watch = new ResizeObserver(go);
+    watch.observe(target.parentElement);
+    const stop = () => { watch.disconnect(); events.forEach((ev) => removeEventListener(ev, stop, true)); };
+    const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+    events.forEach((ev) => addEventListener(ev, stop, true));
+    setTimeout(stop, 3000);
+    go();
+  }
 
   async function showModels() {
     const tab = (location.hash.split('/')[2]) || 'mine';
@@ -3525,119 +3549,103 @@
   }
 
   // ---------- help ----------
-  // Help for the Windows app (installed and portable) and the browser. F1 or the ? in the sidebar
-  // opens it; #/help/<topic> opens one topic.
-  function helpTopics() {
-    const st = state.status || {};
-    const admin = state.user && state.user.isAdmin;
-    const b = (t) => h('b', {}, t);
-    const link = (href, text) => h('a', { href }, text);
-    const ext = (href, text) => h('a', { href, target: '_blank', rel: 'noopener' }, text);
-    const ul = (...items) => h('ul', {}, items.filter(Boolean).map((x) => h('li', {}, ...[].concat(x))));
-    const p = (...kids) => h('p', {}, ...kids);
-    const adminNote = admin ? null : p(h('i', {}, 'Some of these are set up by an admin. If an option is missing, ask them.'));
-    return [
-      { id: 'start', title: 'Getting started', body: [
-        p('CoffeeTalk is free, private AI chat that runs on this computer. Nothing you write leaves it unless you set up tools that reach the internet.'),
-        h('ol', {},
-          h('li', {}, b('The engine'), ' that runs models comes with the app. You can switch it under ', link('#/settings', 'Settings → Engine'), '.'),
-          h('li', {}, b('Get a model: '), 'open ', link('#/models/free', 'Models → Free models'), ' and download one. The list shows which ones fit your graphics card.'),
-          h('li', {}, b('Chat: '), 'press ', b('New chat'), ', type a question and press Enter.')),
-        p('Closing the window keeps CoffeeTalk running in the tray (near the clock) so your phone and watch can still reach it. Choose ', b('Quit'), ' there to stop it and free the graphics card.'),
-        adminNote] },
-      { id: 'chat', title: 'Chatting', body: [
-        ul(['Pick the model at the top of a chat. The ', b('●'), ' marks models that are already loaded and answer straight away.'],
-          ['Press ', b('Stop'), ' (or Esc) to end an answer. What was written so far is kept. Stop also works while a model is still loading.'],
-          ['Attach pictures (for models that can see) and documents: text, Markdown, code, CSV, Word, OpenDocument and PowerPoint.'],
-          ['Right-click a message to copy, edit, retry or ', b('branch'), ' the chat from that point. Shift + right-click shows the built-in menu with spelling suggestions.'],
-          ['The first question after opening CoffeeTalk or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
-          [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
-          [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
-          ['Attach PDFs like any document. Scanned pages go to the model as pictures when it can see (🖼).'],
-          [link('#/assistants/knowledge', 'Knowledge bases'), ' hold your own documents. Choose one for a chat with the book button by the message box: answers cite the passages they used, like [1], and tapping a number shows the passage.'],
-          ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
-      { id: 'models', title: 'Models', body: [
-        ul(['Download free models in ', link('#/models/free', 'Models → Free models'), ', or search all of Hugging Face for any GGUF model.'],
-          ['Already use Ollama? CoffeeTalk can use those models without downloading them again.'],
-          ['You can also import a .gguf file you already have.'],
-          [b('Settings'), ' beside a model, here or in the menu at the top of a chat, changes how it replies (instructions, temperature, thinking) and how it runs (context size, graphics card layers and more). Only an admin can change them.'],
-          ['Tap the model’s name at the top of a chat to see your models, what each is good at and how much memory it needs. ', b('Load this LLM'), ' picks a model and loads it straight away.'],
-          [b('Unload'), ' (above the message box, or on ', link('#/models', 'Models'), ') closes a model right away and frees its memory. You can unload every model; while none is loaded, a note above the message box reminds you, and CoffeeTalk can’t answer, talk or use tools until one is loaded again. Sending a message loads the chosen model.'],
-          ['While a model loads you see how far along it is, with a Stop button. If loading gets stuck, CoffeeTalk stops after five minutes without progress and shows what the engine said.'],
-          ['The computer keeps loading a model you chose on the phone while you use other apps, and the phone shows how far it got when you come back.'],
-          ['To unload automatically when nobody is chatting, set ', b('Unload a model'), ' under ', link('#/settings', 'Settings → Engine'), '.'],
-          ['Answers slow? Try a smaller model, or check that the model fits your graphics card.'])] },
-      { id: 'voice', title: 'Talking to CoffeeTalk', body: [
-        ul([b('🎤 Dictate: '), 'tap the microphone in the message box, talk, and your words appear.'],
-          [b('〰️ Talk mode: '), 'tap the wave button for a spoken back-and-forth. Say “goodbye” to finish.'],
-          [b('👂 “Hey CoffeeTalk”: '), 'turn it on under ', link('#/settings', 'Settings → Voice'), '. On Windows it listens whenever CoffeeTalk is running, even in the tray.'],
-          [b('🗣️ Natural voices: '), 'an admin downloads them under ', link('#/settings/voice', 'Settings → Voice'), '. Replies on this computer, your phone and your watch are then read in a voice recorded from a real person.']),
-        p('Speech is turned into text on this computer. Nothing you say leaves the device until it hears “Hey CoffeeTalk”, and then only goes to this computer.')] },
-      { id: 'tools', title: 'Tools', body: [
-        p('Tools let a model search the web, read pages, check the time, work with files and more.'),
-        ul(['Add them under ', link('#/tools', 'Tools'), ': pick a ready-made one, add your own, or paste a config from Claude Desktop, Jan or Cursor.'],
-          ['The wrench in the message box turns tools on or off for a chat.'],
-          ['CoffeeTalk asks before a tool runs: ', b('Allow once'), ', ', b('Always allow'), ' or ', b('Don’t allow'), '.'],
-          ['Tools work best with models trained for them, like Qwen, gpt-oss, Mistral Small and Gemma.'])] },
-      { id: 'phone', title: 'Phone and watch', body: [
-        ul(['To use CoffeeTalk away from this computer, turn on a way to reach it under ', link('#/settings', 'Settings → Reach this computer from anywhere'), ': Home Wi-Fi, Tailscale or Cloudflare.'],
-          ['Then open ', link('#/account', 'Account → Your phone and watch → Link a phone'), ' and scan the code with the phone. A paired Galaxy Watch is set up too.'],
-          ['Chats stay in step on every device as they happen. The green dot next to your name means the live connection is on.'],
-          ['Leave the computer on and awake while you use it from elsewhere.'])] },
-      { id: 'folders', title: st.portable ? 'Folders (portable version)' : 'Folders and your data', body: st.portable ? [
-        p('This is the portable version. It keeps everything next to itself instead of in your user profile, so it can run from a USB stick.'),
-        ul(['Its folder choices are saved in ', h('code', {}, 'portable.txt'), ' beside ', h('code', {}, 'CoffeeTalk.exe'), '. Folders inside the CoffeeTalk folder are saved relative to it, so it keeps working when the USB stick gets another drive letter.'],
-          ['Change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. CoffeeTalk copies itself or your data and restarts from the new place.'],
-          ['To move it to another computer, close CoffeeTalk (Quit in the tray) and copy the whole folder.'])
-      ] : [
-        ul([b('Your data'), ' (chats, accounts, downloaded models) is kept in its own folder. Updating CoffeeTalk never touches it. Uninstalling CoffeeTalk removes everything it keeps on the computer, so copy anything you want to keep first.'],
-          [b('Temporary files'), ' (downloads in progress, updates waiting to install) go in a temp folder inside your data folder unless you choose another.'],
-          ['See or change the program, data and temporary files folders under ', link('#/settings', 'Settings → Folders'), '. Moving your data copies it and keeps the old copy until you delete it.'])] },
-      { id: 'updates', title: 'Updates', body: [
-        p('CoffeeTalk checks for new versions every few hours.'),
-        ul(['By default it downloads the update and installs it when nobody has chatted for 10 minutes, then restarts the way it was (window or tray).'],
-          ['Change this under ', link('#/settings', 'Settings → Updates'), ': install by themselves, ask first, or don’t check.'],
-          ['Your chats, accounts and models are never touched by an update.'])] },
-      { id: 'keys', title: 'Keyboard shortcuts', body: [
-        h('table', { class: 'help-keys' }, h('tbody', {}, [
-          ['F1', 'Open Help'], ['Ctrl+Shift+O', 'New chat'], ['Ctrl+K', 'Search chats'], ['Enter', 'Send'],
-          ['Shift+Enter', 'New line'], ['Esc', 'Stop the answer being written'], ['Ctrl+Shift+C', 'Copy the last answer'],
-        ].map(([k, what]) => h('tr', {}, h('td', {}, h('kbd', {}, k)), h('td', {}, what)))))] },
-      { id: 'trouble', title: 'Fixing problems', body: [
-        ul([b('A model is slow to start or switch: '), 'the first answer waits for the model to load. Press Stop to give up; picking another model stops the one that was loading.'],
-          [b('A model won’t load: '), 'it may be too big for your graphics card or memory. Try a smaller one, or lower its graphics card layers in its settings.'],
-          [b('Windows says “Windows protected your PC”: '), 'CoffeeTalk isn’t code-signed yet. Click More info → Run anyway.'],
-          [b('The phone can’t connect: '), 'check that the computer is on and awake, and that a way to reach it is turned on in ', link('#/settings', 'Settings → Reach this computer from anywhere'), '.'],
-          [b('Something went wrong: '), 'send a report under ', link('#/settings', 'Settings → Crash and bug reports'), '. Reports never include your chats.'])] },
-      { id: 'about', title: 'About CoffeeTalk', body: [
-        p('CoffeeTalk is named for a chat over coffee. It’s free and open source (GNU AGPL-3.0): no ads, no subscriptions, no limits.'),
-        p(tr('Version {0}', st.version || '?'), st.portable ? ' · ' + tr('portable') : ''),
-        p(ext('https://github.com/Kabifff/CoffeeTalk#readme', 'Full guide (README)'), ' · ', ext('https://github.com/Kabifff/CoffeeTalk/releases', 'Releases'), ' · ', ext('https://github.com/Kabifff/CoffeeTalk/issues', 'Report an issue on GitHub'))] },
-    ];
+  // Help opens as a window over whatever is on screen, so nobody loses their place: with F1 or the ?
+  // in the menu, and on a phone with the ? at the top of every page. The words are in help.js.
+  // On a phone the list of topics and the topic take turns; on a computer they're side by side.
+  // Help's own light markup: **bold**, `code` and [text](address).
+  function helpText(text, follow) {
+    const out = [];
+    let at = 0;
+    for (const m of text.matchAll(/\*\*(.+?)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g)) {
+      out.push(text.slice(at, m.index));
+      at = m.index + m[0].length;
+      if (m[1]) out.push(h('b', {}, helpText(m[1], follow)));
+      else if (m[2]) out.push(h('code', {}, m[2]));
+      else if (/^https:/.test(m[4])) out.push(h('a', { href: m[4], target: '_blank', rel: 'noopener' }, m[3]));
+      // Before signing in there are no pages to go to, only other topics.
+      else if (!state.user && !m[4].startsWith('help:')) out.push(h('b', {}, m[3]));
+      else out.push(h('a', { href: m[4].startsWith('help:') ? '#' : m[4], onclick: (e) => { e.preventDefault(); follow(m[4]); } }, m[3]));
+    }
+    out.push(text.slice(at));
+    return out;
   }
-
-  function showHelp(open) {
-    const topics = helpTopics();
-    const search = h('input', { class: 'input', type: 'search', placeholder: tr('Search help'), 'aria-label': tr('Search help') });
-    const none = h('p', { class: 'hint', hidden: true }, 'Nothing matches. Try another word, or open the full guide under About CoffeeTalk.');
-    const cards = topics.map((t) => h('details', { class: 'card help-topic', id: 'help-' + t.id, open: open === t.id || (!open && t.id === 'start') ? '' : null },
-      h('summary', {}, h('h3', {}, t.title)), h('div', { class: 'help-body' }, ...t.body)));
-    search.addEventListener('input', () => {
-      const q = search.value.trim().toLowerCase();
-      let shown = 0;
-      cards.forEach((c) => {
-        const hit = !q || c.textContent.toLowerCase().includes(q);
-        c.hidden = !hit;
-        if (hit) shown++;
-        if (q) c.open = hit;
-      });
-      none.hidden = shown > 0;
+  function helpBody(body, follow) {
+    const items = (list) => list.map((x) => h('li', {}, helpText(tr(x), follow)));
+    return body.map((b) => (typeof b === 'string' ? h('p', {}, helpText(tr(b), follow))
+      : b.ul ? h('ul', {}, items(b.ul)) : b.ol ? h('ol', {}, items(b.ol))
+      : h('table', { class: 'help-keys' }, h('tbody', {}, b.keys.map(([k, what]) => h('tr', {}, h('td', {}, h('kbd', { translate: 'no' }, k)), h('td', {}, what)))))));
+  }
+  // Marks the words searched for.
+  function markWords(root, words) {
+    const nodes = [];
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) nodes.push(walk.currentNode);
+    const re = new RegExp('(' + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+    nodes.forEach((n) => {
+      const parts = n.data.split(re);
+      if (parts.length > 1) n.replaceWith(...parts.map((p, i) => (i % 2 ? h('mark', {}, p) : p)));
     });
-    page('Help',
-      h('p', { class: 'hint' }, state.status.mobile ? 'How to use CoffeeTalk. Tap a topic to open it.' : 'How to use CoffeeTalk. Press F1 any time to come back here.'),
-      search, none, h('div', { class: 'help-list' }, ...cards));
-    const target = open && $('#help-' + open);
-    if (target) target.scrollIntoView({ block: 'start' }); else search.focus();
+  }
+  function openHelp(topic) {
+    const st = state.status || {};
+    const topics = KPHelp.topics({ admin: !!state.user?.isAdmin, mobile: !!st.mobile, portable: !!st.portable });
+    const small = matchMedia('(max-width: 820px)');
+    const list = h('nav', { class: 'help-nav', tabindex: '-1', 'aria-label': 'Help topics' });
+    const article = h('div', { class: 'help-article', tabindex: '-1' });
+    const search = h('input', { class: 'input', type: 'search', placeholder: 'Search help', 'aria-label': 'Search help' });
+    const back = h('button', { class: 'btn ghost icon help-back', type: 'button', 'aria-label': 'All topics', title: 'All topics', onclick: () => showList() }, icon('back'));
+    let current = '';
+    const follow = (to) => {
+      if (to.startsWith('help:')) { search.value = ''; showTopic(to.slice(5)); article.focus(); return; }
+      // Any other window that was open goes too: the page being gone to is under it.
+      [...document.querySelectorAll('dialog[open]')].reverse().forEach((x) => x.close());
+      closeNav();
+      if (location.hash === to) route(); else location.hash = to;
+    };
+    const section = (sec) => h('section', {}, h('h3', {}, sec.title), helpBody(sec.body, follow));
+    const mark = (id) => list.querySelectorAll('button').forEach((b) => { b.classList.toggle('on', b.dataset.topic === id); b.setAttribute('aria-current', b.dataset.topic === id ? 'page' : 'false'); });
+    function show(reading, ...kids) {
+      d.classList.toggle('reading', reading);
+      article.replaceChildren(...kids);
+      article.scrollTop = 0;
+    }
+    function showTopic(id) {
+      const t = topics.find((x) => x.id === id) || topics[0];
+      current = t.id;
+      mark(t.id);
+      show(true, h('h2', {}, t.title),
+        window.KPI18N?.lang && KPI18N.lang !== 'en' ? h('p', { class: 'hint' }, 'Most of this help is only in English for now.') : '',
+        ...t.sections.map(section),
+        t.id === 'about' && st.version ? h('p', { class: 'hint' }, tr('Version {0}', st.version) + (st.portable ? ' · ' + tr('portable') : '')) : '');
+    }
+    function showList() {
+      search.value = '';
+      showTopic(current);
+      d.classList.remove('reading');
+      list.focus();
+    }
+    function showFound() {
+      const q = search.value.trim();
+      if (!q) { showTopic(current); if (small.matches) d.classList.remove('reading'); return; }
+      const hits = KPHelp.search(topics, q, tr);
+      mark('');
+      const found = hits.map(({ topic: t, section: sec }) => h('div', { class: 'help-hit' },
+        h('button', { class: 'help-from', type: 'button', onclick: () => follow('help:' + t.id) }, icon(t.icon), h('span', {}, t.title)), section(sec)));
+      found.forEach((x) => markWords(x.querySelector('section'), q.split(/\s+/)));
+      show(true, h('p', { class: 'hint', role: 'status' }, !hits.length ? 'Nothing matches. Try another word, or fewer words.' : hits.length === 1 ? '1 answer' : tr('{0} answers', hits.length)), ...found);
+    }
+    list.append(...topics.map((t) => h('button', { type: 'button', 'data-topic': t.id, onclick: () => follow('help:' + t.id) }, icon(t.icon), h('span', {}, t.title))));
+    search.addEventListener('input', showFound);
+    const d = dialog(h('div', { class: 'help-head' }, back, h('h2', {}, 'Help'), h('div', { class: 'search' }, icon('search'), search),
+      h('button', { class: 'btn ghost icon', type: 'button', 'aria-label': 'Close', title: 'Close', onclick: () => d.close() }, icon('x'))), h('div', { class: 'help-main' }, list, article));
+    d.classList.add('help');
+    d.setAttribute('aria-label', tr('Help'));
+    // The phone's back button: from a topic to the list, and from the list out.
+    d._back = () => { if (small.matches && d.classList.contains('reading')) showList(); else d.close(); };
+    showTopic(topic || (document.querySelector('.voice-close') ? 'voice' : KPHelp.topicFor(location.hash, !!state.user)));
+    if (small.matches && !topic) d.classList.remove('reading');
+    // No keyboard sliding up over the topics on a touch screen.
+    if (matchMedia('(pointer: coarse)').matches) list.focus(); else search.focus();
   }
 
   // ---------- settings ----------
@@ -3648,7 +3656,7 @@
     const kids = [
       sectionTitle('Look and feel'),
       h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
-        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Press F1 any time for Help.')),
+        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, matchMedia('(max-width: 820px)').matches ? 'Tap the ? at the top of any page for Help.' : 'Press F1 any time for Help.')),
     ];
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
@@ -3664,6 +3672,7 @@
     kids.push(sectionTitle('Crash and bug reports'), h('div', { id: 'reports-box' }));
     kids.push(sectionTitle('About'), aboutCard());
     page('Settings', ...kids);
+    goToSection();
     if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
     drawReports().catch(() => {});
     if (u.isAdmin) {
@@ -4482,6 +4491,7 @@
           h('div', { class: 'code-box' }, 'ANTHROPIC_BASE_URL=' + base + '\nANTHROPIC_AUTH_TOKEN=<your key>\nANTHROPIC_MODEL=<model id>'),
           h('p', {}, h('b', {}, 'Scripts and home automation: '), 'everything the app does, with a key: see the ', h('a', { href: '#/account/api' }, 'API reference'), '.'))),
       h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
+    goToSection();
   }
 
   // The Android app calls this after you allow the microphone.
@@ -4489,6 +4499,8 @@
 
   // The Android app calls this when the phone's back button is pressed.
   window.kaffepratBack = () => {
+    const help = $('dialog.help[open]');
+    if (help) { help._back(); return true; }
     if (document.querySelector('.voice-close')) { document.querySelector('.voice-close').click(); return true; }
     if (document.querySelector('dialog[open]')) { document.querySelector('dialog[open]').close(); return true; }
     if ($('#shell')?.classList.contains('nav-open')) { closeNav(); return true; }

@@ -154,7 +154,7 @@ Then:
 
 The numbers under a reply show the time to its first words (loading the model, reading the question and any tools) and how fast the engine wrote. If words still appear slowly, check **Settings → Engine** and try a smaller model.
 
-**Help** is built in: press **F1**, or click the **?** at the top of the sidebar, for a searchable guide to everything above, the keyboard shortcuts and fixes for common problems.
+**Help** is built in: press **F1** (even before signing in), or click the **?** at the top of the sidebar, for a searchable guide to CoffeeTalk, its keyboard shortcuts and fixes for common problems. It opens over what you're doing, at the topic for the page you're on. On a phone, tap the **?** at the top of any page; the app's start screen has its own, about connecting the phone.
 
 **Right-click** in the Windows app for **Cut, Copy, Paste and Select all**; Select all on an answer picks just that answer. Shift + right-click shows the built-in menu instead (with spelling suggestions).
 

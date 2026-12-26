@@ -116,9 +116,9 @@ class MainActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentUrl.startsWith(startUrl)) { finish(); return }
+                val onStart = currentUrl.startsWith(startUrl)
                 web.evaluateJavascript("window.kaffepratBack ? window.kaffepratBack() : false") { r ->
-                    if (r != "true") loadStart()
+                    if (r != "true") { if (onStart) finish() else loadStart() }
                 }
             }
         })

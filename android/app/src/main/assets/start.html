@@ -9,6 +9,7 @@
 </head>
 <body>
   <header class="hero">
+    <button class="help-open" id="help-open" aria-label="Help" title="Help"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg></button>
     <img src="icon.svg" alt="" width="84" height="84">
     <h1>CoffeeTalk</h1>
     <p>Free, private AI chat. No accounts with big companies, no limits, no cost.</p>
@@ -29,7 +30,7 @@
       <div id="link-help" class="steps">
         <b>Link this phone</b>
         <ol>
-          <li>On the computer, open CoffeeTalk → <b>Account</b> → <b>Your phone and watch</b> → <b>Link a phone</b>.</li>
+          <li>On the computer, open CoffeeTalk → <b>Account</b> → <b>Your phone and watch</b> → <b>Link a phone or watch</b>.</li>
           <li>Scan the square with this phone’s camera.<span id="link-watch"> Your watch gets set up too, if it’s paired with this phone.</span></li>
         </ol>
       </div>
@@ -115,6 +116,80 @@
       <p class="hint" id="about"></p>
     </section>
   </main>
+
+  <!-- Help for this screen. Once a computer is open, the ? there has help for everything else. -->
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="help-head">
+      <h2 id="help-title">Help</h2>
+      <button class="btn small" id="help-close">Close</button>
+    </div>
+    <div class="help-list">
+      <p class="hint">This is help for connecting your phone. For chatting, models, voice and tools, open your computer and tap the <b>?</b> at the top of the page.</p>
+      <details open>
+        <summary>What this app does</summary>
+        <p>CoffeeTalk runs AI models on your own computer. This app connects to that computer, so you use the same account and chats on both.</p>
+        <p>You need CoffeeTalk on a computer first. It’s free at <b>github.com/Kabifff/CoffeeTalk</b>. With no computer, you can run small models on the phone instead.</p>
+      </details>
+      <details>
+        <summary>Link this phone to your computer</summary>
+        <ol>
+          <li>On the computer, open CoffeeTalk → <b>Settings</b> → <b>Reach this computer from anywhere</b> and turn on Home Wi-Fi, Tailscale or Cloudflare. Only an admin can do this.</li>
+          <li>Open <b>Account</b> → <b>Your phone and watch</b> → <b>Link a phone or watch</b>.</li>
+          <li>Scan the square with this phone’s camera and open the link it shows.</li>
+        </ol>
+        <p>If scanning doesn’t work, tap <b>Link with a code</b> here and type the address and letters from the computer’s screen. A code works once and runs out after 10 minutes.</p>
+      </details>
+      <details>
+        <summary>Home Wi-Fi, Tailscale or Cloudflare?</summary>
+        <ul>
+          <li><b>Home Wi-Fi</b> is the simplest. It works only while the phone is on the same network as the computer.</li>
+          <li><b>Tailscale</b> is private and works anywhere. Install the free Tailscale app on this phone too and sign in with the same Tailscale account.</li>
+          <li><b>Cloudflare</b> gives your computer a web address that works anywhere with nothing else to install. Use a strong password, because anyone can open its sign-in page.</li>
+        </ul>
+        <p>You can turn on more than one. The app uses whichever works where you are.</p>
+      </details>
+      <details>
+        <summary>It says “not reachable right now”</summary>
+        <ul>
+          <li>Check that the computer is on and awake, with CoffeeTalk running.</li>
+          <li>On home Wi-Fi, check that the phone is on the same network and not a guest network.</li>
+          <li>Away from home, you need Tailscale or Cloudflare. For Tailscale, check that it’s turned on in this phone.</li>
+          <li>If it used to work, link the phone again with a new code. The computer’s address may have changed.</li>
+          <li>On the computer, allow CoffeeTalk on private networks in Windows Firewall.</li>
+        </ul>
+      </details>
+      <details>
+        <summary>Use the app without a computer</summary>
+        <p>Open <b>Or run small models on this phone</b> and tap <b>Run on this phone</b>. Make an account there, then download a small model. After that it works with no internet.</p>
+        <p>That account and its chats stay on this phone and are separate from your computer’s. Models use a lot of battery while they answer.</p>
+      </details>
+      <details>
+        <summary>Set up a Galaxy Watch</summary>
+        <p data-edition="github">Linking this phone also sets up a watch that’s paired with it, if CoffeeTalk is installed on the watch. To do it later, tap <b>⌚</b> beside your computer.</p>
+        <p data-edition="fdroid">The F-Droid version of this app can’t set up a watch. In CoffeeTalk on the watch, choose <b>On this watch</b> and type the computer’s address and a link code.</p>
+        <p>The steps for installing the watch app are at <b>github.com/Kabifff/CoffeeTalk</b> under Galaxy Watch.</p>
+      </details>
+      <details>
+        <summary>Update the app</summary>
+        <p data-edition="github">Under <b>Updates</b>, tap <b>Check now</b>, then <b>Update now</b> if there’s a new version. The first time, Android may ask you to allow CoffeeTalk to install apps. You can also let it check, download and install by itself.</p>
+        <p data-edition="fdroid">F-Droid updates this app.</p>
+        <p>This updates only the phone. The computer has its own under <b>Settings</b> → <b>Updates</b>.</p>
+      </details>
+      <details>
+        <summary>Come back to this screen</summary>
+        <p>From a chat, press the phone’s Back button until this screen shows. To see it each time you open the app, turn off <b>Open my last choice automatically</b> at the bottom.</p>
+      </details>
+      <details>
+        <summary>Remove a computer or a lost phone</summary>
+        <p>Tap <b>✕</b> beside a computer to remove it from this phone. Your chats stay on the computer.</p>
+        <p>To cut off a phone you’ve lost, open <b>Account</b> → <b>Signed-in devices</b> on the computer and sign it out.</p>
+      </details>
+      <details>
+        <summary>Something else is wrong</summary>
+        <p>Tap <b>Report a problem</b> under <b>Crash and bug reports</b>. You see exactly what will be sent first, and it never includes your chats.</p>
+      </details>
+    </div>
+  </dialog>
   <script src="start.js"></script>
 </body>
 </html>

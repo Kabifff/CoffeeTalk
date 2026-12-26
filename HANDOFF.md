@@ -44,7 +44,7 @@ Goals the owner has set (keep to them):
 | `internal/mcp` | MCP client (stdio, Streamable HTTP, SSE), built-in tools (weather, calculator), one-click presets (`presets.go`), Bun/uv runtime downloads (`runtimes.go`) |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
-| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `voice.js` |
+| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
 | `windows` | Inno Setup script, portable files |
 | `.github/workflows/build.yml` | CI: gofmt, vet (Linux + Windows), tests, `node --check` of the scripts, builds, releases |
@@ -84,9 +84,10 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
-go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk serve --data /tmp/ct --listen 127.0.0.1:11500
+node web/tests/help.test.js
+go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
 ```
 
 ---
@@ -299,6 +300,18 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   accepted. If an answer doesn't arrive, the buttons work again.
 - Test: `TestToolAnswerStraightAway`.
 
+### 5.5d Help
+- `web/static/help.js` holds the words, by topic and section, for each kind of reader (admin or not,
+  models on the phone, portable). Update it when a feature or a button's name changes.
+- `openHelp()` in app.js shows them in a window over the current page: F1 (again to close, also
+  before signing in and over other windows), the ? in the menu, and on narrow screens the ? in
+  `topbar()`. It opens at the topic for the page (`topicFor()`). `#/help/<topic>` still works.
+- Addresses like `#/settings/updates` or `#/account/two-step` go to that part of the page
+  (`goToSection()`, by the start of the section's title).
+- The Android start screen has its own short help in `start.html`. The back button asks
+  `kaffepratBack()` there too, and closes the app only when that says false.
+- Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
+
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number
   order (often a virtual 172.x one no phone can reach) was the one in the Home Wi-Fi code. Now
@@ -323,8 +336,8 @@ starting each new third-party tool server.
 - **Translations:** new interface text is English only. Add rows to `web/static/i18n-strings.js`
   for the new strings (Add tools, troubleshooter, updates card, model info, chat options,
   General settings, assistant import/export) in Español, Français, Norsk, Deutsch.
-- **Help (F1):** `helpTopics()` in app.js doesn't mention the troubleshooter, the registry,
-  opt-in updates, model info, JSON replies, CORS or the new commands yet.
+- **Help in other languages:** topic names are translated, the paragraphs in `help.js` aren't yet.
+  Each paragraph or list item is one string, so it can be a row in `i18n-strings.js`.
 - **Android phone start screen** (`start.html`/`start.js`): could get Download / Install buttons
   like the desktop card; it now has the opt-in choice only.
 - Tavily's preset puts the key in the address (`?tavilyApiKey=`), as Tavily documents; if they
