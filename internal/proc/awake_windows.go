@@ -33,10 +33,10 @@ var (
 	awakeCh   chan bool
 )
 
-// KeepAwake asks Windows not to go to sleep while a reply is being written (the screen may still
+// keepAwake asks Windows not to go to sleep (see StayAwake; the screen may still
 // turn off), and lets it sleep again afterwards. Windows ties this to one thread, so one thread
 // that never changes does all the asking.
-func KeepAwake(on bool) {
+func keepAwake(on bool) {
 	awakeOnce.Do(func() {
 		awakeCh = make(chan bool, 16)
 		go func() {

@@ -940,12 +940,15 @@
   }
   // Keeps the loaded/loading state fresh while something shows it. The computer says when a model
   // starts loading, is ready or is unloaded (see onSync); this asks how far a load has got every 2
-  // seconds, and otherwise every 10 in case the live connection is down.
+  // seconds, and otherwise every 10 in case the live connection is down. While the page is hidden
+  // (minimized, say) a load is still followed, so its progress doesn't look stuck; anything else
+  // waits until it's back.
   let modelPollTick = 0, modelsSig = '';
   async function pollModels(force) {
     const mine = document.getElementById('my-models');
-    if (!force && ((!document.querySelector('.model-bar') && !mine) || document.visibilityState !== 'visible')) return;
-    if (!force && !state.models.some((m) => m.loading) && (modelPollTick++ % 5)) return;
+    const loading = state.models.some((m) => m.loading);
+    if (!force && ((!document.querySelector('.model-bar') && !mine) || (document.hidden && !loading))) return;
+    if (!force && !loading && (modelPollTick++ % 5)) return;
     await refreshModels();
     modelsShown();
   }
@@ -2118,9 +2121,9 @@
   function catchUp() {
     if (!state.user) return;
     if (!events || events.readyState !== EventSource.OPEN || Date.now() - hiddenAt > 5000) startSync();
+    pollModels(true).catch(() => {});
     chatsChanged();
     reloadChat();
-    pollModels(true).catch(() => {});
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }

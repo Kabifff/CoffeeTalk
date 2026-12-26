@@ -256,6 +256,11 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   list and says "… is ready" instead of showing a connection error.
 - Test: `TestLoadCarriesOnWhenThePageGoesAway` (the fake engine loads a `slow…` model file for a
   few seconds).
+- The Windows app has the same need: while its page counts as hidden (the window minimized, say),
+  `pollModels()` used to stop asking, so the percentage stood still as if the load had stopped.
+  It now goes on asking while a model is loading, and `catchUp()` asks at once when the page is back.
+- `proc.StayAwake()` (`internal/proc/awake.go`) keeps Windows from going to sleep while a reply is
+  written or a model loads; it counts who is asking. Test: `awake_test.go`.
 
 ### 5.5b The model menu
 - `web/static/app.js` → `modelPicker()` / `openModelMenu()`: the menu at the top of a chat is a
@@ -281,7 +286,17 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   accepted. If an answer doesn't arrive, the buttons work again.
 - Test: `TestToolAnswerStraightAway`.
 
-### 5.6 Checked
+### 5.6 Home Wi-Fi gives phones the real network address
+- A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number
+  order (often a virtual 172.x one no phone can reach) was the one in the Home Wi-Fi code. Now
+  `internal/remote/lan.go` ranks them by adapter name and by the route to the internet: phones get
+  only real network addresses, the main one first. CoffeeTalk still listens on the virtual ones.
+- `watchLAN` checks the network every 15 seconds, so CoffeeTalk also listens when it started in
+  the tray before the Wi-Fi connected; before, that waited until someone opened the settings.
+- A phone added with the old Home Wi-Fi code has the wrong address saved and must scan a new one.
+- Tests: `internal/remote/lan_test.go`. Not tried on Windows with a real phone.
+
+### 5.7 Checked
 `gofmt`, `go vet` (Linux and Windows), `go test ./...`, `node --check` of the scripts and the
 math test all pass. A local server was run and the pages were looked at in a browser: model
 search cards, Add tools (categories, search, registry), the update opt-in question; the new
