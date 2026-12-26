@@ -77,3 +77,20 @@ func TestModelSettingsReload(t *testing.T) {
 		t.Fatalf("not an admin: %d", code)
 	}
 }
+
+func TestModelFit(t *testing.T) {
+	h := newHarness(t)
+	c := h.client()
+	c.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	id := h.addModel(t)
+	var fit engine.Fit
+	if code := c.do("GET", "/api/models/"+id+"/fit", nil, &fit); code != 200 || !fit.Fits {
+		t.Fatalf("a tiny model: %d, %+v", code, fit)
+	}
+	if code := c.do("GET", "/api/models/nope/fit", nil, nil); code != 404 {
+		t.Fatalf("no such model: %d", code)
+	}
+	if code := h.client().do("GET", "/api/models/"+id+"/fit", nil, nil); code != 401 {
+		t.Fatalf("not signed in: %d", code)
+	}
+}

@@ -166,6 +166,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/downloads/{id}", s.admin(s.handleCancelDownload))
 	m.HandleFunc("PATCH /api/models/{id}", s.admin(s.handleUpdateModel))
 	m.HandleFunc("DELETE /api/models/{id}", s.admin(s.handleDeleteModel))
+	m.HandleFunc("GET /api/models/{id}/fit", s.user(s.handleModelFit))
 	m.HandleFunc("POST /api/models/{id}/load", s.user(s.handleLoadModel))
 	m.HandleFunc("POST /api/models/{id}/unload", s.admin(s.handleUnloadModel))
 	m.HandleFunc("GET /api/models/{id}/logs", s.admin(s.handleModelLogs))
