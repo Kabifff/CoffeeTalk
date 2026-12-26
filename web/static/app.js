@@ -1720,7 +1720,7 @@
     const mine = m.role === 'user' && m.userId === state.user.id;
     if (m.role === 'user') {
       return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
-        h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author)),
+        h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author || tr('Someone else'))),
         h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), messageBody(m.content)),
         state.chat && !state.streaming ? h('div', { class: 'tools' },
           state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
@@ -3650,6 +3650,7 @@
       h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
         state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Press F1 any time for Help.')),
     ];
+    kids.push(sectionTitle('Backup and import'), h('div', { id: 'backup-box' }));
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
       kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
@@ -3666,6 +3667,7 @@
     page('Settings', ...kids);
     if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
     drawReports().catch(() => {});
+    safe(drawBackup)();
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
       every(2000, safe(drawUpdates));
@@ -3860,6 +3862,114 @@
       }) }, icon('trash'), 'Empty temporary files') : null));
 
     box.replaceChildren(h('div', { class: 'card folders' }, ...kids, h('div', { class: 'folder-part' }, ...progKids), h('div', { class: 'folder-part' }, ...dataKids), h('div', { class: 'folder-part' }, ...tempKids)));
+  }
+
+  // ---------- backups, and importing chats ----------
+  async function drawBackup() {
+    const b = await api('GET', '/api/backup');
+    const box = $('#backup-box');
+    if (!box) return;
+    const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+    const again = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+    const againField = field('Type it again', again);
+    againField.hidden = true;
+    pw.addEventListener('input', () => { againField.hidden = !pw.value; });
+    const f = b.canFolder ? folderInput(b.folder, 'For example D:\\CoffeeTalk backups', 'Choose where to keep backups') : null;
+    const make = (btn, folder) => working(btn, 'Backing up…', async () => {
+      if (pw.value && pw.value !== again.value) { again.focus(); throw new Error(tr('The two passwords aren’t the same.')); }
+      const r = await api('POST', '/api/backup', { password: pw.value, folder });
+      if (r.url) { saveLink(r.url); return; }
+      toast(tr('Saved a backup with {0}', plural(r.counts.chats, '1 chat', '{0} chats')) + (r.counts.locked ? '. ' + tr('Left out because they’re locked: {0}', r.counts.locked) : ''), r.counts.locked ? 'err' : 'good');
+      await drawBackup();
+    });
+    const toFolder = f && h('button', { class: 'btn primary', onclick: () => { const to = f.input.value.trim(); if (to) make(toFolder, to); else f.input.focus(); } }, 'Back up now');
+    const download = h('button', { class: 'btn' + (f ? '' : ' primary'), onclick: () => make(download, '') }, icon('down'), 'Download to this device');
+    const files = b.files || [];
+    const list = files.length ? h('div', { class: 'list', style: { marginTop: '1rem' } }, files.map((x) => {
+      const back = h('button', { class: 'btn small', onclick: () => bringBack(back, x.locked, (password) => api('POST', '/api/backup/files/' + encodeURIComponent(x.name) + '/restore', { password })) }, 'Bring back');
+      return h('div', { class: 'list-row' }, icon(x.locked ? 'key' : 'file'),
+        h('div', { class: 'grow' }, h('b', {}, new Date(x.at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
+          h('div', { class: 'sub' }, fmtBytes(x.size) + (x.locked ? ' · ' + tr('has a password') : ''))),
+        back,
+        h('button', { class: 'btn small danger', 'aria-label': tr('Delete this backup'), title: tr('Delete this backup'), onclick: safe(async () => {
+          if (!(await confirmDialog('Delete this backup?', 'Your chats in CoffeeTalk stay. This can’t be undone.', 'Delete', true))) return;
+          await api('DELETE', '/api/backup/files/' + encodeURIComponent(x.name)); await drawBackup();
+        }) }, icon('trash')));
+    })) : null;
+    const pick = h('input', { type: 'file', accept: '.zip,.ctbackup,.json,.md', hidden: true });
+    const choose = h('button', { class: 'btn', onclick: () => pick.click() }, icon('file'), 'Choose a file…');
+    pick.addEventListener('change', async () => {
+      const file = pick.files[0];
+      pick.value = '';
+      if (!file) return;
+      const locked = (await file.slice(0, 8).text()) === 'CTBACKUP';
+      bringBack(choose, locked, (password) => sendFile(file, password));
+    });
+    box.replaceChildren(h('div', { class: 'card folders' },
+      h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants and knowledge bases in one file. Downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
+        field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
+        h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
+      h('div', { class: 'folder-part' }, h('h3', {}, 'Bring back or import'),
+        h('p', { class: 'hint' }, 'Pick a backup, or one chat saved as JSON or Markdown. This only adds what’s missing: the chats you have now aren’t changed or removed.'),
+        choose, pick)));
+  }
+  // Runs fn while its button says what's happening.
+  async function working(btn, text, fn) {
+    const was = [...btn.childNodes];
+    btn.disabled = true;
+    btn.replaceChildren(tr(text));
+    try { await safe(fn)(); } finally { btn.disabled = false; btn.replaceChildren(...was); }
+  }
+  function saveLink(url) {
+    const link = h('a', { href: url, download: '' });
+    document.body.append(link); link.click(); link.remove();
+  }
+  async function sendFile(file, password) {
+    let res;
+    try {
+      res = await fetch('/api/import', { method: 'POST', credentials: 'same-origin', body: file,
+        headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId, 'Content-Type': 'application/octet-stream', 'X-Backup-Password': encodeURIComponent(password) } });
+    } catch (_) { throw new Error(tr('Couldn’t send that file to CoffeeTalk.')); }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) throw new ApiError((data && data.error) || res.statusText, res.status);
+    return data;
+  }
+  function askPassword(wrong) {
+    return new Promise((resolve) => {
+      const input = h('input', { class: 'input', type: 'password', autocomplete: 'off' });
+      let result = null;
+      const d = dialog(h('form', { onsubmit: (e) => { e.preventDefault(); result = input.value; d.close(); } }, h('h2', {}, 'This backup has a password'),
+        field('Password', input, wrong ? 'That password doesn’t open it. Try again.' : null),
+        h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Open'))));
+      d.addEventListener('close', () => resolve(result));
+      input.focus();
+    });
+  }
+  // Brings back a backup or a chat. send(password) does it and answers what was added.
+  function bringBack(btn, locked, send) {
+    return working(btn, 'Bringing back…', async () => {
+      let r;
+      for (let wrong = false; !r; wrong = true) {
+        const password = locked ? await askPassword(wrong) : '';
+        if (password === null) return;
+        try { r = await send(password); } catch (e) { if (!locked || e.status !== 423) throw e; }
+      }
+      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
+      if (r.chatId) {
+        toast(r.chats.added ? 'Chat imported' : 'You already have that chat', 'good');
+        location.hash = '#/c/' + r.chatId;
+        return;
+      }
+      const all = [r.chats, r.projects, r.assistants, r.knowledge];
+      const failed = all.reduce((n, x) => n + x.failed, 0);
+      const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases')].filter(Boolean);
+      const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
+        lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
+        h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));
+    });
   }
 
   // The portable version's first run: where should the program, data and temporary files go?

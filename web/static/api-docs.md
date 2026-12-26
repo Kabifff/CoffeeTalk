@@ -70,6 +70,8 @@ curl http://192.168.1.20:11500/api/voice/ask -H "Authorization: Bearer $KEY" \
 | `POST /api/chats/{id}/messages` | Send a message and stream the reply (below). |
 | `POST /api/chats/{id}/stop` | Stop a reply being written. |
 | `GET /api/chats/{id}/export` | The chat as Markdown (`?format=json` for JSON). |
+| `POST /api/import` | Add a chat saved as JSON or Markdown, or a whole backup: the file is the request's body. For a backup with a password, send it URL-encoded in `X-Backup-Password`. |
+| `POST /api/backup` | Back up your chats, projects, assistants and knowledge bases: `{"password": "…"}`. Answers with a `url` to download it from within ten minutes. Admins can add `"folder": "D:\\Backups"` to save it on the CoffeeTalk computer instead. |
 
 Sending a message: `{"content": "…", "images": ["data:image/png;base64,…"], "model": "…", "tools": true}`. The reply comes as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events), one JSON object per `data:` line:
 

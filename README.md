@@ -413,6 +413,17 @@ Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 - CoffeeTalk only listens on the computer itself unless you turn on one of the remote options.
 
 <details>
+<summary><b>Backups and importing chats</b> · one file with everything you made</summary>
+
+- **Settings → Backup and import → Back up now** saves your chats, projects, assistants and knowledge bases in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
+- Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
+- **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
+- A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.
+- Not in a backup: downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
+
+</details>
+
+<details>
 <summary><b>Encryption and passwords</b></summary>
 
 - Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
