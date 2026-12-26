@@ -256,8 +256,8 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   list and says "… is ready" instead of showing a connection error.
 - Test: `TestLoadCarriesOnWhenThePageGoesAway` (the fake engine loads a `slow…` model file for a
   few seconds).
-- The same goes for the Windows app. While WebView2 counts the page as hidden (window minimized or out of sight),
-  and `pollModels()` used to stop asking, so the percentage stood still as if the load had stopped.
+- The Windows app has the same need: while its page counts as hidden (the window minimized, say),
+  `pollModels()` used to stop asking, so the percentage stood still as if the load had stopped.
   It now goes on asking while a model is loading, and `catchUp()` asks at once when the page is back.
 - `proc.StayAwake()` (`internal/proc/awake.go`) keeps Windows from going to sleep while a reply is
   written or a model loads; it counts who is asking. Test: `awake_test.go`.
