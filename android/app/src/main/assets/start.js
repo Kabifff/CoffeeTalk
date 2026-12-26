@@ -264,6 +264,25 @@
   };
   if (app.reportStatus) drawReports(); else $('#reports').hidden = true;
 
+  // Something shared from another app waits here until a computer is opened: its page takes it from
+  // there (kaffepratShared in the computer's own app.js).
+  const shared = new Map();
+  window.kaffepratShared = (share) => { shared.set(share.id, share.items.map((x) => x.name || x.text).filter(Boolean)[0]); drawShared(); };
+  function drawShared() {
+    let box = $('#shared');
+    if (!box) { box = el('div'); box.id = 'shared'; $('#notice').after(box); }
+    box.replaceChildren();
+    if (!shared.size) return;
+    const names = [...shared.values()].map((n) => (n.length > 60 ? n.slice(0, 60) + '…' : n)).join(', ');
+    const n = el('div', 'notice', 'Ready to add to a chat: ' + names + '. ' + (servers().length ? 'Open a computer to add it.' : 'Link this phone to a computer to add it.'));
+    const drop = el('button', 'btn small', 'Don’t add it');
+    drop.addEventListener('click', () => { for (const id of shared.keys()) app.shareDone(id); shared.clear(); drawShared(); });
+    n.append(el('div', 'row'));
+    n.lastChild.append(drop);
+    box.append(n);
+  }
+  app.shareReady?.();
+
   drawServers();
   if (!params.get('linking') && !params.get('connecting')) checkAll();
   const st = drawLocal();

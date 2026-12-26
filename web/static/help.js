@@ -74,8 +74,9 @@
             '**Documents**: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument, text, Markdown, CSV and code.',
             'Scanned PDF pages have no text in them, so they go to models that can see as pictures.',
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
-            'In the Android app, the button offers pictures only. Attach documents on the computer; the chat then shows up on the phone too.'),
-          'To ask about the same documents often, use a [knowledge base](help:knowledge).'], 'attach upload file image photo pdf'),
+            'In the Android app, the button offers pictures only. To add a document there, use Share, as below.'),
+          '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photo or document in a new chat. Then write your question and send it.',
+          'To ask about the same documents often, use a [knowledge base](help:knowledge).'], 'attach upload file image photo pdf share web page'),
         s('Finding, naming and deleting chats', [
           ul('Search with the box at the top of the menu. It looks inside messages as well as titles.',
             'Open **⋯ Chat options** in a chat to rename it, pin it, move it to a project, save it as Markdown or JSON, or delete it.',

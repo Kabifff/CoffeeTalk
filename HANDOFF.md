@@ -84,7 +84,7 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/share.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
@@ -311,6 +311,21 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The Android start screen has its own short help in `start.html`. The back button asks
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
+
+### 5.5e Share to CoffeeTalk on Android
+- CoffeeTalk is in Android's Share menu for web pages, pictures, documents and text (the
+  `SEND`/`SEND_MULTIPLE` filter in `AndroidManifest.xml`; up to 10 files). It opens the last computer
+  used and puts what was shared in a new chat, or in the message box when something is already
+  waiting there. The person still writes and sends the message.
+- `Shares.kt` copies and reads it at once, then keeps it until a page takes it: `shareReady()` from
+  the page → `kaffepratShared({id, items})` → the page fetches `/kaffeprat-shared/<id>/<n>` (answered
+  by the app, never asked of the computer) → `shareDone(id)`. The start screen shows what's waiting.
+- The phone reads shared web pages itself, so there's no address-fetching route on the computer to
+  misuse. `web/static/share.js` picks the words out of the HTML. Pages that need signing in, or are
+  drawn by scripts, give too few words, and only the link is added.
+- Pictures are made smaller on the phone, which also turns HEIC into JPEG.
+- The computer has to have this version too; with an older one the app says to update it.
+- Test: `./gradlew :app:testDebugUnitTest` (`SharesTest`).
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

@@ -363,6 +363,7 @@
     await loadBasics();
     renderShell();
     route();
+    window.KaffepratApp?.shareReady?.();
     startSync();
     startWakeWord();
     setTimeout(() => updateNotice().catch(() => {}), 1500);
@@ -1094,6 +1095,7 @@
         fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
+    wrap._drawAttach = drawAttach;
     setTimeout(() => { drawQueue(); setSendButton(); }, 0); // also sends what's queued, if the chat is free
     return wrap;
   }
@@ -1380,7 +1382,58 @@
       URL.revokeObjectURL(url);
       done();
     };
+    img.onerror = () => { URL.revokeObjectURL(url); toast(tr('Couldn’t open the picture {0}.', file.name), 'err'); };
     img.src = url;
+  }
+  // ---------- shared from other apps (the Android app's Share menu; see share.js) ----------
+  // It goes in a new chat, unless something is already waiting in the message box: then it joins it.
+  // Nothing is sent until the person sends it.
+  const sharesTaken = new Set();
+  window.kaffepratShared = (share) => {
+    if (!state.user || !$('#shell') || sharesTaken.has(share.id)) return;
+    sharesTaken.add(share.id);
+    addShared(share).catch((e) => toast(e.message, 'err')).finally(() => window.KaffepratApp.shareDone(share.id));
+  };
+  async function addShared(share) {
+    const box = () => $('.composer textarea');
+    const home = !location.hash || location.hash === '#/';
+    const busy = box() && (state.chat?.temporary || box().value.trim() || state.attachments.length || state.docs.length);
+    if (!busy && !(home && box())) {
+      state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false;
+      history.pushState(null, '', '#/');
+      route();
+    }
+    closeNav();
+    $('dialog.help[open]')?.close(); // or it would cover what was shared
+    const type = (text) => {
+      const ta = box();
+      if (!ta) return;
+      ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/, '\n') : '') + text;
+      ta.dispatchEvent(new Event('input'));
+    };
+    const attached = () => { $('.composer-wrap')?._drawAttach?.(); setSendButton(); };
+    let pictures = false;
+    for (const it of share.items) {
+      if (it.kind === 'text') { type(it.text); continue; }
+      if (it.kind === 'page') {
+        const page = await KPShare.page(it).catch(() => null);
+        if (page) {
+          const name = tr('{0} (web page)', (page.title || new URL(it.text).host).replace(/\s+/g, ' ').slice(0, 80));
+          addFile(new File([it.text + '\n\n' + page.text], name, { type: 'text/plain' }), attached);
+        } else {
+          // Its link is in the words shared with it, if there are any.
+          if (!share.items.some((x) => x.kind === 'text')) type(it.text);
+          toast('Couldn’t read that page, so only its link was added.', 'err');
+        }
+        continue;
+      }
+      if (it.error) { toast(tr(it.error === 'big' ? '{0} is too big to add.' : 'Couldn’t read {0}.', it.name), 'err'); continue; }
+      const file = await KPShare.file(it).catch(() => null);
+      if (!file) { toast(tr('Couldn’t read {0}.', it.name), 'err'); continue; }
+      pictures ||= file.type.startsWith('image/');
+      addFile(file, attached);
+    }
+    if (pictures && state.models.length && !modelSees()) toast('This model can’t see pictures. Pick one that can at the top.', 'err');
   }
   function drawToolsButton() {
     const b = $('#tools-btn');
