@@ -256,6 +256,11 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   list and says "… is ready" instead of showing a connection error.
 - Test: `TestLoadCarriesOnWhenThePageGoesAway` (the fake engine loads a `slow…` model file for a
   few seconds).
+- The Windows app has the same need: while its page counts as hidden (the window minimized, say),
+  `pollModels()` used to stop asking, so the percentage stood still as if the load had stopped.
+  It now goes on asking while a model is loading, and `catchUp()` asks at once when the page is back.
+- `proc.StayAwake()` (`internal/proc/awake.go`) keeps Windows from going to sleep while a reply is
+  written or a model loads; it counts who is asking. Test: `awake_test.go`.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number
