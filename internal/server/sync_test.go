@@ -372,3 +372,29 @@ func TestWatchCollectsAnAnswerAfterADroppedConnection(t *testing.T) {
 		t.Fatalf("unknown question answered %d", code)
 	}
 }
+
+// A model loaded or unloaded on one device shows on the others straight away.
+func TestModelsSync(t *testing.T) {
+	h := newHarness(t)
+	desktop := h.client()
+	desktop.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	phone := h.client()
+	phone.do("POST", "/api/login", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	model := h.addModel(t)
+	events := phone.listen(t)
+	waitFor(t, events, "hello", func(e syncEvent) bool { return e.Type == "hello" })
+	state := func() (loaded bool) {
+		var out struct{ Models []modelView }
+		phone.do("GET", "/api/models", nil, &out)
+		for _, m := range out.Models {
+			loaded = loaded || m.ID == model && m.Loaded
+		}
+		return loaded
+	}
+	if code := desktop.do("POST", "/api/models/"+model+"/load", nil, nil); code != 200 {
+		t.Fatalf("load answered %d", code)
+	}
+	waitFor(t, events, "word of the loaded model", func(e syncEvent) bool { return e.Type == "models" && state() })
+	desktop.do("POST", "/api/models/"+model+"/unload", nil, nil)
+	waitFor(t, events, "word of the unloaded model", func(e syncEvent) bool { return e.Type == "models" && !state() })
+}

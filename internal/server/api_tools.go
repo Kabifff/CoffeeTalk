@@ -307,13 +307,11 @@ func (s *Server) runTool(ctx context.Context, c *store.Chat, o replyOpts, tools 
 			emit(event{Type: "tool", Tool: tu})
 			return
 		}
-		tu.Status = "asking"
-		emit(event{Type: "tool", Tool: tu})
-		switch s.waitForApproval(ctx, o.User.ID, c.ID, tu.ID) {
-		case "always":
-			s.alwaysAllow(o.User.ID, t.ServerID+"/"+t.Original)
-		case "once":
-		default:
+		answer := s.askApproval(ctx, c.ID+"/"+tu.ID, approval{userID: o.User.ID, tool: t.ServerID + "/" + t.Original}, func() {
+			tu.Status = "asking"
+			emit(event{Type: "tool", Tool: tu})
+		})
+		if answer != "once" && answer != "always" {
 			tu.Status, tu.Result = "denied", "The person didn't allow this."
 			emit(event{Type: "tool", Tool: tu})
 			return
@@ -354,32 +352,37 @@ func toolResultForModel(tu *store.ToolUse) string {
 
 type approvals struct {
 	mu      sync.Mutex
-	waiting map[string]approval
+	waiting map[string]*approval // by chat ID/call ID
 }
 
 // approval is a tool call waiting for an answer from userID, whose tools and "always allow" list
 // it uses.
 type approval struct {
 	userID int64
+	tool   string // "serverID/toolName", for the "always allow" list
 	answer chan string
 }
 
-func (s *Server) waitForApproval(ctx context.Context, userID int64, chatID, callID string) string {
-	key := chatID + "/" + callID
-	ch := make(chan string, 1)
+// askApproval shows the question with ask and waits for the answer. The call is listed as waiting
+// before anyone sees the question, so even the quickest answer finds it.
+func (s *Server) askApproval(ctx context.Context, key string, a approval, ask func()) string {
+	a.answer = make(chan string, 1)
 	s.approve.mu.Lock()
 	if s.approve.waiting == nil {
-		s.approve.waiting = map[string]approval{}
+		s.approve.waiting = map[string]*approval{}
 	}
-	s.approve.waiting[key] = approval{userID, ch}
+	s.approve.waiting[key] = &a
 	s.approve.mu.Unlock()
 	defer func() {
 		s.approve.mu.Lock()
-		delete(s.approve.waiting, key)
+		if s.approve.waiting[key] == &a {
+			delete(s.approve.waiting, key)
+		}
 		s.approve.mu.Unlock()
 	}()
+	ask()
 	select {
-	case d := <-ch:
+	case d := <-a.answer:
 		return d
 	case <-ctx.Done():
 		return "deny"
@@ -400,10 +403,15 @@ func (s *Server) handleToolDecision(w http.ResponseWriter, r *http.Request, u *s
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if in.Decision != "once" && in.Decision != "always" && in.Decision != "deny" {
+		writeErr(w, http.StatusBadRequest, "the answer has to be once, always or deny")
+		return
+	}
+	key := c.ID + "/" + r.PathValue("call")
 	s.approve.mu.Lock()
-	call, waiting := s.approve.waiting[c.ID+"/"+r.PathValue("call")]
-	s.approve.mu.Unlock()
-	if !waiting {
+	defer s.approve.mu.Unlock()
+	call := s.approve.waiting[key]
+	if call == nil {
 		writeErr(w, http.StatusNotFound, "that tool isn't waiting anymore")
 		return
 	}
@@ -413,9 +421,11 @@ func (s *Server) handleToolDecision(w http.ResponseWriter, r *http.Request, u *s
 		writeErr(w, http.StatusForbidden, "only the person who asked can allow this tool")
 		return
 	}
-	select {
-	case call.answer <- in.Decision:
-	default:
+	// The first answer counts. A later one is told so, rather than "OK" when it changes nothing.
+	delete(s.approve.waiting, key)
+	if in.Decision == "always" {
+		s.alwaysAllow(call.userID, call.tool) // before answering: the page looks at the list next
 	}
+	call.answer <- in.Decision
 	ok(w)
 }

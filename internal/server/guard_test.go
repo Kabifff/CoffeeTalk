@@ -4,6 +4,7 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,5 +86,47 @@ func TestOnlyTheAskerAllowsATool(t *testing.T) {
 	})
 	if tries != 1 || len(evs) == 0 || evs[len(evs)-1].Type != "done" || evs[len(evs)-1].Message.Parts[0].Tool.Status != "denied" {
 		t.Fatalf("events: %+v", evs)
+	}
+}
+
+// The question can be answered the moment it's shown, the first answer counts, and "always allow"
+// is saved by the time the answer is accepted.
+func TestToolAnswerStraightAway(t *testing.T) {
+	h := newHarness(t)
+	admin := h.client()
+	admin.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	me, err := h.st.UserByName("chris")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chat store.Chat
+	admin.do("POST", "/api/chats", map[string]string{"model": h.addModel(t)}, &chat)
+	tools := []mcp.Tool{{Name: "clock", Original: "clock", ServerID: "s1", ServerName: "Clock"}}
+	run := func(id string, answers map[string]int, order ...string) *store.ToolUse {
+		tu := &store.ToolUse{ID: id, Name: "clock", Args: "{}"}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second) // a lost answer would wait minutes
+		defer cancel()
+		h.srv.runTool(ctx, &chat, replyOpts{User: me}, tools, tu, func(ev event) {
+			if ev.Tool.Status != "asking" {
+				return
+			}
+			// Still showing the question: nothing has started waiting for the answer yet.
+			for _, d := range order {
+				if code := admin.do("POST", "/api/chats/"+chat.ID+"/tools/"+id, map[string]string{"decision": d}, nil); code != answers[d] {
+					t.Errorf("%s: %q answered %d, want %d", id, d, code, answers[d])
+				}
+				if d == "always" && !h.srv.allowedTools(me.ID)["s1/clock"] {
+					t.Error("always allow wasn't saved when it was accepted")
+				}
+			}
+		})
+		return tu
+	}
+	if tu := run("call_1", map[string]int{"maybe": 400, "deny": 200, "once": 404}, "maybe", "deny", "once"); tu.Status != "denied" {
+		t.Errorf("denied first: %+v", tu)
+	}
+	// Allowed, so it goes on to the tool (which isn't really there).
+	if tu := run("call_2", map[string]int{"always": 200, "deny": 404}, "always", "deny"); tu.Status == "denied" {
+		t.Errorf("allowed first: %+v", tu)
 	}
 }
