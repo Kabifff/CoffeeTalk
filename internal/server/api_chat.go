@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -755,12 +756,28 @@ var allowedParams = map[string]bool{"temperature": true, "top_p": true, "top_k":
 	// because it also makes copying long stretches (code being edited, quotes) harder.
 	"dry_multiplier": true}
 
+// replyDefaults keeps what a model's settings can say about its replies: the same options as a
+// chat, except the reply format, which belongs to one chat.
+func replyDefaults(in map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range in {
+		if v != nil && (allowedParams[k] || k == "thinking" || k == "effort") {
+			out[k] = v
+		}
+	}
+	return out
+}
+
 // voicePrompt is added when someone is talking out loud with CoffeeTalk.
 const voicePrompt = "The person is talking with you out loud, and your reply will be read aloud. Answer naturally in a few short sentences, like a friendly conversation. Don't use markdown, lists, tables, code blocks, links or emoji unless they ask for them."
 
 func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.Message, voiceMode, withTools bool) map[string]any {
 	var msgs []map[string]any
+	set := engine.ParseSettings(mod.Settings)
 	prompt := c.SystemPrompt
+	if prompt == "" {
+		prompt = set.Prompt
+	}
 	if prompt == "" {
 		prompt = s.St.GetSetting("chat.systemPrompt", "")
 	}
@@ -803,12 +820,16 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 		msgs = append(msgs, map[string]any{"role": m.Role, "content": m.Content})
 	}
 	body := map[string]any{"model": mod.ID, "messages": msgs, "stream": true, "timings_per_token": false}
-	var p map[string]any
-	if json.Unmarshal([]byte(c.Params), &p) == nil {
-		for k, v := range p {
-			if allowedParams[k] {
-				body[k] = v
-			}
+	// The model's own reply settings, then the chat's, which win.
+	p := map[string]any{}
+	maps.Copy(p, set.Reply)
+	var chat map[string]any
+	if json.Unmarshal([]byte(c.Params), &chat) == nil {
+		maps.Copy(p, chat)
+	}
+	for k, v := range p {
+		if allowedParams[k] {
+			body[k] = v
 		}
 	}
 	// Reasoning-capable templates can spend hundreds of tokens before

@@ -279,6 +279,19 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   conversation of up to 8,192 tokens, and never less than the free models list says.
 - Tests: `TestTraitsOf`, `TestModelsSync`.
 
+### 5.5b2 Settings for every installed model
+- `modelSettings()` in app.js opens from **Settings** on each model in the model menu, as well as
+  from My models (admins only). A link in the menu leads to My models, which also lists embedding
+  models.
+- **Replies** in that dialog are the model's own defaults: `ModelSettings.Prompt` (instructions) and
+  `ModelSettings.Reply` (the same keys as a chat's params, except `format`). `buildRequest()` uses
+  them where the chat says nothing. Instructions go chat (or assistant), then model, then the
+  computer-wide `chat.systemPrompt`; a project's are added after. The APIs for other apps don't use them.
+- Chat options show the model's values in the empty boxes, and save `thinking` only when it
+  differs from the model's. Chats saved before this may hold `thinking: false`, which still wins.
+- Only settings that change how the engine starts unload the model (`ModelSettings.SameLoad()`).
+- Tests: `TestModelReplyDefaults`, `TestModelSettingsReload`.
+
 ### 5.5c Answering "Let the model use this tool?"
 - `askApproval()` in `internal/server/api_tools.go` lists a call as waiting before the question goes
   out. The other way round, a quick answer got "that tool isn't waiting anymore" and was lost.
@@ -357,7 +370,7 @@ Roughly in order of value. File pointers are where the work would go.
     architecture and smaller size (`GGUFInfo.Arch`) first in the "Draft model" box.
 12. **`coffeetalk load <model> [--context N --gpu …]`** (like `lms load`) and `coffeetalk pull`
     accepting `hf.co/owner/repo:QUANT` like the Ollama API's pull does.
-13. **Per-model default assistant** (LM Studio's per-model default system prompt and sampling).
+13. *(Done: see 5.5b2.)* Per-model default instructions and sampling.
 14. **MCP resources and prompts** (only tools are used today) and MCP elicitation.
 15. Intentionally not planned: Ollama's cloud models and anything paid (the app is free and
     local by design); LM Studio's MLX engine (Mac only; CoffeeTalk uses llama.cpp).
