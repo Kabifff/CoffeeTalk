@@ -274,6 +274,13 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   conversation of up to 8,192 tokens, and never less than the free models list says.
 - Tests: `TestTraitsOf`, `TestModelsSync`.
 
+### 5.5c Answering "Let the model use this tool?"
+- `askApproval()` in `internal/server/api_tools.go` lists a call as waiting before the question goes
+  out. The other way round, a quick answer got "that tool isn't waiting anymore" and was lost.
+- The first answer counts and later ones get a 404. "Always allow" is saved before the answer is
+  accepted. If an answer doesn't arrive, the buttons work again.
+- Test: `TestToolAnswerStraightAway`.
+
 ### 5.6 Checked
 `gofmt`, `go vet` (Linux and Windows), `go test ./...`, `node --check` of the scripts and the
 math test all pass. A local server was run and the pages were looked at in a browser: model

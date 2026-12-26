@@ -1684,8 +1684,11 @@
     }
     if (t.status === 'asking' && live && chatId) {
       const decide = (decision) => safe(async (e) => {
-        e.target.closest('.tool-ask').querySelectorAll('button').forEach((b) => (b.disabled = true));
-        await api('POST', '/api/chats/' + chatId + '/tools/' + encodeURIComponent(t.id), { decision });
+        const buttons = [...e.target.closest('.tool-ask').querySelectorAll('button')];
+        buttons.forEach((b) => (b.disabled = true));
+        try {
+          await api('POST', '/api/chats/' + chatId + '/tools/' + encodeURIComponent(t.id), { decision });
+        } catch (err) { buttons.forEach((b) => (b.disabled = false)); throw err; } // the answer didn't arrive: let them try again
         if (decision === 'always') loadTools();
       });
       kids.push(h('div', { class: 'tool-ask' },
