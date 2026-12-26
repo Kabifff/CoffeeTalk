@@ -797,7 +797,7 @@
         const s = JSON.stringify([now.loaded, now.loading, replyBusy()]);
         if (s === sig) return;
         sig = s;
-        act.replaceChildren(...(now.loading ? [h('span', { class: 'pill river' }, loadingText(now.loading)),
+        act.replaceChildren(state.user.isAdmin ? h('button', { class: 'btn small', 'aria-label': tr('Settings for {0}', m.name), onclick: () => { d.close(); modelSettings(m); } }, icon('gear'), tr('Settings')) : '', ...(now.loading ? [h('span', { class: 'pill river' }, loadingText(now.loading)),
           state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : '']
           : now.loaded ? [h('span', { class: 'pill' }, icon('check'), tr('Loaded'))]
             : [h('button', { class: 'btn small primary', disabled: replyBusy(), title: replyBusy() ? tr('Wait for the reply to finish first') : '', onclick: () => { choose(m); loadModel(m, true); } }, icon('play'), tr('Load this LLM'))]));
@@ -806,7 +806,8 @@
     };
     const d = dialog(h('div', { class: 'row' }, h('h2', { style: { flex: 1, margin: 0 } }, 'Choose a model'),
       h('button', { class: 'btn ghost icon', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))),
-    list, h('p', { class: 'hint' }, 'Memory is an estimate for the model and a conversation of about 8,000 tokens; longer ones need more. A model is fastest when all of it fits on the graphics card.'));
+    list, state.user.isAdmin ? h('a', { href: '#/models', onclick: () => d.close() }, 'All installed models and their settings') : null,
+    h('p', { class: 'hint' }, 'Memory is an estimate for the model and a conversation of about 8,000 tokens; longer ones need more. A model is fastest when all of it fits on the graphics card.'));
     d.classList.add('model-menu');
     let ids = '';
     const build = () => { rows = chatModels().map(row); list.replaceChildren(...rows.map((r) => r.el)); };
@@ -826,7 +827,8 @@
   }
 
   // Embedding models (for knowledge bases) can't chat, so they're left out of model pickers.
-  const isEmbedding = (m) => { try { return !!JSON.parse(m.settings || '{}').embedding; } catch (_) { return false; } };
+  const settingsOf = (m) => { try { return JSON.parse((m && m.settings) || '{}'); } catch (_) { return {}; } };
+  const isEmbedding = (m) => !!settingsOf(m).embedding;
   const chatModels = () => { const l = state.models.filter((m) => !isEmbedding(m)); return l.length ? l : state.models; };
   // Which model the message box would use right now.
   const currentModelId = () => {
@@ -2512,9 +2514,10 @@
     });
   }
 
-  // How the model picks its words, like LM Studio's sampling settings. Empty means the model's own default.
-  function samplingFields(params, disabled) {
-    const num = (key, attrs) => h('input', { class: 'input', type: 'number', placeholder: 'model default', value: params[key] ?? '', disabled, ...attrs });
+  // How the model picks its words, like LM Studio's sampling settings. Empty means the model's own
+  // default, or the one from its settings (defaults), which the empty box then shows.
+  function samplingFields(params, disabled, defaults = {}) {
+    const num = (key, attrs) => h('input', { class: 'input', type: 'number', value: params[key] ?? '', disabled, ...attrs, placeholder: defaults[key] ?? (attrs.placeholder || 'model default') });
     const f = {
       temperature: num('temperature', { step: '0.1', min: '0', max: '2' }),
       max_tokens: num('max_tokens', { min: '1', placeholder: 'no limit' }),
@@ -2527,7 +2530,7 @@
       presence_penalty: num('presence_penalty', { step: '0.1', min: '-2', max: '2', placeholder: 'off' }),
       frequency_penalty: num('frequency_penalty', { step: '0.1', min: '-2', max: '2', placeholder: 'off' }),
     };
-    const stop = h('textarea', { class: 'input', rows: 2, placeholder: 'One per line', disabled });
+    const stop = h('textarea', { class: 'input', rows: 2, placeholder: (defaults.stop || []).join('\n') || 'One per line', disabled });
     stop.value = (Array.isArray(params.stop) ? params.stop : params.stop ? [params.stop] : []).join('\n');
     const pair = (a, b) => h('div', { class: 'row', style: { alignItems: 'flex-start' } }, h('div', { style: { flex: 1 } }, a), h('div', { style: { flex: 1 } }, b));
     const el = h('div', {},
@@ -2551,11 +2554,14 @@
     const owner = c.access === 3, canWrite = c.access >= 2;
     let params = {};
     try { params = JSON.parse(c.params || '{}'); } catch (_) { /* ignore */ }
+    // What the model's own settings say goes for whatever this chat leaves alone.
+    const own = settingsOf(state.models.find((m) => m.id === currentModelId())), reply = own.reply || {};
     const title = h('input', { class: 'input', value: c.title, disabled: !canWrite });
-    const prompt = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: You are a patient tutor. Keep answers short.', disabled: !canWrite });
+    const prompt = h('textarea', { class: 'input', rows: 4, placeholder: own.prompt || 'For example: You are a patient tutor. Keep answers short.', disabled: !canWrite });
     prompt.value = c.systemPrompt || '';
-    const sampling = samplingFields(params, !canWrite);
-    const thinking = h('input', { type: 'checkbox', checked: params.thinking === true, disabled: !canWrite });
+    const sampling = samplingFields(params, !canWrite, reply);
+    const usualThinking = reply.thinking === true;
+    const thinking = h('input', { type: 'checkbox', checked: params.thinking ?? usualThinking, disabled: !canWrite });
     const effort = h('select', { class: 'input', disabled: !canWrite }, [['', 'The model’s usual amount'], ['low', 'A little'], ['medium', 'Medium'], ['high', 'A lot']].map(([v, l]) => h('option', { value: v }, l)));
     effort.value = params.effort || '';
     const fmt0 = params.format ? (params.format === 'json' ? 'json' : 'schema') : '';
@@ -2593,7 +2599,8 @@
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Close'),
         canWrite ? h('button', { class: 'btn primary', onclick: safe(async () => {
-          const p = sampling.read({ ...params, thinking: thinking.checked });
+          const p = sampling.read({ ...params });
+          if (thinking.checked === usualThinking) delete p.thinking; else p.thinking = thinking.checked;
           if (thinking.checked && effort.value) p.effort = effort.value; else delete p.effort;
           if (fmtSel.value === 'json') p.format = 'json';
           else if (fmtSel.value === 'schema') { try { p.format = JSON.parse(schema.value); } catch (e) { throw new Error(tr('The schema isn’t valid JSON: {0}', e.message)); } }
@@ -2730,9 +2737,22 @@
       r.path ? h('p', { class: 'hint', style: { overflowWrap: 'anywhere' } }, tr('File: {0}', r.path)) : null,
       i.chatTemplate ? h('details', {}, h('summary', {}, 'Chat template'), h('div', { class: 'code-box', style: { maxHeight: '40vh', overflow: 'auto', whiteSpace: 'pre-wrap' } }, i.chatTemplate)) : null);
   }
-  function modelSettings(m) {
-    let s = {};
-    try { s = JSON.parse(m.settings || '{}'); } catch (_) { /* ignore */ }
+  // Every setting of an installed model. It opens from the model menu in a chat and from My models.
+  async function modelSettings(m) {
+    await refreshModels().catch(() => {}); // another device may have changed them
+    m = state.models.find((x) => x.id === m.id) || m;
+    const s = settingsOf(m), reply = s.reply || {};
+    // After saving: My models is drawn again if it's open, and a chat stays where it is.
+    const changed = async () => { if (location.hash.startsWith('#/models')) showModels(); else { await refreshModels(); drawModelState(); } };
+    const prompt = h('textarea', { class: 'input', rows: 4, placeholder: 'For example: You are a patient tutor. Keep answers short.' });
+    prompt.value = s.prompt || '';
+    const sampling = samplingFields(reply, false);
+    const thinking = h('input', { type: 'checkbox', checked: reply.thinking === true });
+    const effort = h('select', { class: 'input' }, [['', 'The model’s usual amount'], ['low', 'A little'], ['medium', 'Medium'], ['high', 'A lot']].map(([v, l]) => h('option', { value: v }, l)));
+    effort.value = reply.effort || '';
+    const effortBox = h('div', {}, field('How much to think', effort, 'For models that take a thinking level, like gpt-oss.'));
+    const syncThink = () => { effortBox.hidden = !thinking.checked; };
+    thinking.addEventListener('change', syncThink); syncThink();
     const name = h('input', { class: 'input', value: m.name });
     const ctx = h('input', { class: 'input', type: 'number', min: '0', step: '1024', placeholder: 'Automatic', value: s.ctx || '' });
     const ngl = h('input', { class: 'input', placeholder: 'Automatic', value: s.gpuLayers || '' });
@@ -2761,8 +2781,15 @@
     const d = dialog(h('h2', {}, m.name),
       field('Name', name),
       field('Memory for conversation (context, tokens)', ctx, 'Leave empty to let the engine fit it to your graphics card. Bigger remembers more but uses more memory.'),
+      m.context ? h('p', { class: 'hint' }, tr('This model was made for up to {0} tokens.', m.context.toLocaleString(KPI18N.locale))) : null,
       field('Layers on the graphics card', ngl, '“all”, “auto” or a number. Leave empty for automatic.'),
       field('People at once (parallel slots)', par),
+      h('details', { class: 'more' }, h('summary', {}, 'Replies'),
+        h('p', { class: 'hint' }, 'Used in every chat with this model, unless the chat’s own options or its assistant say otherwise. Other apps that use the API send their own.'),
+        field('Instructions for the AI', prompt, 'Also called a system prompt. {{date}} becomes today’s date.'),
+        h('label', { class: 'switch' }, thinking, 'Use the model’s usual thinking mode'),
+        h('p', { class: 'hint' }, 'Leave this off for quicker answers on supported models. Turn it on for harder questions.'),
+        effortBox, sampling.el),
       h('details', { class: 'more' }, h('summary', {}, 'Speed and memory'),
         field('Flash attention', fa, 'Usually faster and uses less memory. Automatic turns it on where the graphics card supports it.'),
         field('Conversation memory size (KV cache)', cache, 'Smaller sizes fit longer conversations, or a bigger model, on the same graphics card.'),
@@ -2792,17 +2819,20 @@
         h('button', { class: 'btn', title: tr('Another entry for the same file, with its own settings (like ollama cp)'), onclick: safe(async () => {
           const n = await promptDialog(tr('Name for the copy'), m.name + ' ' + tr('(long memory)'));
           if (!n) return;
-          await api('POST', '/api/models/' + m.id + '/copy', { name: n }); d.close(); toast(tr('Made {0}. It uses the same file, so it takes no extra space.', n), 'good'); showModels();
+          await api('POST', '/api/models/' + m.id + '/copy', { name: n }); d.close(); toast(tr('Made {0}. It uses the same file, so it takes no extra space.', n), 'good'); await changed();
         }) }, 'Duplicate'),
         h('span', { class: 'spacer' }),
         h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
         h('button', { class: 'btn primary', onclick: safe(async () => {
-          await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim(),
+          const r = sampling.read({ ...reply });
+          if (thinking.checked) r.thinking = true; else delete r.thinking;
+          if (thinking.checked && effort.value) r.effort = effort.value; else delete r.effort;
+          const saved = await api('PATCH', '/api/models/' + m.id, { name: name.value, default: def.checked, settings: { prompt: prompt.value.trim(), reply: r, ctx: Number(ctx.value) || 0, gpuLayers: ngl.value.trim(), parallel: Number(par.value) || 0, extraArgs: extra.value.trim(),
             flashAttn: fa.value, cacheType: cache.value, draft: draft.value, keepInRam: keep.checked, embedding: embed.checked,
             threads: Number(threads.value) || 0, batch: Number(batch.value) || 0, ropeBase: Number(ropeBase.value) || 0, ropeScale: Number(ropeScale.value) || 0,
             cpuMoe: Number(cpuMoe.value) || 0, noKvOffload: nkvo.checked, noMmap: nommap.checked, contextShift: shift.checked, chatTemplate: tmpl.value.trim() ? tmpl.value : '',
             idleMinutes: Number(idle.value) || 0 } });
-          d.close(); toast('Saved. The model reloads with the new settings next time.', 'good'); showModels();
+          d.close(); toast(saved.reload && m.loaded ? 'Saved. The model reloads with the new settings next time.' : 'Saved', 'good'); await changed();
         }) }, 'Save')));
   }
 
@@ -3530,7 +3560,7 @@
         ul(['Download free models in ', link('#/models/free', 'Models → Free models'), ', or search all of Hugging Face for any GGUF model.'],
           ['Already use Ollama? CoffeeTalk can use those models without downloading them again.'],
           ['You can also import a .gguf file you already have.'],
-          ['Each model has its own speed and memory settings (context size, graphics card layers, flash attention, a draft model, keeping it in memory).'],
+          [b('Settings'), ' beside a model, here or in the menu at the top of a chat, changes how it replies (instructions, temperature, thinking) and how it runs (context size, graphics card layers and more). Only an admin can change them.'],
           ['Tap the model’s name at the top of a chat to see your models, what each is good at and how much memory it needs. ', b('Load this LLM'), ' picks a model and loads it straight away.'],
           [b('Unload'), ' (above the message box, or on ', link('#/models', 'Models'), ') closes a model right away and frees its memory. You can unload every model; while none is loaded, a note above the message box reminds you, and CoffeeTalk can’t answer, talk or use tools until one is loaded again. Sending a message loads the chosen model.'],
           ['While a model loads you see how far along it is, with a Stop button. If loading gets stuck, CoffeeTalk stops after five minutes without progress and shows what the engine said.'],

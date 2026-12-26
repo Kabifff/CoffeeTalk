@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"runtime"
 	"sort"
@@ -521,6 +522,17 @@ type ModelSettings struct {
 	ChatTemplate string  `json:"chatTemplate,omitempty"` // a Jinja template to use instead of the model's own
 	// IdleMinutes unloads this model after so long unused: 0 follows Settings → Engine, -1 never.
 	IdleMinutes int `json:"idleMinutes,omitempty"`
+	// How the model replies in CoffeeTalk's chats when the chat doesn't say otherwise. These go
+	// with each question, so changing them doesn't reload the model.
+	Prompt string         `json:"prompt,omitempty"` // instructions (system prompt)
+	Reply  map[string]any `json:"reply,omitempty"`  // like a chat's options: temperature, thinking...
+}
+
+// SameLoad reports whether both settings start the engine the same way, so a loaded model can
+// stay loaded when its settings change from one to the other.
+func (s ModelSettings) SameLoad(o ModelSettings) bool {
+	s.Prompt, s.Reply, o.Prompt, o.Reply = "", nil, "", nil
+	return reflect.DeepEqual(s, o)
 }
 
 // tuningArgs turns the extra load options into llama-server flags, leaving out any the person

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Kabifff/CoffeeTalk/internal/desktop"
@@ -145,7 +146,16 @@ func (s *Server) handleUpdateModel(w http.ResponseWriter, r *http.Request, u *st
 	if in.Name != nil && strings.TrimSpace(*in.Name) != "" {
 		m.Name = strings.TrimSpace(*in.Name)
 	}
+	reload := false
 	if in.Settings != nil {
+		if g := in.Settings.GPULayers; g != "" && g != "auto" && g != "all" {
+			if _, err := strconv.Atoi(g); err != nil {
+				writeErr(w, http.StatusBadRequest, "layers on the graphics card must be “all”, “auto” or a number")
+				return
+			}
+		}
+		in.Settings.Reply = replyDefaults(in.Settings.Reply)
+		reload = !in.Settings.SameLoad(engine.ParseSettings(m.Settings))
 		b, _ := json.Marshal(in.Settings)
 		m.Settings = string(b)
 	}
@@ -156,10 +166,13 @@ func (s *Server) handleUpdateModel(w http.ResponseWriter, r *http.Request, u *st
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if in.Settings != nil {
+	if reload {
 		s.Eng.Stop(m.ID) // reload with the new settings next time
 	}
-	writeJSON(w, http.StatusOK, m)
+	writeJSON(w, http.StatusOK, struct {
+		*store.Model
+		Reload bool `json:"reload"` // the model has to load again to use the new settings
+	}{m, reload})
 }
 
 func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request, u *store.User) {
