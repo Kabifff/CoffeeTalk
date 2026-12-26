@@ -257,6 +257,23 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Test: `TestLoadCarriesOnWhenThePageGoesAway` (the fake engine loads a `slow…` model file for a
   few seconds).
 
+### 5.5b The model menu
+- `web/static/app.js` → `modelPicker()` / `openModelMenu()`: the menu at the top of a chat is a
+  button that opens a `<dialog class="model-menu">` (under the button on a computer, a sheet at the
+  bottom on a phone). Each model shows what it's good at, the memory it needs, whether it fits the
+  graphics card, and **Load this LLM**, which picks it and loads it.
+- The menu button and the line above the message box both show `currentModelId()`, and
+  `drawModelState()` redraws them together: call it after anything that changes the chosen model.
+  `setChatModel()` shows the new model first and saves it after; `sendMessage()` waits for that save.
+- When another model is loaded than the chosen one, the line says so and offers to load the chosen one.
+- `/api/events` sends `{"type":"models"}` within half a second of a model starting to load, being
+  loaded or unloaded, for any reason (`modelsState()` in `sync.go`). How far a load has got is still
+  polled every 2 seconds.
+- `internal/models/traits.go`: `TraitsOf()` gives `about`, `tags` and `needBytes` in `/api/models`,
+  from the free models list or the model's name and file. `needBytes` is an estimate for a
+  conversation of up to 8,192 tokens, and never less than the free models list says.
+- Tests: `TestTraitsOf`, `TestModelsSync`.
+
 ### 5.6 Checked
 `gofmt`, `go vet` (Linux and Windows), `go test ./...`, `node --check` of the scripts and the
 math test all pass. A local server was run and the pages were looked at in a browser: model

@@ -401,7 +401,15 @@
     const [chats, projects] = await Promise.all([api('GET', '/api/chats'), api('GET', '/api/projects').catch(() => state.projects)]);
     state.chats = chats; state.projects = projects; renderChatList();
   }
-  async function refreshModels() { const m = await api('GET', '/api/models'); state.models = m.models; state.defaultModel = m.default; }
+  let modelsAsked = 0, modelsGot = 0;
+  async function refreshModels() {
+    const n = ++modelsAsked;
+    const m = await api('GET', '/api/models');
+    if (n < modelsGot) return; // a later answer came first
+    modelsGot = n;
+    state.models = m.models; state.defaultModel = m.default;
+    showAsked();
+  }
 
   // ---------- setup & sign in ----------
   function welcome(...kids) {
@@ -722,20 +730,134 @@
   });
 
   // ---------- chat ----------
-  function modelPicker(current, onChange) {
-    const sel = h('select', { class: 'model-picker', 'aria-label': 'Model' });
-    if (!state.models.length) sel.append(h('option', { value: '' }, 'No models yet'));
-    chatModels().forEach((m) => sel.append(h('option', { value: m.id }, (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : ''))));
-    sel.value = current || state.defaultModel || (chatModels()[0] && chatModels()[0].id) || '';
-    sel.addEventListener('change', () => onChange(sel.value));
-    return sel;
+  // The model menu at the top of a chat: a button with the chosen model's name that opens a list of
+  // the downloaded models, what each is good at, what it needs, and a button that loads it.
+  // It shows currentModelId(), the same as the line above the message box, so the two always agree.
+  function modelPicker(onChange) {
+    const b = h('button', { class: 'model-picker', type: 'button', 'aria-haspopup': 'dialog', translate: 'no',
+      onclick: () => { if (state.models.length) openModelMenu(b, onChange); else location.hash = '#/models/free'; } });
+    b._draw = () => {
+      const m = state.models.find((x) => x.id === currentModelId());
+      const name = m ? m.name : tr('No models yet');
+      b.replaceChildren(m ? h('span', { class: 'dot ' + dotOf(m) }) : '', h('span', { class: 'name' }, name));
+      b.setAttribute('aria-label', tr('Model: {0}', name));
+    };
+    b._draw();
+    return b;
+  }
+  const dotOf = (m) => (m.loaded ? 'on' : m.loading ? 'warn' : '');
+  // Everything that shows the chosen model or how loading is going.
+  function drawModelState() {
+    document.querySelectorAll('.model-bar').forEach(drawModelBar);
+    document.querySelectorAll('.model-picker').forEach((b) => b._draw());
+    document.querySelectorAll('.model-menu').forEach((d) => d._draw());
+  }
+
+  // What a model is good at, as short labels.
+  function modelTraits(m) {
+    const has = new Set(m.tags || []), out = [];
+    if (m.vision) out.push('vision');
+    if (m.tools || has.has('tools')) out.push('tools');
+    if (m.thinking) out.push('thinks');
+    ['reasoning', 'coding', 'writing', 'math', 'fast', 'open-data', 'uncensored'].forEach((t) => { if (has.has(t)) out.push(t); });
+    return out;
+  }
+  // A sentence for models that aren't from the free models list, going by their size.
+  function aboutBySize(m) {
+    if (m.experts > 1) return 'Only part of it works on each word, so it’s quick for its size.';
+    if (!m.params) return '';
+    if (m.params < 5e9) return 'Small and quick. Best for short, simple questions.';
+    if (m.params < 16e9) return 'Medium-sized: a good balance of speed and quality.';
+    return 'Large: more capable, but slower than smaller models.';
+  }
+  function openModelMenu(button, onChange) {
+    const TRAIT = { ...TAG_LABEL, tools: 'uses tools', thinks: 'thinks' };
+    const list = h('div', { class: 'model-options' });
+    const choose = (m) => { d.close(); onChange(m.id); };
+    let rows = [];
+    const row = (m) => {
+      const dot = h('span'), act = h('div', { class: 'act' });
+      const facts = [m.needBytes ? tr('Needs about {0} GB of memory', Math.max(1, Math.round(m.needBytes / 1073741824))) : '', tr('{0} on disk', fmtBytes(m.size)),
+        m.sizeLabel || (m.params ? fmtParams(m.params) : ''), m.context ? tr('conversations up to {0} tokens', m.context.toLocaleString(KPI18N.locale)) : ''];
+      const pick = h('button', { class: 'pick', type: 'button', onclick: () => choose(m) },
+        h('span', { class: 'head' }, dot, h('b', { translate: 'no' }, m.name)),
+        h('span', { class: 'about' }, m.about || aboutBySize(m)),
+        h('span', { class: 'tags' }, modelTraits(m).map((t) => h('span', { class: 'pill ' + (t === 'thinks' ? 'brick' : TAG_STYLE[t] || '') }, TRAIT[t] || t))),
+        h('span', { class: 'needs' }, facts.filter(Boolean).join(' · ')),
+        h('span', { class: 'tags' }, fitPill(m.size)));
+      const el = h('div', { class: 'model-option' }, pick, act);
+      let sig = '';
+      const draw = () => {
+        const now = state.models.find((x) => x.id === m.id) || m;
+        const chosen = m.id === currentModelId();
+        el.classList.toggle('on', chosen);
+        pick.setAttribute('aria-pressed', String(chosen));
+        dot.className = 'dot ' + dotOf(now);
+        // Drawn again only when it changes, so a button isn't swapped while it's being pressed.
+        const s = JSON.stringify([now.loaded, now.loading, replyBusy()]);
+        if (s === sig) return;
+        sig = s;
+        act.replaceChildren(...(now.loading ? [h('span', { class: 'pill river' }, loadingText(now.loading)),
+          state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : '']
+          : now.loaded ? [h('span', { class: 'pill' }, icon('check'), tr('Loaded'))]
+            : [h('button', { class: 'btn small primary', disabled: replyBusy(), title: replyBusy() ? tr('Wait for the reply to finish first') : '', onclick: () => { choose(m); loadModel(m, true); } }, icon('play'), tr('Load this LLM'))]));
+      };
+      return { el, draw };
+    };
+    const d = dialog(h('div', { class: 'row' }, h('h2', { style: { flex: 1, margin: 0 } }, 'Choose a model'),
+      h('button', { class: 'btn ghost icon', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))),
+    list, h('p', { class: 'hint' }, 'Memory is an estimate for the model and a conversation of about 8,000 tokens; longer ones need more. A model is fastest when all of it fits on the graphics card.'));
+    d.classList.add('model-menu');
+    let ids = '';
+    const build = () => { rows = chatModels().map(row); list.replaceChildren(...rows.map((r) => r.el)); };
+    d._draw = () => {
+      const now = chatModels().map((m) => m.id + m.name).join('\n');
+      if (now !== ids) { ids = now; build(); }
+      rows.forEach((r) => r.draw());
+    };
+    d._draw();
+    whenCardsKnown(() => { if (d.isConnected) { build(); d._draw(); } });
+    // Under the button on a computer; the styles make it a sheet at the bottom on a phone.
+    const at = button.getBoundingClientRect();
+    d.style.setProperty('--top', Math.round(at.bottom + 6) + 'px');
+    d.style.setProperty('--right', Math.max(8, Math.round(document.documentElement.clientWidth - at.right)) + 'px');
+    const on = list.querySelector('.model-option.on');
+    if (on) { on.querySelector('.pick').focus({ preventScroll: true }); list.scrollTop = on.offsetTop - list.offsetTop - 8; }
   }
 
   // Embedding models (for knowledge bases) can't chat, so they're left out of model pickers.
   const isEmbedding = (m) => { try { return !!JSON.parse(m.settings || '{}').embedding; } catch (_) { return false; } };
   const chatModels = () => { const l = state.models.filter((m) => !isEmbedding(m)); return l.length ? l : state.models; };
   // Which model the message box would use right now.
-  const currentModelId = () => (state.chat ? state.chat.model : state.pendingModel) || state.defaultModel || (chatModels()[0] && chatModels()[0].id) || '';
+  const currentModelId = () => {
+    const have = (id) => id && state.models.some((m) => m.id === id);
+    if (state.chat) { if (have(state.chat.model)) return state.chat.model; } else if (have(newChatModelId())) return newChatModelId();
+    return have(state.defaultModel) ? state.defaultModel : (chatModels()[0] || {}).id || '';
+  };
+  // What a new chat starts with: the model picked for it, or else its project's.
+  const newChatModelId = () => state.pendingModel || (state.projects.find((p) => p.id === state.pendingProject) || {}).model || '';
+  // Changes the open chat's model. It shows straight away and is saved after; saves go one at a
+  // time, and a message waits for them, so the last model picked is the one that answers.
+  let modelSaved = Promise.resolve();
+  function setChatModel(id, model) {
+    const c = state.chat;
+    if (!c || c.id !== id || c.model === model) return modelSaved;
+    const before = c.model;
+    const still = () => state.chat && state.chat.id === id && state.chat.model === model;
+    c.model = model;
+    drawModelState();
+    const save = modelSaved.then(async () => {
+      try {
+        const saved = await api('PATCH', '/api/chats/' + id, { model });
+        if (still()) state.chat = saved;
+      } catch (e) {
+        if (still()) { state.chat.model = before; drawModelState(); }
+        toast(e.message, 'err');
+      }
+    });
+    modelSaved = save;
+    return save;
+  }
 
   // The line above the message box: a reminder when no model is loaded (nothing can answer until
   // one is), how a load is going, and a way to unload the model so none is loaded.
@@ -747,9 +869,10 @@
   function drawModelBar(el) {
     if (!state.models.length || !(state.engine && state.engine.installed) || replyBusy()) { el.replaceChildren(); return; }
     // Embedding models load beside the chat model when a knowledge base needs one: not shown here.
-    const loading = chatModels().find((m) => m.loading);
-    const loaded = chatModels().filter((m) => m.loaded);
     const want = state.models.find((m) => m.id === currentModelId()) || chatModels()[0];
+    const loading = want.loading ? want : chatModels().find((m) => m.loading);
+    const loaded = chatModels().filter((m) => m.loaded);
+    const load = () => h('button', { class: 'btn small primary', onclick: () => loadModel(want, false) }, icon('play'), tr('Load {0}', want.name));
     const unload = (m) => h('button', { class: 'btn small', onclick: safe(async (e) => {
       e.target.disabled = true;
       await api('POST', '/api/models/' + m.id + '/unload');
@@ -761,10 +884,12 @@
     } else if (!loaded.length) {
       el.replaceChildren(h('div', { class: 'callout model-note' },
         h('span', { class: 'grow' }, h('b', {}, tr('No model is loaded.') + ' '), tr('A model must be loaded before CoffeeTalk can answer, talk or use tools. Sending a message loads the chosen one, or load it now.')),
-        h('button', { class: 'btn small primary', onclick: safe(async (e) => {
-          e.target.disabled = true;
-          loadModel(want, false);
-        }) }, icon('play'), tr('Load {0}', want.name))));
+        load()));
+    } else if (!want.loaded) {
+      // Another model is loaded than the one picked in the menu.
+      el.replaceChildren(h('div', { class: 'callout model-note' },
+        h('span', { class: 'grow' }, tr('{0} is loaded, but this chat uses {1}. Sending a message switches to it, or load it now.', loaded.map((m) => m.name).join(', '), want.name)),
+        load(), state.user.isAdmin ? loaded.map(unload) : null));
     } else {
       el.replaceChildren(h('div', { class: 'model-loaded' }, h('span', { class: 'dot on' }),
         h('span', { class: 'grow' }, tr('{0} is loaded', loaded.map((m) => m.name).join(', '))),
@@ -775,9 +900,13 @@
   // app in the background, a dropped connection, a proxy giving up on a long wait), so when the
   // answer doesn't come back, follow the load in the model list and say when it's ready.
   async function loadModel(m, sayReady) {
+    // Shown as loading from the moment it's asked for; the computer says so itself a moment later.
+    justAsked = { id: m.id, name: m.name, until: Date.now() + 5000 };
+    showAsked();
+    modelsShown();
     setTimeout(() => pollModels(true).catch(() => {}), 300);
     try {
-      await api('POST', '/api/models/' + m.id + '/load');
+      try { await api('POST', '/api/models/' + m.id + '/load'); } finally { if (justAsked && justAsked.id === m.id) justAsked = null; }
       if (sayReady) toast(tr('{0} is ready', m.name), 'good');
     } catch (err) {
       await refreshModels().catch(() => {});
@@ -787,6 +916,11 @@
       else if (!/stopped/i.test(err.message)) toast(err.message, 'err');
     }
     pollModels(true).catch(() => {});
+  }
+  let justAsked = null;
+  function showAsked() {
+    const m = justAsked && Date.now() < justAsked.until && state.models.find((x) => x.id === justAsked.id);
+    if (m && !m.loaded && !m.loading) m.loading = { modelId: m.id, name: justAsked.name, freeing: false, percent: -1, seconds: 0 };
   }
   async function followLoad(m, sayReady) {
     for (;;) {
@@ -804,25 +938,24 @@
     if (l.freeing) return tr('Closing the last model to make room for {0}…', l.name);
     return tr('Loading {0}…', l.name) + (l.percent >= 0 ? ' ' + l.percent + '%' : l.seconds >= 5 ? ' ' + l.seconds + ' s' : '');
   }
-  // Keeps the loaded/loading state fresh while something shows it: every 2 seconds while a model is
-  // loading, otherwise every 10.
+  // Keeps the loaded/loading state fresh while something shows it. The computer says when a model
+  // starts loading, is ready or is unloaded (see onSync); this asks how far a load has got every 2
+  // seconds, and otherwise every 10 in case the live connection is down.
   let modelPollTick = 0, modelsSig = '';
   async function pollModels(force) {
-    const bars = document.querySelectorAll('.model-bar');
     const mine = document.getElementById('my-models');
-    if (!force && ((!bars.length && !mine) || document.visibilityState !== 'visible')) return;
+    if (!force && ((!document.querySelector('.model-bar') && !mine) || document.visibilityState !== 'visible')) return;
     if (!force && !state.models.some((m) => m.loading) && (modelPollTick++ % 5)) return;
     await refreshModels();
-    bars.forEach(drawModelBar);
+    modelsShown();
+  }
+  function modelsShown() {
+    drawModelState();
     const sig = JSON.stringify(state.models.map((m) => [m.id, m.loaded, m.loading && m.loading.percent, m.loading && m.loading.freeing]));
-    if (sig !== modelsSig) {
-      modelsSig = sig;
-      if (mine && mine._draw) mine._draw();
-      document.querySelectorAll('select.model-picker').forEach((sel) => [...sel.options].forEach((o) => {
-        const m = state.models.find((x) => x.id === o.value);
-        if (m) o.textContent = (m.loaded ? '● ' : '') + m.name + (m.vision ? ' 🖼' : '');
-      }));
-    }
+    if (sig === modelsSig) return;
+    modelsSig = sig;
+    const mine = document.getElementById('my-models');
+    if (mine && mine._draw) mine._draw();
   }
   setInterval(() => { if (state.user) pollModels(false).catch(() => {}); }, 2000);
 
@@ -840,7 +973,7 @@
     state.messages = [];
     const main = $('#main');
     const proj = state.projects.find((p) => p.id === state.pendingProject);
-    const pick = modelPicker(state.pendingModel || proj?.model || '', (v) => { state.pendingModel = v; });
+    const pick = modelPicker((v) => { state.pendingModel = v; drawModelState(); });
     const tempBtn = h('button', { class: 'btn ghost icon temp-btn' + (state.pendingTemporary ? ' on' : ''), 'aria-pressed': String(state.pendingTemporary), 'aria-label': 'Temporary chat', title: 'Temporary chat: not saved, deleted when you leave it',
       onclick: () => { state.pendingTemporary = !state.pendingTemporary; showHome(); } }, icon('ghost'));
     const body = h('div', { class: 'messages' });
@@ -1444,7 +1577,7 @@
     try {
       const proj = state.projects.find((p) => p.id === state.pendingProject);
       const knowledge = chatKBs();
-      const c = await api('POST', '/api/chats', { model: state.pendingModel || proj?.model || state.defaultModel || chatModels()[0].id, assistantId: state.pendingAssistant || '',
+      const c = await api('POST', '/api/chats', { model: currentModelId(), assistantId: state.pendingAssistant || '',
         projectId: proj?.id || '', temporary: state.pendingTemporary, knowledge });
       state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false;
       state.pendingKnowledge = [];
@@ -1488,7 +1621,7 @@
     const c = state.chat;
     const main = $('#main');
     const canWrite = c.access >= 2;
-    const pick = modelPicker(c.model, safe(async (v) => { if (!canWrite) return; state.chat = await api('PATCH', '/api/chats/' + c.id, { model: v }); }));
+    const pick = modelPicker((v) => { if (canWrite) setChatModel(c.id, v); });
     if (!canWrite) pick.disabled = true;
     const list = h('div', { class: 'msgs-inner', id: 'msgs' });
     const scroller = h('div', { class: 'messages', id: 'scroller' }, list);
@@ -1699,10 +1832,12 @@
     };
     phoneReply(true);
     try {
+      await modelSaved;
       const res = await fetch('/api/chats/' + chat.id + '/messages', {
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
-        body: JSON.stringify({ content: text, images, regenerate, voice: !!opts.voice, tools: toolsOn() }),
+        // A chat whose model was deleted goes on with the one shown instead.
+        body: JSON.stringify({ content: text, images, regenerate, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -1871,9 +2006,10 @@
       case 'hello':
         setLiveState('on');
         // Back after a gap: catch up on anything missed.
-        if (helloCount++ > 0) { chatsChanged(); reloadChat(); }
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); }
         return;
       case 'chats': chatsChanged(); return;
+      case 'models': pollModels(true).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
       case 'linked':
         toast('📱 ' + (ev.text || 'A phone') + ' is now linked to your account', 'good');
@@ -1981,6 +2117,7 @@
     if (!events || events.readyState !== EventSource.OPEN || Date.now() - hiddenAt > 5000) startSync();
     chatsChanged();
     reloadChat();
+    pollModels(true).catch(() => {});
   }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return; }
@@ -2129,7 +2266,7 @@
     };
     const overlay = h('div', { class: 'voice-overlay', role: 'dialog', 'aria-label': 'Voice conversation' },
       h('button', { class: 'btn ghost icon voice-close', 'aria-label': 'End voice conversation', onclick: close }, icon('x')),
-      h('div', { class: 'voice-model' }, (state.models.find((m) => m.id === (state.chat ? state.chat.model : state.pendingModel || state.defaultModel)) || state.models[0]).name),
+      h('div', { class: 'voice-model' }, (state.models.find((m) => m.id === currentModelId()) || state.models[0]).name),
       orb, statusEl, youEl, replyEl,
       h('div', { class: 'voice-hint' }, 'Tap the circle to interrupt. Say “goodbye” or tap ✕ to finish.'));
     document.body.append(overlay);
@@ -3388,6 +3525,7 @@
           ['Already use Ollama? CoffeeTalk can use those models without downloading them again.'],
           ['You can also import a .gguf file you already have.'],
           ['Each model has its own speed and memory settings (context size, graphics card layers, flash attention, a draft model, keeping it in memory).'],
+          ['Tap the model’s name at the top of a chat to see your models, what each is good at and how much memory it needs. ', b('Load this LLM'), ' picks a model and loads it straight away.'],
           [b('Unload'), ' (above the message box, or on ', link('#/models', 'Models'), ') closes a model right away and frees its memory. You can unload every model; while none is loaded, a note above the message box reminds you, and CoffeeTalk can’t answer, talk or use tools until one is loaded again. Sending a message loads the chosen model.'],
           ['While a model loads you see how far along it is, with a Stop button. If loading gets stuck, CoffeeTalk stops after five minutes without progress and shows what the engine said.'],
           ['The computer keeps loading a model you chose on the phone while you use other apps, and the phone shows how far it got when you come back.'],

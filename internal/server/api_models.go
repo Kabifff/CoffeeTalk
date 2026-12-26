@@ -29,6 +29,8 @@ type modelView struct {
 	Arch      string `json:"arch,omitempty"`
 	Quant     string `json:"quant,omitempty"`
 	SizeLabel string `json:"sizeLabel,omitempty"`
+	Experts   int64  `json:"experts,omitempty"`
+	models.Traits
 }
 
 func (s *Server) installedModels() []modelView {
@@ -37,9 +39,14 @@ func (s *Server) installedModels() []modelView {
 	out := []modelView{}
 	for _, m := range list {
 		v := modelView{Model: m, Loaded: loaded[m.ID], Vision: m.MMProj != ""}
-		if info, err := models.CachedInfo(m.Path); err == nil {
+		info, err := models.CachedInfo(m.Path)
+		if err == nil {
 			v.Tools, v.Thinking, v.Params, v.Context, v.Arch, v.Quant, v.SizeLabel = info.Tools, info.Thinking, info.Params, info.Context, info.Arch, info.FileType, info.SizeLabel
+			v.Experts = info.Experts
+		} else {
+			info = models.GGUFInfo{}
 		}
+		v.Traits = models.TraitsOf(m, info, engine.ParseSettings(m.Settings).Context)
 		if l, ok := loading[m.ID]; ok {
 			v.Loading = &l
 		}

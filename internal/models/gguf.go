@@ -30,6 +30,7 @@ type GGUFInfo struct {
 	Layers       int64    `json:"layers,omitempty"`
 	Heads        int64    `json:"heads,omitempty"`
 	KVHeads      int64    `json:"kvHeads,omitempty"`
+	KeyLength    int64    `json:"keyLength,omitempty"`   // size of each attention head, when the file says
 	Experts      int64    `json:"experts,omitempty"`     // mixture-of-experts models only
 	ExpertsUsed  int64    `json:"expertsUsed,omitempty"` // experts used for each word
 	ChatTemplate string   `json:"chatTemplate,omitempty"`
@@ -38,6 +39,7 @@ type GGUFInfo struct {
 	Pooling      bool     `json:"pooling"`  // it's built to make embeddings
 	Tensors      int      `json:"tensors"`
 	Parts        int      `json:"parts"`
+	Bytes        int64    `json:"bytes,omitempty"` // size of the file, all its parts together
 	Tokenizer    string   `json:"tokenizer,omitempty"`
 	Languages    []string `json:"languages,omitempty"`
 }
@@ -69,6 +71,7 @@ func ReadGGUF(path string) (GGUFInfo, error) {
 			}
 			info.Params += more.Params
 			info.Tensors += more.Tensors
+			info.Bytes += more.Bytes
 			info.Parts++
 		}
 	}
@@ -149,6 +152,9 @@ func readGGUF(path string, meta bool) (GGUFInfo, error) {
 		return info, err
 	}
 	defer f.Close()
+	if st, err := f.Stat(); err == nil {
+		info.Bytes = st.Size()
+	}
 	g := &ggufReader{r: bufio.NewReaderSize(f, 1<<20)}
 	magic := make([]byte, 4)
 	if _, err := io.ReadFull(g.r, magic); err != nil || string(magic) != "GGUF" {
@@ -208,6 +214,7 @@ func readGGUF(path string, meta bool) (GGUFInfo, error) {
 	info.Layers = num(a + ".block_count")
 	info.Heads = num(a + ".attention.head_count")
 	info.KVHeads = num(a + ".attention.head_count_kv")
+	info.KeyLength = num(a + ".attention.key_length")
 	info.Experts = num(a + ".expert_count")
 	info.ExpertsUsed = num(a + ".expert_used_count")
 	info.Tokenizer = str("tokenizer.ggml.model")

@@ -25,7 +25,7 @@ import (
 
 // syncEvent is one message on /api/events.
 type syncEvent struct {
-	Type    string         `json:"type"` // hello, chats, chat, message, reply, assistants
+	Type    string         `json:"type"` // hello, chats, chat, message, reply, assistants, models
 	ChatID  string         `json:"chatId,omitempty"`
 	Deleted bool           `json:"deleted,omitempty"`
 	Kind    string         `json:"kind,omitempty"` // reply: start, status, delta, aside, reasoning, tool, done, error
@@ -318,6 +318,12 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, u *store.U
 	tick := time.NewTicker(20 * time.Second)
 	defer tick.Stop()
 	sess := currentSession(r)
+	// Models load and unload for many reasons (a button on any device, a message, the APIs, unused
+	// for a while, a crash), so look instead of having each of them tell. How far a load has got is
+	// left to the page, which asks while one is going on.
+	look := time.NewTicker(500 * time.Millisecond)
+	defer look.Stop()
+	models := s.modelsState()
 	for {
 		select {
 		case <-r.Context().Done():
@@ -332,6 +338,16 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, u *store.U
 				return
 			}
 			flusher.Flush()
+		case <-look.C:
+			now := s.modelsState()
+			if now == models {
+				continue
+			}
+			models = now
+			if _, err := fmt.Fprint(w, "data: {\"type\":\"models\"}\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
 		case b, ok := <-sub.ch:
 			if !ok {
 				return // fell behind; the page reconnects and catches up
@@ -342,6 +358,20 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, u *store.U
 			flusher.Flush()
 		}
 	}
+}
+
+// modelsState changes when a model starts loading, is loaded, or is unloaded.
+func (s *Server) modelsState() string {
+	loaded, loading := s.Eng.Snapshot()
+	var ids []string
+	for id := range loaded {
+		ids = append(ids, "loaded "+id)
+	}
+	for id, l := range loading {
+		ids = append(ids, fmt.Sprintf("loading %s %t", id, l.Freeing))
+	}
+	slices.Sort(ids)
+	return strings.Join(ids, "\n")
 }
 
 // originOf is the page a request came from (each page names itself), so it can skip its own events.
