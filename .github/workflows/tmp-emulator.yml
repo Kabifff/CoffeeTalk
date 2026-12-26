@@ -9,6 +9,9 @@ jobs:
   emulator:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { api: [34, 36] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -28,7 +31,7 @@ jobs:
           git worktree add -q /tmp/old origin/main && (cd /tmp/old && go build -o /tmp/ct-old ./cmd/coffeetalk)
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -36,4 +39,4 @@ jobs:
           script: node tmp-emu/run.js
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: emulator-shots, path: /tmp/shots }
+        with: { name: "shots-${{ matrix.api }}", path: /tmp/shots }
