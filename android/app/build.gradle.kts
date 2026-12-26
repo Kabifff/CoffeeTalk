@@ -76,6 +76,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+    testOptions { unitTests { isIncludeAndroidResources = true } }
 }
 
 dependencies {
@@ -85,6 +86,14 @@ dependencies {
     implementation("androidx.webkit:webkit:1.12.1")
     // Play services brings an old Fragment library; this newer one makes permission requests work right.
     implementation("androidx.fragment:fragment-ktx:1.8.5")
+
+    // Tests of what other apps can share to a chat (./gradlew :app:testDebugUnitTest).
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.16")
+}
+
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://maven-central.storage-download.googleapis.com/maven2/")
 }
 
 // The GitHub edition only: the watch link's Google Play services libraries.
