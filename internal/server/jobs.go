@@ -26,7 +26,6 @@ type replyJobs struct {
 	mu   sync.Mutex
 	next int64
 	jobs map[string]map[int64]context.CancelFunc // by chat ID
-	n    int
 }
 
 // start gives a reply its own context: it keeps the request's values but not its cancellation.
@@ -42,22 +41,14 @@ func (j *replyJobs) start(chatID string, parent context.Context) (context.Contex
 		j.jobs[chatID] = map[int64]context.CancelFunc{}
 	}
 	j.jobs[chatID][id] = cancel
-	j.n++
-	if j.n == 1 {
-		proc.KeepAwake(true)
-	}
 	j.mu.Unlock()
+	sleepAgain := proc.StayAwake()
 	return ctx, func() {
 		cancel()
+		sleepAgain()
 		j.mu.Lock()
 		if m := j.jobs[chatID]; m != nil {
-			if _, ok := m[id]; ok {
-				delete(m, id)
-				j.n--
-				if j.n == 0 {
-					proc.KeepAwake(false)
-				}
-			}
+			delete(m, id)
 			if len(m) == 0 {
 				delete(j.jobs, chatID)
 			}

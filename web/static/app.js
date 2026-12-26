@@ -805,13 +805,15 @@
     return tr('Loading {0}…', l.name) + (l.percent >= 0 ? ' ' + l.percent + '%' : l.seconds >= 5 ? ' ' + l.seconds + ' s' : '');
   }
   // Keeps the loaded/loading state fresh while something shows it: every 2 seconds while a model is
-  // loading, otherwise every 10.
+  // loading, otherwise every 10. While the page is hidden (minimized, say) a load is still
+  // followed then, so its progress doesn't look stuck; anything else waits until it's back.
   let modelPollTick = 0, modelsSig = '';
   async function pollModels(force) {
     const bars = document.querySelectorAll('.model-bar');
     const mine = document.getElementById('my-models');
-    if (!force && ((!bars.length && !mine) || document.visibilityState !== 'visible')) return;
-    if (!force && !state.models.some((m) => m.loading) && (modelPollTick++ % 5)) return;
+    const loading = state.models.some((m) => m.loading);
+    if (!force && ((!bars.length && !mine) || (document.hidden && !loading))) return;
+    if (!force && !loading && (modelPollTick++ % 5)) return;
     await refreshModels();
     bars.forEach(drawModelBar);
     const sig = JSON.stringify(state.models.map((m) => [m.id, m.loaded, m.loading && m.loading.percent, m.loading && m.loading.freeing]));
@@ -1979,6 +1981,7 @@
   function catchUp() {
     if (!state.user) return;
     if (!events || events.readyState !== EventSource.OPEN || Date.now() - hiddenAt > 5000) startSync();
+    pollModels(true).catch(() => {});
     chatsChanged();
     reloadChat();
   }

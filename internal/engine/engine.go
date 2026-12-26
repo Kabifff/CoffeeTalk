@@ -661,6 +661,8 @@ func (m *Manager) loadingID(lc *loadCall) string {
 
 // load starts the engine for a model once the models it replaces have let go of their memory.
 func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, gone []<-chan struct{}) {
+	// A big model on a slow disk takes minutes: the computer mustn't go to sleep halfway.
+	defer proc.StayAwake()()
 	// Wait for the models it replaces to close, so the new one sees the memory they free when it
 	// decides how much fits on the graphics card. Starting it while the old one still holds its
 	// memory pushed both out to disk, and the switch crawled for many minutes. A big model can
