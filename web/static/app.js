@@ -801,7 +801,7 @@
         act.replaceChildren(state.user.isAdmin ? h('button', { class: 'btn small', 'aria-label': tr('Settings for {0}', m.name), onclick: () => { d.close(); modelSettings(m); } }, icon('gear'), tr('Settings')) : '', ...(now.loading ? [h('span', { class: 'pill river' }, loadingText(now.loading)),
           state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : '']
           : now.loaded ? [h('span', { class: 'pill' }, icon('check'), tr('Loaded'))]
-            : [h('button', { class: 'btn small primary', disabled: replyBusy(), title: replyBusy() ? tr('Wait for the reply to finish first') : '', onclick: () => { choose(m); loadModel(m, true); } }, icon('play'), tr('Load this LLM'))]));
+            : [h('button', { class: 'btn small primary', disabled: replyBusy(), title: replyBusy() ? tr('Wait for the reply to finish first') : '', onclick: safe(async () => { d.close(); if (await okToLoad(m)) { onChange(m.id); loadModel(m, true); } }) }, icon('play'), tr('Load this LLM'))]));
       };
       return { el, draw };
     };
@@ -875,7 +875,7 @@
     const want = state.models.find((m) => m.id === currentModelId()) || chatModels()[0];
     const loading = want.loading ? want : chatModels().find((m) => m.loading);
     const loaded = chatModels().filter((m) => m.loaded);
-    const load = () => h('button', { class: 'btn small primary', onclick: () => loadModel(want, false) }, icon('play'), tr('Load {0}', want.name));
+    const load = () => h('button', { class: 'btn small primary', onclick: safe(async () => { if (await okToLoad(want)) loadModel(want, false); }) }, icon('play'), tr('Load {0}', want.name));
     const unload = (m) => h('button', { class: 'btn small', onclick: safe(async (e) => {
       e.target.disabled = true;
       await api('POST', '/api/models/' + m.id + '/unload');
@@ -898,6 +898,50 @@
         h('span', { class: 'grow' }, tr('{0} is loaded', loaded.map((m) => m.name).join(', '))),
         state.user.isAdmin ? loaded.map(unload) : null));
     }
+  }
+  // Before a model loads: asks what to do when there isn't enough free memory for it, because then
+  // loading can take many minutes and slows the whole computer down. True when it may load. Never
+  // in the way: if the computer can't say in a few seconds, it loads as usual.
+  let checkingFit = false;
+  const fitQuiet = () => { try { return JSON.parse(localStorage.getItem('kp_fitQuiet')) || []; } catch (_) { return []; } };
+  async function okToLoad(m) {
+    if (checkingFit) return false; // pressed twice: the first one is still asking
+    m = state.models.find((x) => x.id === m.id) || m;
+    if (m.loaded || m.loading || fitQuiet().includes(m.id)) return true;
+    checkingFit = true;
+    try {
+      for (;;) {
+        const fit = await Promise.race([api('GET', '/api/models/' + m.id + '/fit').catch(() => null), new Promise((r) => setTimeout(r, 3000))]);
+        if (!fit || fit.fits) return true;
+        const answer = await fitDialog(m, fit);
+        if (answer !== 'again') return answer === 'load';
+      }
+    } finally { checkingFit = false; }
+  }
+  // The same for sending a message, which loads the chosen model.
+  const okToSend = async () => { const m = state.models.find((x) => x.id === currentModelId()); return !m || okToLoad(m); };
+  function fitDialog(m, fit) {
+    return new Promise((resolve) => {
+      let answer = '';
+      const quiet = h('input', { type: 'checkbox' });
+      const end = (a) => () => { answer = a; d.close(); };
+      const need = fmtBytes(fit.need), longTalk = !fit.tooBig && settingsOf(m).ctx > 8192;
+      const d = dialog(h('h2', {}, tr(fit.tooBig ? '{0} is too big for this computer' : 'Not enough free memory for {0}', m.name)),
+        h('p', {}, fit.card ? tr('It needs about {0} of the computer’s memory, besides {1} on the graphics card.', need, fmtBytes(fit.card)) : tr('It needs about {0} of the computer’s memory.', need), ' ',
+          fit.tooBig ? tr('The computer has {0} in all.', fmtBytes(fit.total)) : tr('Only {0} is free right now.', fmtBytes(fit.free))),
+        h('p', {}, fit.tooBig ? 'It may not load at all, or be very slow. A smaller model will work much better.'
+          : 'Loading it anyway can take many minutes and slow everything else down. Close programs you aren’t using on the computer running CoffeeTalk, then check again, or choose a smaller model.'),
+        longTalk ? h('p', {}, 'A smaller “Memory for conversation” in its settings helps too.') : null,
+        h('label', { class: 'row', style: { gap: '.5rem', margin: '0 0 1rem' } }, quiet, h('span', {}, 'Don’t warn me about this model again')),
+        h('div', { class: 'row end', style: { flexWrap: 'wrap' } },
+          h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+          fit.tooBig ? null : h('button', { class: 'btn', onclick: end('again') }, 'Check again'),
+          h('button', { class: 'btn primary', onclick: end('load') }, 'Load anyway')));
+      d.addEventListener('close', () => {
+        if (answer === 'load' && quiet.checked) localStorage.setItem('kp_fitQuiet', JSON.stringify([...new Set([...fitQuiet(), m.id])]));
+        resolve(answer);
+      });
+    });
   }
   // Loads a model. The computer goes on loading it when this page goes away meanwhile (the phone
   // app in the background, a dropped connection, a proxy giving up on a long wait), so when the
@@ -995,7 +1039,7 @@
         : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
         : proj ? 'A new chat in this project. It uses the project’s instructions and files.'
         : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : kbNames ? tr('This chat looks things up in {0}.', kbNames) : 'What are we brewing up today?'),
-      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(tr(s.p), []) }, h('b', {}, s.t), s.p))),
+      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: safe(async () => { if (await okToSend()) startChat(tr(s.p), []); }) }, h('b', {}, s.t), s.p))),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
     main.replaceChildren(topbar(tr('New chat'), pick, tempBtn), body, composer(false));
@@ -1021,11 +1065,14 @@
       ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
         h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×'))));
-    const submit = () => {
+    const submit = async () => {
+      const nothing = () => !ta.value.trim() && !state.attachments.length && !state.docs.length;
+      if (replyBusy() && nothing()) { stopReply(); return; }
+      if (nothing()) return;
+      // Asked before the box is emptied, so the message is still there when the answer is no.
+      const chat = state.chat;
+      if (!replyBusy() && (!(await okToSend()) || state.chat !== chat || nothing())) return;
       let text = ta.value.trim();
-      const empty = !text && !state.attachments.length && !state.docs.length;
-      if (replyBusy() && empty) { stopReply(); return; }
-      if (empty) return;
       if (state.docs.length) text = state.docs.map(docBlock).join('\n\n') + (text ? '\n\n' + text : '');
       const imgs = state.attachments.slice();
       ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
@@ -1829,7 +1876,7 @@
 
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
-    if (text === null) return;
+    if (text === null || !(await okToSend())) return;
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
@@ -1847,6 +1894,7 @@
     } catch (e) { toast(e.message, 'err'); }
   }
   async function regenerate(m) {
+    if (!(await okToSend())) return;
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
@@ -2759,9 +2807,10 @@
         state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : null]
       : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Unload')) : null)
         : h('button', { class: 'btn small', onclick: safe(async (e) => {
-          e.target.disabled = true;
+          const b = e.currentTarget;
+          b.disabled = true;
           // The load goes on in the background; the list shows how it's going.
-          loadModel(m, true);
+          if (await okToLoad(m)) loadModel(m, true); else b.disabled = false;
         }) }, icon('play'), 'Load'),
       state.user.isAdmin ? h('button', { class: 'btn small', onclick: () => modelSettings(m) }, icon('gear'), 'Settings') : null,
       state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.name), onclick: safe(async () => {

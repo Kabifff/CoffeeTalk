@@ -130,6 +130,7 @@ type loadCall struct {
 	cancel  context.CancelCauseFunc
 	waiters int
 	embed   bool // an embedding model, which has its own place (see Runner.Embedding)
+	pid     int  // its engine, once that's started
 	// What the load is doing, for the screens (guarded by Manager.mu).
 	name        string
 	freeing     bool  // waiting for the models it replaces to close
@@ -861,6 +862,11 @@ func (m *Manager) startOn(ctx context.Context, model *store.Model, lc *loadCall,
 		return nil, fmt.Errorf("couldn't start the engine: %w", err)
 	}
 	proc.NoThrottle(cmd.Process.Pid) // full speed even with CoffeeTalk minimized
+	if lc != nil {
+		m.mu.Lock()
+		lc.pid = cmd.Process.Pid
+		m.mu.Unlock()
+	}
 	r := &Runner{ModelID: model.ID, Port: port, Started: time.Now(), LastUsed: time.Now(), Embedding: set.Embedding, cmd: cmd, exited: make(chan struct{}), logs: logs,
 		idle: time.Duration(set.IdleMinutes) * time.Minute}
 	go func() {

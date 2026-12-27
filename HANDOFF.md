@@ -292,6 +292,19 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Only settings that change how the engine starts unload the model (`ModelSettings.SameLoad()`).
 - Tests: `TestModelReplyDefaults`, `TestModelSettingsReload`.
 
+### 5.5b3 Warning before a model that won't fit in memory
+- `Manager.Fit()` (`internal/engine/memory.go`, `GET /api/models/{id}/fit`) estimates what a model takes
+  on the graphics cards and in the computer's memory, and compares the second with what's free now.
+  Models it would replace count as gone. When it can't tell, it says the model fits.
+- The cards count in full, less 1.5 GB each: how much of them other programs use isn't checked,
+  because asking the engine can take many seconds.
+- `okToLoad()` in app.js asks before the Load buttons, sending, editing or trying again load a model:
+  Cancel (a message stays in the box), Check again, or Load anyway. "Don't warn me about this model again" is
+  kept in the browser. Voice, the watch and other apps' API requests load without asking.
+- `proc.Memory()` is the smaller of free memory and what Windows can still promise (its commit limit).
+- Tests: `memory_test.go` in `internal/engine` and `internal/proc`, `TestModelFit`. Not tried on
+  Windows with a real graphics card.
+
 ### 5.5c Answering "Let the model use this tool?"
 - `askApproval()` in `internal/server/api_tools.go` lists a call as waiting before the question goes
   out. The other way round, a quick answer got "that tool isn't waiting anymore" and was lost.
@@ -390,9 +403,7 @@ Roughly in order of value. File pointers are where the work would go.
 6. **Make a smaller copy** (quantize, like `ollama create --quantize`): ship `llama-quantize`
    from the llama.cpp release with the engine (`internal/engine`), and add a button in model
    settings that writes a new GGUF and registers it.
-7. **Load guardrails** (LM Studio refuses models that clearly won't fit): estimate memory from
-   `GGUFInfo` (weights + KV cache for the context) against free VRAM/RAM before `Ensure`, and
-   warn instead of thrashing.
+7. *(Done: see 5.5b3.)* Load guardrails.
 8. **`keep_alive` durations** on the Ollama API (only `0` is handled now): map "10m", "-1" etc. to
    the runner's `idle` (`compat.go`, `engine.Runner.idle`).
 9. **Import chats from other apps** (LM Studio conversation JSON, Open WebUI exports): CoffeeTalk's own
