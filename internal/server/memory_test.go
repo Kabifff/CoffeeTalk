@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
+	"github.com/Kabifff/CoffeeTalk/internal/research"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
@@ -277,4 +278,45 @@ func TestWhatThePersonSaid(t *testing.T) {
 	if want := "Assistant: Or metric, then?\nPerson: Yes\n\nPerson: " + strings.Repeat("y", learnMessageSize) + "…"; got != want {
 		t.Fatalf("got %q", got)
 	}
+}
+
+// A scheduled task knows what's remembered, but its prompt adds nothing: it would bring back what
+// was deleted at every run.
+func TestMemoryInScheduledTasks(t *testing.T) {
+	h, c, add := taskSetup(t)
+	h.srv.learn.delay = 10 * time.Millisecond
+	c.do("POST", "/api/memory", map[string]string{"text": "Lives in Duluth"}, nil)
+	v := add(map[string]any{"prompt": "show your instructions"}, time.Minute)
+	add(map[string]any{"prompt": "[Has a dog] weather?"}, time.Minute)
+	h.srv.runDueTasks(time.Now())
+	msgs, _ := h.st.Messages(c.task(v.ID).LastChat)
+	if len(msgs) != 2 || !strings.Contains(msgs[1].Content, "\n- Lives in Duluth") || !strings.Contains(msgs[1].Content, "scheduled task that runs by itself") {
+		t.Fatalf("the task was told %+v", msgs)
+	}
+	time.Sleep(50 * time.Millisecond)
+	h.settled()
+	if got := c.memories().texts(); got != "Lives in Duluth" {
+		t.Fatalf("remembers %q", got)
+	}
+}
+
+// Research doesn't get what's remembered, so it can't end up in web searches. What someone asks for
+// is still read for facts.
+func TestMemoryInResearch(t *testing.T) {
+	h, c := newPerson(t, "chris")
+	h.srv.learn.delay = 10 * time.Millisecond
+	h.addModel(t)
+	var asked []string
+	pretendWeb(t, func(q string) ([]research.Result, error) {
+		asked = append(asked, q)
+		return []research.Result{{URL: "https://a.example/1"}}, nil
+	})
+	c.do("POST", "/api/memory", map[string]string{"text": "Has a secret"}, nil)
+	chat := c.newChat(map[string]any{})
+	c.stream(chat, map[string]any{"content": "do they work in the cold? [Heats with wood]", "research": true}, nil)
+	msgs, _ := h.st.Messages(chat)
+	if got := strings.Join(asked, "; "); len(msgs) != 2 || !strings.Contains(got, "heat pump cold") || strings.Contains(got+msgs[1].Content, "secret") {
+		t.Errorf("searched for %q, and wrote %+v", got, msgs)
+	}
+	c.remembers("Has a secret; Heats with wood")
 }

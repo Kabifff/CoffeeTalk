@@ -239,8 +239,8 @@ func (s *Server) handleForgetToolApprovals(w http.ResponseWriter, r *http.Reques
 	ok(w)
 }
 
-// toolsFor returns the tools a reply may use. Voice replies can't stop to ask, so they only get
-// tools that don't need an OK.
+// toolsFor returns the tools a reply may use. Voice replies and scheduled tasks can't stop to ask, so
+// they only get tools that don't need an OK.
 func (s *Server) toolsFor(ctx context.Context, o replyOpts, emit func(event)) []mcp.Tool {
 	if !o.Tools || o.User == nil || s.MCP == nil {
 		return nil
@@ -251,11 +251,14 @@ func (s *Server) toolsFor(ctx context.Context, o replyOpts, emit func(event)) []
 	// Tool servers keep running between questions. Only right after CoffeeTalk opens does a
 	// question wait (briefly) for them; a slow or broken one never holds a reply up.
 	wait := 6 * time.Second
+	if o.Unattended {
+		wait = time.Minute // nobody is watching, and the computer may only just have started
+	}
 	if s.MCP.Warming(o.User.IsAdmin) {
 		emit(event{Type: "status", Text: "Getting tools ready…"})
 	}
 	tools := s.MCP.Tools(ctx, o.User.IsAdmin, wait)
-	if !o.Voice {
+	if !o.Voice && !o.Unattended {
 		return tools
 	}
 	allow := s.allowedTools(o.User.ID)
@@ -302,8 +305,8 @@ func (s *Server) runTool(ctx context.Context, c *store.Chat, o replyOpts, tools 
 		return
 	}
 	if !t.AutoApprove && !s.allowedTools(o.User.ID)[t.ServerID+"/"+t.Original] {
-		if o.Voice {
-			tu.Status, tu.Result = "denied", "This tool needs the person's OK, which can't be asked for in a voice chat."
+		if o.Voice || o.Unattended {
+			tu.Status, tu.Result = "denied", "This tool needs the person's OK, which can't be asked for now."
 			emit(event{Type: "tool", Tool: tu})
 			return
 		}

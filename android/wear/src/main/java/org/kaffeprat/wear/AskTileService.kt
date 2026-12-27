@@ -35,7 +35,7 @@ class AskTileService : TileService() {
                     .setClickable(ModifiersBuilders.Clickable.Builder().setId("ask").setOnClick(open).build())
                     .setBackground(
                         ModifiersBuilders.Background.Builder()
-                            .setColor(argb(0xFF10A250.toInt()))
+                            .setColor(argb(0xFF2F7470.toInt()))
                             .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(42f)).build())
                             .build(),
                     )
@@ -54,7 +54,7 @@ class AskTileService : TileService() {
         val hint = LayoutElementBuilders.Text.Builder()
             .setText("Tap to open")
             .setFontStyle(
-                LayoutElementBuilders.FontStyle.Builder().setSize(sp(12f)).setColor(argb(0xFFFFB300.toInt())).build(),
+                LayoutElementBuilders.FontStyle.Builder().setSize(sp(12f)).setColor(argb(0xFFDDA63F.toInt())).build(),
             ).build()
         val column = LayoutElementBuilders.Column.Builder()
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
