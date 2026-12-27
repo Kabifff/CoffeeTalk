@@ -1562,7 +1562,7 @@
   // ---------- making pictures ----------
   // With the brush on, a message describes a picture to make, or what to change in the attached
   // ones. It's on until it's turned off or another chat is opened.
-  const SHAPES = [['', 'Like the attached picture'], ['square', 'Square'], ['wide', 'Wide'], ['tall', 'Tall']];
+  const SHAPES = [['', 'Same shape'], ['square', 'Square'], ['wide', 'Wide'], ['tall', 'Tall']];
   function drawPictureButton() {
     const b = $('#picture-btn');
     if (!b) return;
@@ -1571,7 +1571,7 @@
     b.classList.toggle('on', !!state.picture);
     b.setAttribute('aria-pressed', String(!!state.picture));
     const ta = $('.composer textarea');
-    if (ta) ta.placeholder = tr(!state.picture ? 'Message CoffeeTalk…' : state.attachments.length ? 'What should change in the picture?' : 'Describe a picture to make…');
+    if (ta) ta.placeholder = tr(!state.picture ? 'Message CoffeeTalk…' : state.attachments.length ? 'What should change?' : 'Describe a picture to make…');
     const row = $('#picture-row');
     if (!row) return;
     row.hidden = !state.picture;
@@ -1582,8 +1582,8 @@
     pick.value = state.picture.shape;
     pick.addEventListener('change', () => { state.picture.shape = pick.value; });
     row.replaceChildren(h('b', {}, icon('brush'), based ? 'Changing a picture' : 'Making a picture'), pick,
-      p && p.slow ? h('span', { class: 'hint' }, 'No graphics card was found, so this can take many minutes.') : null,
-      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Back to writing', title: tr('Back to writing'), onclick: () => setPicture(null) }, icon('x')));
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Back to writing', title: tr('Back to writing'), onclick: () => setPicture(null) }, icon('x')),
+      p && p.slow ? h('span', { class: 'hint' }, 'No graphics card was found, so this can take many minutes.') : null);
   }
   function setPicture(v) { state.picture = v; drawPictureButton(); }
   function pictureButton() {

@@ -470,11 +470,17 @@ dialog details > summary { cursor: pointer; color: var(--muted); margin: .4rem 0
 .attach-row .doc-chip .icon-svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
 .attach-row .doc-chip .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .attach-row .doc-chip small { color: var(--muted); white-space: nowrap; }
-.picture-row { max-width: 860px; margin: 0 auto .4rem; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.picture-row { max-width: 860px; margin: 0 auto .4rem; display: flex; align-items: center; gap: .3rem .6rem; flex-wrap: wrap; }
 .picture-row[hidden] { display: none; }
 .picture-row b { display: inline-flex; align-items: center; gap: .35em; }
 .picture-row b .icon-svg { width: 18px; height: 18px; color: var(--accent); }
 .picture-row .input { width: auto; padding: .3em .6em; }
+/* On phones the words get a line of their own, above the buttons. */
+@media (max-width: 480px) {
+  .composer { flex-wrap: wrap; row-gap: 0; }
+  .composer textarea { order: -1; flex: 1 0 100%; }
+  .composer > .btn:first-child { margin-right: auto; }
+}
 .made { margin: .2rem 0 .3rem; }
 .made .row { margin-top: .5rem; }
 .made-open { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 14px; }
