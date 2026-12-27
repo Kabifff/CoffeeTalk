@@ -444,8 +444,9 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		_ = rc.SetWriteDeadline(time.Time{})
 	}
 
+	var um *store.Message
 	if !in.Regenerate && !in.Continue {
-		um := &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: in.Content, Images: in.Images}
+		um = &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: in.Content, Images: in.Images}
 		if err := s.St.AddMessage(um); err != nil {
 			send(event{Type: "error", Text: err.Error()})
 			return
@@ -454,9 +455,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		s.syncMessage(um, originOf(r))
 	}
 	useTools := in.Tools == nil || *in.Tools
-	s.replying.Add(1)
-	s.lastChat.Store(time.Now().Unix())
-	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
+	defer s.startReplying(u, c, mod, um)()
 	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
@@ -563,6 +562,7 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	sources := s.chatSources(ctx, c, history, func(t string) { emit(event{Type: "status", Text: t}) })
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)
+	base = s.withMemory(base, c, o.User, runner)
 	withSources(base, sources)
 	am := &store.Message{ChatID: c.ID, Role: "assistant", Model: mod.ID, Sources: sources}
 	if err := s.St.AddMessage(am); err != nil {

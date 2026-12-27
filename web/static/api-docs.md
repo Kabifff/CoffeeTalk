@@ -99,4 +99,4 @@ Sending a message: `{"content": "…", "images": ["data:image/png;base64,…"], 
 
 ## Everything else
 
-Assistants (`/api/assistants`), projects (`/api/projects`), models (`/api/models`), tools (`/api/tools`), voice (`/api/voice`) and, for admins, settings (`/api/admin/settings`) work the same way: `GET` to read, `POST` to make, `PUT` or `PATCH` to change, `DELETE` to remove. The app itself is the best example: open your browser's developer tools on the Network tab and watch what it sends.
+Assistants (`/api/assistants`), projects (`/api/projects`), memories (`/api/memory`), models (`/api/models`), tools (`/api/tools`), voice (`/api/voice`) and, for admins, settings (`/api/admin/settings`) work the same way: `GET` to read, `POST` to make, `PUT` or `PATCH` to change, `DELETE` to remove. The app itself is the best example: open your browser's developer tools on the Network tab and watch what it sends.

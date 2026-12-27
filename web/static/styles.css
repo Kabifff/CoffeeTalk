@@ -661,3 +661,10 @@ dialog.help .help-head h2 { margin: 0; }
   .topbar { gap: .2em; padding-left: .5rem; padding-right: .5rem; }
   .topbar .model-picker { max-width: 38vw; }
 }
+
+/* What CoffeeTalk remembers */
+.memory-add { margin: 0 0 1rem; }
+.memory-add .input { flex: 1; min-width: 0; }
+.memory-note { display: inline-flex; align-items: flex-start; gap: .45em; margin: .3em .3em 0; font-size: .82rem; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.memory-note:hover { text-decoration: underline; }
+.memory-note svg { width: 1.1em; height: 1.1em; flex: none; margin-top: .15em; }

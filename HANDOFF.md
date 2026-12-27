@@ -315,8 +315,8 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 
 ### 5.5d Backups and importing chats
 - `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
-  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants and
-  knowledge bases: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants,
+  knowledge bases and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
 - Not in it: models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
@@ -376,6 +376,27 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The Android start screen has its own short help in `start.html`. The back button asks
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
+
+### 5.5j Memory across chats
+- `internal/server/memory.go` and `internal/store/memories.go`; the page is `showMemory()` in app.js
+  (Assistants → Memory), with the same switch in Settings → Memory. On unless the person turns it off.
+- About 4 seconds after a reply, while no chat needs a model, the model that answered (never loaded for
+  this) lists lasting facts in the person's new messages. Each fact then gets a second question: is it
+  new, known, or does it replace a line? Keep the two apart: small models that see the list while
+  looking for facts repeat it. The prompts have examples because small models find nothing without them.
+- `startReplying()` marks the model as needed. Any code that writes a reply must call it: it stops the
+  reading, which starts again afterwards.
+- The model never deletes a memory. When it could, a small one dropped things nobody asked it to.
+- Only the person's own words count: not replies (except the question a reply ends with), attached
+  documents, or other people's messages. Temporary chats and chats shared with chosen people neither
+  use nor add to memory. The APIs for other apps don't either.
+- `withMemory()` adds the memories to a chat's instructions, about a tenth of the model's context at
+  most, newest first. Facts learned in the same chat are left out, so its instructions stay the same
+  and the engine doesn't read the whole chat again.
+- Up to 100 per person and 300 characters each, encrypted with the person's key, in backups. An admin's
+  password reset deletes them, like the chats.
+- Tests: `memory_test.go`. Also tried with llama-server and Qwen 3.5 4B and Qwen3 1.7B on a processor,
+  not on Windows with a graphics card. The 1.7B one misses facts and sometimes replaces the wrong one.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

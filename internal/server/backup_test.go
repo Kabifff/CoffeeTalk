@@ -102,6 +102,9 @@ func fill(t *testing.T, h *harness, c *client) string {
 	}
 	h.st.DB.Exec(`UPDATE chats SET created_at=1000,updated_at=2000,pinned=1 WHERE id=?`, chat.ID)
 	h.st.DB.Exec(`UPDATE messages SET created_at=1500 WHERE chat_id=?`, chat.ID)
+	if _, err := h.st.AddMemory(me.ID, &store.Memory{Text: "Likes øl", ChatID: chat.ID, CreatedAt: 1200, UpdatedAt: 1300}); err != nil {
+		t.Fatal(err)
+	}
 	var tmp store.Chat
 	c.do("POST", "/api/chats", map[string]any{"temporary": true}, &tmp)
 	return chat.ID
@@ -142,11 +145,11 @@ func TestBackupToAnotherComputer(t *testing.T) {
 			}
 		}
 		one := imported{Added: 1}
-		if r := c2.imports(file, password); r.Chats != one || r.Projects != one || r.Assistants != one || r.Knowledge != one {
+		if r := c2.imports(file, password); r.Chats != one || r.Projects != one || r.Assistants != one || r.Knowledge != one || r.Memories != one {
 			t.Fatalf("brought back %+v", r)
 		}
 		same := imported{Kept: 1}
-		if r := c2.imports(file, password); r.Chats != same || r.Projects != same || r.Assistants != same || r.Knowledge != same {
+		if r := c2.imports(file, password); r.Chats != same || r.Projects != same || r.Assistants != same || r.Knowledge != same || r.Memories != same {
 			t.Fatalf("the second time %+v", r)
 		}
 		var v chatView
@@ -168,6 +171,9 @@ func TestBackupToAnotherComputer(t *testing.T) {
 		chunks, err := h2.st.KnowledgeChunks(me.ID, v.Knowledge[0])
 		if err != nil || len(chunks) != 1 || chunks[0].Text != "press\nPTT" || chunks[0].Where != "page 3" || chunks[0].DocName != "manual.pdf" || len(chunks[0].Vec) != 0 {
 			t.Fatalf("knowledge %+v %v", chunks, err)
+		}
+		if m, err := h2.st.Memories(me.ID); err != nil || len(m) != 1 || m[0].Text != "Likes øl" || m[0].ChatID != id || m[0].CreatedAt != 1200 || m[0].UpdatedAt != 1300 {
+			t.Fatalf("memories %+v %v", m, err)
 		}
 		var raw string
 		h2.st.DB.QueryRow(`SELECT content FROM messages LIMIT 1`).Scan(&raw)

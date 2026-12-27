@@ -67,7 +67,7 @@ func (s *Server) cutReply(chatID string) ([]store.Message, error) {
 }
 
 // continueReply writes on from where the chat's last reply was cut off, in the same message.
-func (s *Server) continueReply(ctx context.Context, c *store.Chat, mod *store.Model, _ replyOpts, emit func(event)) (*store.Message, error) {
+func (s *Server) continueReply(ctx context.Context, c *store.Chat, mod *store.Model, o replyOpts, emit func(event)) (*store.Message, error) {
 	history, err := s.cutReply(c.ID)
 	if err != nil {
 		return nil, err
@@ -86,6 +86,7 @@ func (s *Server) continueReply(ctx context.Context, c *store.Chat, mod *store.Mo
 	// The question with what the reply was based on, then the reply so far as the last message.
 	body := s.buildRequest(c, mod, history[:len(history)-1], false, false)
 	msgs, _ := body["messages"].([]map[string]any)
+	msgs = s.withMemory(msgs, c, o.User, runner)
 	withSources(msgs, am.Sources)
 	if am.Cut != store.CutFull { // no room for them again when that's why it stopped
 		msgs = append(msgs, toolMessages(am.Parts)...)
