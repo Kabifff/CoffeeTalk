@@ -120,6 +120,9 @@ func fakeLlama() {
 			fakeCount(w, r, req.Messages, req.Max)
 			return
 		}
+		if fakeResearch(w, req.Messages, req.Max) {
+			return
+		}
 		final := strings.Contains(fmt.Sprint(req.Messages[0]["content"]), "Write a final answer")
 		if question == "always empty" || (question == "only thinking" && !final) ||
 			(question == "empty after tool" && lastMsg["role"] == "tool" && !final) {
