@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 340">
+  <!-- An atomic percolator, drawn for CoffeeTalk. SPDX-License-Identifier: AGPL-3.0-or-later -->
+  <defs>
+    <path id="star" d="M0-26 3.2-4.6 11-11 4.6-3.2 26 0 4.6 3.2 11 11 3.2 4.6 0 26-3.2 4.6-11 11-4.6 3.2-26 0-4.6-3.2-11-11-3.2-4.6Z"/>
+    <clipPath id="sun"><path d="M100 300a220 220 0 0 1 440 0Z"/></clipPath>
+    <clipPath id="body"><path d="M262 124h116l24 146a14 14 0 0 1-14 16H252a14 14 0 0 1-14-16Z"/></clipPath>
+  </defs>
+  <!-- sunburst -->
+  <g clip-path="url(#sun)">
+    <path d="M100 300a220 220 0 0 1 440 0Z" fill="#E7BE6C"/>
+    <path fill="#DC9159" d="M320 300 0 300V216ZM320 300 0 130V50ZM320 300 50 0H130ZM320 300 216 0H278ZM320 300 362 0H424ZM320 300 510 0H590ZM320 300 640 50V130ZM320 300 640 216V300Z"/>
+  </g>
+  <!-- cooling tower -->
+  <g>
+    <path d="M462 172c-16-2-20-22-4-28-2-20 24-30 36-14 10-16 38-10 36 10 18 0 22 26 4 32Z" fill="#D9E3D6"/>
+    <path d="M462 176h72c-4 44 2 84 20 124H442c18-40 24-80 20-124Z" fill="#A9C6BF"/>
+    <path d="M512 176h22c-4 44 2 84 20 124h-28c-12-40-16-80-14-124Z" fill="#7FA9A3"/>
+    <path d="M462 176h72l-.6 14h-70.8Z" fill="#C2553A"/>
+    <path d="M458 226h80l1.600 12H456.400Z" fill="#F4E8C8"/>
+  </g>
+  <!-- cable from the tower to the pot -->
+  <path d="M452 286c-22 2-16-24-34-24h-22" fill="none" stroke="#4A352A" stroke-width="6" stroke-linecap="round"/>
+  <!-- pot: handle, spout, body -->
+  <path d="M384 142h30a22 22 0 0 1 22 24l-6 50a22 22 0 0 1-22 18h-14" fill="none" stroke="#4A352A" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M250 226c-34-8-34-62-66-80l-4-14 26 0c30 14 36 40 54 46Z" fill="#2F6B69"/>
+  <path d="M262 124h116l24 146a14 14 0 0 1-14 16H252a14 14 0 0 1-14-16Z" fill="#3E8580"/>
+  <g clip-path="url(#body)">
+    <path d="M352 120h60v170h-36Z" fill="#2F6B69"/>
+    <path d="M278 120h12l-14 170h-18Z" fill="#79ABA4"/>
+    <path d="M230 250h180v12H230Z" fill="#E3AE4B"/>
+    <path d="M230 262h180v8H230Z" fill="#D9694A"/>
+  </g>
+  <path d="M244 286h152l8 14H236Z" fill="#4A352A"/>
+  <!-- lid and glass knob -->
+  <path d="M254 124c4-22 28-34 66-34s62 12 66 34Z" fill="#F4E8C8"/>
+  <path d="M340 91c26 4 43 15 46 33h-28c0-14-6-25-18-33Z" fill="#DCCBA0"/>
+  <path d="M250 122h140v9H250Z" fill="#C2553A"/>
+  <path d="M302 90V72a18 20 0 0 1 36 0v18Z" fill="#BFD8D0"/>
+  <path d="M306 90V76c8-6 20 5 28 0v14Z" fill="#8A5A3C"/>
+  <path d="M309 74a11 13 0 0 1 8-13" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".8"/>
+  <!-- atom on the pot -->
+  <circle cx="320" cy="190" r="43" fill="#F4E8C8"/>
+  <g fill="none" stroke="#C2553A" stroke-width="4.5">
+    <ellipse cx="320" cy="190" rx="34" ry="12" transform="rotate(30 320 190)"/>
+    <ellipse cx="320" cy="190" rx="34" ry="12" transform="rotate(90 320 190)"/>
+    <ellipse cx="320" cy="190" rx="34" ry="12" transform="rotate(150 320 190)"/>
+  </g>
+  <circle cx="320" cy="190" r="7" fill="#2F6B69"/>
+  <g fill="#D9973A"><circle cx="320" cy="156" r="5"/><circle cx="349.400" cy="207" r="5"/><circle cx="290.600" cy="207" r="5"/></g>
+  <!-- mug under the spout -->
+  <path d="M134 250h-12a16 16 0 0 0 0 34h14" fill="none" stroke="#F4E8C8" stroke-width="9"/>
+  <path d="M130 238h72v34a28 28 0 0 1-28 28h-16a28 28 0 0 1-28-28Z" fill="#F4E8C8"/>
+  <path d="M184 238h18v34a28 28 0 0 1-28 28h-6c12-8 16-16 16-28Z" fill="#DCCBA0"/>
+  <path d="M130 238h72v9h-72Z" fill="#7C8748"/>
+  <path d="M152 226c-8-10 8-16 0-28M176 226c-8-10 8-16 0-28" fill="none" stroke="#F4E8C8" stroke-width="5" stroke-linecap="round"/>
+  <!-- counter -->
+  <path d="M56 300h528a10 10 0 0 1 0 20H56a10 10 0 0 1 0-20Z" fill="#C2553A"/>
+  <path d="M52 306h536v4H52Z" fill="#F4E8C8"/>
+  <path d="M92 320h456l-10 10H102Z" fill="#4A352A"/>
+  <!-- starbursts -->
+  <use href="#star" transform="translate(74 118)" fill="#3E8580"/>
+  <use href="#star" transform="translate(128 52) scale(.62)" fill="#C2553A"/>
+  <use href="#star" transform="translate(556 66)" fill="#D9973A"/>
+  <use href="#star" transform="translate(604 150) scale(.55)" fill="#3E8580"/>
+  <use href="#star" transform="translate(40 206) scale(.5)" fill="#D9973A"/>
+</svg>
