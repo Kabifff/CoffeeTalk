@@ -43,6 +43,7 @@ Goals the owner has set (keep to them):
 | `internal/models` | Free model catalog (`catalog.json`), Hugging Face search/files/downloads, Ollama import |
 | `internal/mcp` | MCP client (stdio, Streamable HTTP, SSE), built-in tools (weather, calculator), one-click presets (`presets.go`), Bun/uv runtime downloads (`runtimes.go`) |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
+| `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
 | `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
@@ -376,6 +377,31 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The Android start screen has its own short help in `start.html`. The back button asks
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
+
+### 5.5j Making and changing pictures
+- `internal/pictures` runs stable-diffusion.cpp's `sd-server` with FLUX.2 klein 4B, which both makes
+  pictures and changes attached ones. `internal/server/api_pictures.go` has the routes and
+  `drawReply()`. In app.js: `setPicture()` (the brush), `madePicture()`, `drawPictures()` (Settings).
+- An admin downloads it in Settings → Pictures: about 5 GB, to `picture-engine` and `picture-models` in
+  the data folder. The release, addresses and checksums are pinned at the top of `pictures.go`. Its web
+  API changes between releases, so try a newer one for real before changing them.
+- The Vulkan build is used for every graphics card, and falls back to the processor by itself. Then
+  pictures are 512 instead of 1024 pixels wide. Windows and Linux on x64 only.
+- Pictures and chat models take turns on the graphics card. `Make()` holds `turn` for the whole picture
+  and calls `engine.FreeCard()`, which waits for answers being written, then unloads the chat models
+  (not embedding models). A chat model that's loading calls `BeforeLoad` (`MakeRoom()`), which waits
+  for the picture and ends `sd-server`. `held` keeps the two from waiting for each other.
+- `sd-server` listens on this computer only, wants a random key, and stops after 5 minutes unused.
+  Stop asks it to cancel, and ends it when it hasn't after 3 seconds.
+- `POST /api/chats/{id}/messages` with `"picture": {"shape": "wide"}` gets a picture; the message's
+  images are the ones to change. The reply has `images` and no words, so anything that reads replies
+  has to allow for empty `content`. `buildRequest()` puts a short note in its place, and gives the
+  picture to models that can see with the next question.
+- The prompt isn't stored inside the pictures (`embed_image_metadata`).
+- Chat models can't ask for a picture themselves; a tool for that would be the next step.
+- Tests: `pictures_test.go` in both packages, with a stand-in engine (`picturestest`). Tried for
+  real with the published Linux build on a processor, not on Windows or with a graphics card.
+  Windows needs the Visual C++ Redistributable for it; when that's missing, the message says so.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

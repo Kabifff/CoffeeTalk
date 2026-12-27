@@ -213,6 +213,15 @@ Tap a group to open it.
 </details>
 
 <details>
+<summary>🎨&nbsp; <b>Pictures</b> · make them from a description, or change your own</summary>
+
+- **Make pictures.** Press the brush by the message box and describe what you want, square, wide or tall.
+- **Change pictures.** Attach a photo, or press **Change it** under one CoffeeTalk made, and say what should be different.
+- It all happens on your own computer, with FLUX.2 klein and stable-diffusion.cpp. An admin downloads them once in **Settings → Pictures** (about 5 GB), on Windows or Linux. A graphics card makes it much faster. The chat model is unloaded while a picture is being made.
+
+</details>
+
+<details>
 <summary>🎤&nbsp; <b>Voice</b> · “Hey CoffeeTalk”, talk mode, natural voices</summary>
 
 - **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp), the wake word and natural voices (Piper) all run on your own devices.

@@ -30,6 +30,7 @@ import (
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/pictures"
 	"github.com/Kabifff/CoffeeTalk/internal/proc"
 	"github.com/Kabifff/CoffeeTalk/internal/remote"
 	"github.com/Kabifff/CoffeeTalk/internal/report"
@@ -75,6 +76,7 @@ type app struct {
 	remote *remote.Manager
 	voice  *voice.Manager
 	speech *voice.Speech
+	pics   *pictures.Manager
 	mcp    *mcp.Manager
 	upd    *update.Manager
 	rep    *report.Manager
@@ -252,6 +254,9 @@ func open(opts config.Options) (*app, error) {
 		a.speech.Runtime = a.mcp.Resolve
 	}
 	a.srv.Speech = a.speech
+	a.pics = pictures.New(opts.DataDir, opts.Mobile)
+	a.pics.ArchiveDir = opts.ArchivesDir()
+	a.srv.UsePictures(a.pics)
 	a.upd = update.New(opts, st)
 	a.upd.Busy = a.srv.Busy
 	a.upd.Relaunch = func() string {
@@ -355,6 +360,7 @@ func (a *app) run(withWindow bool) error {
 		a.eng.StopAll()
 		a.voice.Stop()
 		a.speech.Stop()
+		a.pics.Stop()
 		a.mcp.StopAll()
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

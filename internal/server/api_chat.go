@@ -325,7 +325,11 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, u *store.U
 		} else if m.Author != "" {
 			who = m.Author
 		}
-		fmt.Fprintf(&b, "**%s** — %s\n\n%s\n\n---\n\n", who, time.Unix(m.CreatedAt, 0).Format("2006-01-02 15:04"), m.Content)
+		text := m.Content
+		if text == "" && len(m.Images) > 0 {
+			text = "(a picture)"
+		}
+		fmt.Fprintf(&b, "**%s** — %s\n\n%s\n\n---\n\n", who, time.Unix(m.CreatedAt, 0).Format("2006-01-02 15:04"), text)
 	}
 	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+safeName(c.Title)+`.md"`)
@@ -356,6 +360,8 @@ type sendInput struct {
 	Model      string   `json:"model"`
 	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
 	Tools      *bool    `json:"tools"` // let the model use MCP tools (default: yes, if there are any)
+	// Picture asks for a picture instead of words. Images are then the pictures to change.
+	Picture *pictureAsk `json:"picture"`
 }
 
 // Every message and reply is also passed live to the person's other devices (see sync.go).
@@ -382,6 +388,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if in.Picture != nil {
+		if code, why := s.pictureProblem(in); why != "" {
+			writeErr(w, code, why)
+			return
+		}
+	}
 	modelID := in.Model
 	if modelID == "" {
 		modelID = c.Model
@@ -395,11 +407,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		}
 	}
 	mod, err := s.St.GetModel(modelID)
-	if err != nil {
+	if in.Picture != nil {
+		// No chat model needed: the picture model does it.
+	} else if err != nil {
 		writeErr(w, http.StatusBadRequest, "pick a model first (or download one from the Models page)")
 		return
-	}
-	if c.Model != mod.ID {
+	} else if c.Model != mod.ID {
 		c.Model = mod.ID
 		_ = s.St.UpdateChat(c)
 	}
@@ -457,7 +470,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 	s.replying.Add(1)
 	s.lastChat.Store(time.Now().Unix())
 	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, User: u, Origin: originOf(r)}, send); err != nil {
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, Picture: in.Picture, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -471,7 +484,8 @@ type replyOpts struct {
 	User  *store.User
 	// Continue goes on with the chat's last reply, which was cut off, instead of writing a new one.
 	Continue bool
-	Origin   string // the page that asked, which shows the reply itself (other devices see it live)
+	Picture  *pictureAsk // make a picture instead of writing
+	Origin   string      // the page that asked, which shows the reply itself (other devices see it live)
 }
 
 // maxToolRounds is how many times in a row a model may call tools before it has to answer.
@@ -487,6 +501,9 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o
 	write := s.writeReply
 	if o.Continue {
 		write = s.continueReply
+	}
+	if o.Picture != nil {
+		write = s.drawReply
 	}
 	am, err := write(ctx, c, mod, o, func(e event) { emit(e); lw.add(e) })
 	lw.finish(err)
@@ -526,6 +543,9 @@ func (s *Server) ensureShowing(ctx context.Context, mod *store.Model, emit func(
 
 // LoadingText says how a model's load is going.
 func LoadingText(l engine.Loading) string {
+	if l.Picture {
+		return "Waiting for a picture to be finished…"
+	}
 	if l.Freeing {
 		return "Closing the last model to make room for " + l.Name + "…"
 	}
@@ -728,21 +748,27 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		}
 	}
 	s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
-	if c.Title == "New chat" {
-		// Read again: it may have been renamed, pinned or given other settings while the reply was
-		// being written, and saving the chat as it was at the start would undo that.
-		if cur, err := s.St.GetChat(c.OwnerID, c.ID); err == nil {
-			if cur.Title == "New chat" {
-				cur.Title = titleFrom(history)
-				if err := s.St.UpdateChat(cur); err != nil {
-					Logf("naming a chat: %v", err)
-				}
-			}
-			c.Title = cur.Title
-		}
-	}
+	s.nameChat(c, history)
 	emit(event{Type: "done", Message: am, Text: c.Title})
 	return am, nil
+}
+
+// nameChat gives a new chat a title after its first reply.
+func (s *Server) nameChat(c *store.Chat, history []store.Message) {
+	if c.Title != "New chat" {
+		return
+	}
+	// Read again: it may have been renamed, pinned or given other settings while the reply was
+	// being written, and saving the chat as it was at the start would undo that.
+	if cur, err := s.St.GetChat(c.OwnerID, c.ID); err == nil {
+		if cur.Title == "New chat" {
+			cur.Title = titleFrom(history)
+			if err := s.St.UpdateChat(cur); err != nil {
+				Logf("naming a chat: %v", err)
+			}
+		}
+		c.Title = cur.Title
+	}
 }
 
 // finishReply saves the reply as it stands.
@@ -826,9 +852,21 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 		prompt = strings.ReplaceAll(prompt, "{{date}}", time.Now().Format("Monday, January 2, 2006"))
 		msgs = append(msgs, map[string]any{"role": "system", "content": prompt})
 	}
+	var made []string // pictures made in the chat since the last question
 	for _, m := range history {
 		if m.Role != "user" && m.Role != "assistant" {
 			continue
+		}
+		if m.Role == "assistant" && len(m.Images) > 0 && strings.TrimSpace(m.Content) == "" {
+			// Say so in words, or the model would see two questions in a row. The picture itself
+			// goes with the next question: models can only look at pictures from the person.
+			made = append(made, m.Images...)
+			msgs = append(msgs, map[string]any{"role": "assistant", "content": madeNote})
+			continue
+		}
+		if m.Role == "user" && len(made) > 0 {
+			m.Images = append(made, m.Images...)
+			made = nil
 		}
 		// Completed turns already contain the written answer. Replaying all
 		// historical searches can dwarf the question and invite more calls.

@@ -269,6 +269,9 @@ func (s *Server) movingBlocked() string {
 			return "wait until model downloads finish"
 		}
 	}
+	if s.Pics != nil && s.Pics.Busy() {
+		return "wait until the picture model has downloaded, or the picture being made is finished"
+	}
 	if s.Eng != nil && s.Eng.Status().Install.Active {
 		return "wait until the engine finishes installing"
 	}
@@ -304,6 +307,9 @@ func (s *Server) setPaths(w http.ResponseWriter, in pathsRequest) {
 	s.Eng.StopAll()
 	if s.Voice != nil {
 		s.Voice.Stop()
+	}
+	if s.Pics != nil {
+		s.Pics.Stop()
 	}
 	if s.MCP != nil {
 		s.MCP.StopAll()

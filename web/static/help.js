@@ -68,7 +68,7 @@
             '**Copy** copies the message.',
             '**Branch from here** starts a new chat with everything up to that point, and leaves this one as it is.'),
           'With a mouse, the buttons show when you point at a message. The numbers under an answer show how long it took to start and how fast it was written.'], 'regenerate retry redo fork tokens speed'),
-        s('Pictures and documents', [
+        s('Attaching pictures and documents', [
           'Press the picture button by the message box to attach a file, paste one, or drop one onto the message box.',
           ul('**Pictures** need a model that can see. Those are marked 🖼 or “sees pictures”.',
             '**Documents**: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument, text, Markdown, CSV and code.',
@@ -76,6 +76,7 @@
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
             pc && 'If the button in the Android app offers only pictures, update the app.'),
           '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos or documents in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
+          pc && 'To make a picture, or change one, see [Making pictures](help:pictures).',
           'To ask about the same documents often, use a [knowledge base](help:knowledge).'], 'attach upload file image photo pdf share web page'),
         s('Finding, naming and deleting chats', [
           ul('Search with the box at the top of the menu. It looks inside messages as well as titles.',
@@ -98,6 +99,24 @@
         s('Temporary chats', ['On the New chat page, press the ghost button. A temporary chat isn’t listed or searchable, and it’s deleted when you leave it, or after six hours. **Keep it** saves it after all.'], 'incognito private ghost'),
         s('Tables, code, math and diagrams', ['Code has a copy button, and math and diagrams are drawn as pictures. When a model writes a web page, **Preview** runs it safely apart from your chats.'], 'mermaid svg html latex preview'),
         s('Check important answers', ['Models can be wrong and still sound sure. They also don’t know about recent events unless a [tool](help:tools) looks them up. Check anything that matters.'], 'hallucination accuracy mistakes'),
+      ] },
+
+      pc && { id: 'pictures', icon: 'brush', title: 'Making pictures', sections: [
+        s('Before you start', [
+          c.admin ? 'CoffeeTalk needs a picture model, a 5 GB download, one time only. Get it in [Settings → Pictures](#/settings/pictures). It goes on the drive that CoffeeTalk’s data folder is on. Everyone with an account can then make pictures, also from the phone app.'
+            : 'If there’s a brush by the message box, you can make pictures. If not, ask an admin to turn it on in Settings → Pictures.',
+          'It works on Windows and Linux computers. A graphics card helps a lot: without one, pictures are smaller and each can take many minutes.'], 'setup install download flux stable diffusion image generator'),
+        s('Make a picture', [
+          ol('Press the brush by the message box.',
+            'Choose a shape: square, wide or tall.',
+            'Describe the picture and send. Say what’s in it, where it is, the light, and the style, such as a photo, a watercolor or a cartoon.'),
+          '**Try again** under a picture makes another one from the same words. **Save** puts it in your downloads.',
+          'The brush stays on until you press it again, or open another chat.'], 'create draw image art generate photo save'),
+        s('Change a picture', [
+          'Press **Change it** under a picture CoffeeTalk made. For one of your own, turn on the brush and attach it. Then say what should be different, such as “make it winter” or “remove the car”, and send.',
+          'You can attach up to 4 pictures and say how to put them together. The rest of a picture can change a little too.'], 'edit image photo modify combine'),
+        s('Why the chat model stops for a while', ['The picture model and the chat model each need most of the graphics card, so they take turns. A picture waits until answers being written are finished. The chat model loads again with your next question.'], 'unload graphics card memory waiting'),
+        s('Pictures and privacy', ['Pictures are made on the computer that runs CoffeeTalk, and are kept in the chat like messages. Pictures can come out wrong, especially hands, text and faces. Ask first before you change a photo of someone else.'], 'private mistakes'),
       ] },
 
       { id: 'models', icon: 'models', title: 'Models', sections: [
@@ -320,7 +339,7 @@
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
     const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';
