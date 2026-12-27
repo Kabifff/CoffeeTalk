@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,9 +61,9 @@ For who, write a name that was said. Leave out who or when if it wasn't said.`
 
 	// Small models find far more of these when it's all they're asked for. No examples of what people
 	// say, as they end up in the list when a recording has few tasks.
-	todoRequest = `Make a to-do list from it, in the language the people speak: the tasks that someone took on or was asked to do, and that are still to be done after the recording. Write one line for each, in this form:` + todoForm + ` Leave out what was only discussed or decided. Many recordings have few tasks or none: if there are none, write "` + nothingToDo + `" Write only the list.`
+	todoRequest = `Make a to-do list from it, in the language the people speak: the tasks that someone took on or was asked to do, and that are still to be done after the recording. Write one line for each, in this form:` + todoForm + ` Leave out what was only discussed, decided or voted on, and general aims. List at most 10, the clearest ones. Many recordings have few tasks or none: if there are none, write "` + nothingToDo + `" Write only the list.`
 
-	joinRequest = `Make one to-do list of these. Join lines about the same thing. Leave out what a later line shows is done, and what isn't a task for after the recording. Keep the rest, in this form:` + todoForm + ` Write only the list.`
+	joinRequest = `Make one to-do list of these. Join lines about the same thing. Leave out motions, votes and anything else done during the recording, and general aims. Keep the 15 clearest tasks at most, in this form:` + todoForm + ` Write only the list.`
 )
 
 var recordingDoc = regexp.MustCompile(`(?s)<document name="([^"]*)" type="recording">\n(.*?)\n</document>`)
@@ -276,6 +277,8 @@ func gap(text string) string {
 	return "\n\n"[min(len(text)-len(strings.TrimRight(text, "\n")), 2):]
 }
 
+var listLine = regexp.MustCompile(`^\s*([-*•]|\d+[.)])\s`)
+
 // tidyTodo keeps only the lines of a to-do list. Small models add a heading, or say that there was
 // nothing to do after all.
 func tidyTodo(said string) string {
@@ -286,6 +289,10 @@ func tidyTodo(said string) string {
 			continue
 		}
 		out = append(out, line)
+	}
+	// Words around the list, such as "Here's the list:".
+	if slices.ContainsFunc(out, listLine.MatchString) {
+		out = slices.DeleteFunc(out, func(line string) bool { return !listLine.MatchString(line) && strings.TrimLeft(line, " \t") == line })
 	}
 	return cmp.Or(strings.Join(out, "\n"), nothingToDo)
 }

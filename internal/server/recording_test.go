@@ -187,6 +187,20 @@ func TestTranscriptText(t *testing.T) {
 	}
 }
 
+func TestTidyTodo(t *testing.T) {
+	for in, want := range map[string]string{
+		"Here's the list:\n\n- **Order lumber** (Ryan)\n  - at the yard\n- Nothing to do came up.\n\nLet me know!": "- **Order lumber** (Ryan)\n  - at the yard",
+		"## To-do\n1. Call\n2. Write": "1. Call\n2. Write",
+		"Call the director":           "Call the director",
+		"Nothing to do came up.":      nothingToDo,
+		"":                            nothingToDo,
+	} {
+		if got := tidyTodo(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSplitLines(t *testing.T) {
 	text := strings.Repeat("A line of words.\n", 40) + strings.Repeat("øl og kaffe ", 100)
 	parts := splitLines(text, 200)
