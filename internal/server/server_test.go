@@ -121,8 +121,16 @@ func fakeLlama() {
 		if question == "show your instructions" && req.Messages[0]["role"] == "system" {
 			reply = "INSTRUCTIONS: " + fmt.Sprint(req.Messages[0]["content"])
 		}
+		// Asked what to remember about someone (see memory_test.go).
+		if p := req.Messages[0]["content"]; p == learnPrompt || p == comparePrompt {
+			fakeLearn(w, r, question)
+			return
+		}
 		if strings.HasPrefix(question, "count") {
 			fakeCount(w, r, req.Messages, req.Max)
+			return
+		}
+		if fakeResearch(w, req.Messages, req.Max) {
 			return
 		}
 		final := strings.Contains(fmt.Sprint(req.Messages[0]["content"]), "Write a final answer")

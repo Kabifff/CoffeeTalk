@@ -62,6 +62,7 @@ func TestContinueCutReply(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
 	c.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	c.do("PUT", "/api/memory", map[string]bool{"on": false}, nil) // what it adds to a request counts too
 	h.addModel(t)
 	var chat store.Chat
 	c.do("POST", "/api/chats", map[string]any{"params": map[string]any{"max_tokens": 12}}, &chat)
@@ -108,6 +109,7 @@ func TestFullChat(t *testing.T) {
 	h := newHarness(t)
 	c := h.client()
 	c.do("POST", "/api/setup", map[string]string{"username": "chris", "password": "coffee-and-radio"}, nil)
+	c.do("PUT", "/api/memory", map[string]bool{"on": false}, nil) // what it adds to a request counts too
 	id := h.addModel(t)
 	var chat store.Chat
 	c.do("POST", "/api/chats", map[string]any{}, &chat)

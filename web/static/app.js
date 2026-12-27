@@ -66,6 +66,8 @@
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    bookmark: 'M6 3h12v18l-6-4-6 4z',
+    research: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l6 6M7 8.5h6M7 11.5h4',
     book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
   };
   function icon(name, cls) {
@@ -89,14 +91,13 @@
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('class', 'wave');
     svg.setAttribute('aria-hidden', 'true');
-    const cols = ['rgba(255,255,255,.95)', 'var(--gold)', '#FF9A3C'];
+    const cols = ['#F4E8C8', '#DDA63F', '#D9694A'];
     cols.forEach((c, i) => {
       const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      p.setAttribute('d', `M0 ${9 + i * 2} Q 37.5 ${1 + i * 3} 75 ${9 + i * 2} T 150 ${9 + i * 2} T 225 ${9 + i * 2} T 300 ${9 + i * 2}`);
+      p.setAttribute('d', `M0 ${2.5 + i * 4} H${204 - i * 2} L${210 - i * 2} ${7.5 + i * 4} H300`);
       p.setAttribute('fill', 'none');
       p.setAttribute('stroke', c);
-      p.setAttribute('stroke-width', '2.2');
-      p.setAttribute('opacity', String(1 - i * 0.22));
+      p.setAttribute('stroke-width', '3');
       svg.append(p);
     });
     return svg;
@@ -122,11 +123,12 @@
   function toast(msg, kind) {
     // The same message already on screen (a page that checks every few seconds) isn't shown twice.
     const same = [...$('#toasts').children].find((t) => t.dataset.msg === String(msg) && !t.dataset.gone);
-    if (same) return;
+    if (same) return same;
     const el = h('div', { class: 'toast ' + (kind || '') }, msg);
     el.dataset.msg = String(msg);
     $('#toasts').append(el);
     setTimeout(() => { el.dataset.gone = '1'; el.remove(); }, kind === 'err' ? 6000 : 3200);
+    return el;
   }
 
   // When CoffeeTalk can't be reached (it's restarting, updating, or was stopped), one notice says
@@ -287,7 +289,10 @@
       const m = await loadMermaid();
       const dark = document.documentElement.dataset.theme === 'dark';
       // Labels as SVG text (not HTML inside the picture), so the drawing can be cleaned like any picture.
-      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', htmlLabels: false, flowchart: { htmlLabels: false } });
+      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: dark
+        ? { darkMode: true, background: '#2F352F', primaryColor: '#2C5553', primaryTextColor: '#EFE4C6', primaryBorderColor: '#7FBFB5', secondaryColor: '#5C4524', tertiaryColor: '#3A3F37', lineColor: '#B8AF94', textColor: '#EFE4C6' }
+        : { background: '#F5ECD4', primaryColor: '#CFE0D6', primaryTextColor: '#2B2823', primaryBorderColor: '#2F7470', secondaryColor: '#F0D9B8', tertiaryColor: '#FAF4E2', lineColor: '#625A48', textColor: '#2B2823' },
+        htmlLabels: false, flowchart: { htmlLabels: false } });
       const { svg } = await m.render('kp-diagram-' + (++mermaidN), src);
       box.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
     } catch (e) {
@@ -314,14 +319,22 @@
 
   // ---------- theme ----------
   const ACCENTS = [
-    { id: 'como', name: 'Como green', light: '#10A250', deep: '#0A7A3B', soft: '#D9F5E3', dark: '#2FD975' },
-    { id: 'river', name: 'Mississippi blue', light: '#0091D5', deep: '#006699', soft: '#D6EEFA', dark: '#3CC4FF' },
-    { id: 'carnival', name: 'Winter Carnival red', light: '#E23B2E', deep: '#A8241A', soft: '#FCE0DC', dark: '#FF6F61' },
-    { id: 'mears', name: 'Mears Park magenta', light: '#D6246E', deep: '#9E1450', soft: '#FADCE8', dark: '#FF5C9E' },
-    { id: 'lilac', name: 'Lilac Way purple', light: '#7B4DFF', deep: '#5530C9', soft: '#E8E0FF', dark: '#A98BFF' },
-    { id: 'harriet', name: 'Harriet Island teal', light: '#00A39A', deep: '#007168', soft: '#D2F4F1', dark: '#2BE0D2' },
-    { id: 'cathedral', name: 'Cathedral copper', light: '#D9731A', deep: '#9C4F0C', soft: '#FBE6D2', dark: '#FFA24D' },
+    { id: 'como', name: 'Como green', light: '#3F7350', deep: '#2C5439', soft: '#D8E0C4', dark: '#8FBF8A' },
+    { id: 'river', name: 'Mississippi blue', light: '#35708A', deep: '#25526A', soft: '#D0DFDD', dark: '#86B9C9' },
+    { id: 'carnival', name: 'Winter Carnival red', light: '#B0442F', deep: '#86301F', soft: '#F0D3C2', dark: '#E58A6E' },
+    { id: 'mears', name: 'Mears Park magenta', light: '#A4476A', deep: '#7C2F4D', soft: '#EDD0D2', dark: '#DB8FA8' },
+    { id: 'lilac', name: 'Lilac Way purple', light: '#6F5B8E', deep: '#524170', soft: '#DFD4DC', dark: '#B6A3D0' },
+    { id: 'harriet', name: 'Harriet Island teal', light: '#2F7470', deep: '#1F5654', soft: '#CFE0D6', dark: '#7FBFB5' },
+    { id: 'cathedral', name: 'Cathedral copper', light: '#A0561C', deep: '#7A4012', soft: '#F0D9B8', dark: '#E2A05E' },
   ];
+  // Colors for people and projects. Ones picked before the colors were faded are saved in their
+  // old bright form, so they're shown as their faded match.
+  const COLORS = ['#3F7350', '#35708A', '#B0602A', '#A4476A', '#6F5B8E', '#2F7470', '#B0442F', '#8A6A1C'];
+  const FADED = {
+    '#10A250': '#3F7350', '#0091D5': '#35708A', '#FF7A00': '#B0602A', '#E5337E': '#A4476A', '#7B4DFF': '#6F5B8E', '#00A39A': '#2F7470', '#E8462E': '#B0442F', '#D9A400': '#8A6A1C',
+    '#00A86B': '#3F7350', '#FF8A00': '#B0602A', '#1E88E5': '#35708A', '#E91E63': '#A4476A', '#8E24AA': '#7A4F7E', '#00ACC1': '#2F7470', '#F4511E': '#B0442F', '#7CB342': '#66742F', '#FDD835': '#8A6A1C', '#5E35B1': '#6F5B8E',
+  };
+  const faded = (c) => FADED[(c || '').toUpperCase()] || c;
   function applyTheme() {
     const t = localStorage.getItem('kp_theme') || 'auto';
     const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -332,7 +345,7 @@
     r.setProperty('--accent-deep', dark ? a.dark : a.deep);
     r.setProperty('--accent-soft', dark ? 'color-mix(in srgb, ' + a.dark + ' 18%, transparent)' : a.soft);
     const meta = $('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? '#0D1610' : a.light;
+    if (meta) meta.content = dark ? '#1C201D' : '#2F6B69';
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   applyTheme();
@@ -342,7 +355,7 @@
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
     chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
     attachments: [], docs: [], timers: [], search: '', engine: null,
-    projects: [], pendingProject: '', pendingTemporary: false, queue: loadQueue(),
+    projects: [], pendingProject: '', pendingTemporary: false, research: false, queue: loadQueue(),
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
     pics: null, picture: null, // making pictures: what the computer can do, and the choices while it's on
   };
@@ -364,6 +377,7 @@
     if (!state.user) return renderLogin();
     await loadBasics();
     renderShell();
+    changeCards(true);
     route();
     window.KaffepratApp?.shareReady?.();
     startSync();
@@ -373,10 +387,11 @@
   }
 
   async function loadBasics() {
-    const [chats, models, assistants, engine, projects, knowledge] = await Promise.all([
+    const [chats, models, assistants, engine, projects, knowledge, cards] = await Promise.all([
       api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'), api('GET', '/api/projects').catch(() => []),
-      api('GET', '/api/knowledge').catch(() => []),
+      api('GET', '/api/knowledge').catch(() => []), api('GET', '/api/me/cards').catch(() => null),
     ]);
+    state.cards = cards;
     state.chats = chats;
     state.projects = projects;
     state.knowledge = knowledge;
@@ -424,7 +439,7 @@
   // ---------- setup & sign in ----------
   function welcome(...kids) {
     return h('div', { class: 'welcome' }, h('div', { class: 'panel' },
-      h('img', { class: 'logo-big', src: 'icon.svg', alt: '' }),
+      h('img', { class: 'logo-big', src: 'atomic-pot.svg', alt: '' }),
       h('h1', {}, 'CoffeeTalk'),
       h('p', { class: 'tag' }, 'Free, private AI chat. Your computer, your models, your conversations.'),
       h('div', { class: 'card' }, ...kids),
@@ -635,7 +650,7 @@
           h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
           h('div', { class: 'search' }, icon('search'), searchInput)),
         h('nav', { class: 'chat-list', id: 'chat-list' }),
-        h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: u.color || 'var(--accent)' } }, initials(u.displayName)),
+        h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: faded(u.color) || 'var(--accent)' } }, initials(u.displayName)),
           h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, u.displayName),
           h('span', { class: 'live-dot ' + liveState, id: 'live-dot', title: LIVE_TITLES[liveState], role: 'status', 'aria-label': LIVE_TITLES[liveState] }),
           u.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null),
@@ -657,8 +672,9 @@
     if (state.search.trim()) {
       try { hits = await api('GET', '/api/search?q=' + encodeURIComponent(state.search)); } catch (_) { hits = []; }
     }
-    const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : ''), href: '#/c/' + c.id, onclick: closeNav },
-      c.pinned ? icon('pin') : null,
+    const fresh = (c) => c.unread && c.access === 3 && c.id !== activeId; // a scheduled task's answer nobody has read
+    const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : '') + (fresh(c) ? ' unread' : ''), href: '#/c/' + c.id, onclick: closeNav },
+      c.pinned ? icon('pin') : c.taskId && c.access === 3 ? icon('clock') : null,
       h('span', { class: 't' }, c.title, snippet ? h('div', { class: 'hint', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, snippet) : null),
       c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: tr('Shared by {0}', c.ownerName) }, initials(c.ownerName)) : null);
     const kids = [];
@@ -671,9 +687,14 @@
       if (state.projects.length) {
         kids.push(h('h4', { class: 'h4-row' }, h('span', {}, 'Projects'), h('button', { class: 'btn ghost icon tiny', 'aria-label': 'New project', title: 'New project', onclick: (e) => { e.preventDefault(); projectDialog(); } }, icon('plus'))));
         state.projects.forEach((p) => kids.push(h('a', { class: 'chat-item project-item' + (p.id === activeProject ? ' active' : ''), href: '#/p/' + p.id, onclick: closeNav },
-          h('span', { class: 'folder', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('span', { class: 't' }, p.name), p.chats ? h('small', { class: 'count' }, p.chats) : null)));
+          h('span', { class: 'folder', style: { color: faded(p.color) || 'var(--accent)' } }, icon('folder')), h('span', { class: 't' }, p.name), p.chats ? h('small', { class: 'count' }, p.chats) : null)));
       } else {
         kids.push(h('a', { class: 'chat-item project-item new-project', href: '#', onclick: (e) => { e.preventDefault(); closeNav(); projectDialog(); } }, h('span', { class: 'folder' }, icon('folder')), h('span', {}, 'New project')));
+      }
+      if (!state.status.mobile) {
+        const n = chats.filter(fresh).length;
+        kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/tasks') ? ' active' : ''), href: '#/tasks', onclick: closeNav },
+          h('span', { class: 'folder' }, icon('clock')), h('span', { class: 'grow' }, 'Scheduled tasks'), n ? h('small', { class: 'count new', title: tr('{0} new', n) }, n) : null));
       }
       const mine = chats.filter((c) => c.access === 3 && !(c.projectId && projectIds.has(c.projectId)));
       const shared = chats.filter((c) => c.access < 3);
@@ -713,12 +734,15 @@
     renderChatList();
     if (hash.startsWith('#/models')) return showModels();
     if (hash.startsWith('#/assistants/knowledge')) return showKnowledge(decodeURIComponent(hash.split('/')[3] || ''));
+    if (hash.startsWith('#/assistants/memory')) return showMemory();
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
+    if (hash.startsWith('#/tasks')) return showTasks();
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
     if (hash.startsWith('#/help')) { history.replaceState(null, '', '#/'); showHome(); openHelp(hash.slice(7)); return; }
+    changeCards();
     return showHome();
   }
   window.addEventListener('hashchange', () => { if (state.user) route(); });
@@ -761,6 +785,13 @@
     };
     b._draw();
     return b;
+  }
+  // A box for choosing a model in a form. any is what choosing none is called.
+  function modelSelect(value, any) {
+    const sel = h('select', { class: 'input' }, h('option', { value: '' }, any), chatModels().map((m) => h('option', { value: m.id, translate: 'no' }, m.name)));
+    if (value && !chatModels().some((m) => m.id === value)) sel.append(h('option', { value }, tr('A model that isn’t installed anymore')));
+    sel.value = value || '';
+    return sel;
   }
   const dotOf = (m) => (m.loaded ? 'on' : m.loading ? 'warn' : '');
   // Everything that shows the chosen model or how loading is going.
@@ -1074,14 +1105,184 @@
   }
   setInterval(() => { if (state.user) pollModels(false).catch(() => {}); }, 2000);
 
-  const SUGGESTIONS = [
-    { c: 'var(--accent)', t: 'Plan a weekend', p: 'Plan a relaxed fall weekend in Saint Paul with parks, coffee shops and something for kids.' },
-    { c: 'var(--river)', t: 'Explain it simply', p: 'Explain how LoRa mesh radios like Meshtastic pass messages along, in plain words.' },
-    { c: 'var(--orange)', t: 'Help me cook', p: 'Give me a cast iron skillet recipe for a weeknight dinner, with tips for keeping the seasoning happy.' },
-    { c: 'var(--lilac)', t: 'Write something', p: 'Write a friendly invitation for a neighborhood radio meetup at a local pizza place.' },
-    { c: 'var(--magenta)', t: 'Practice a language', p: 'Let’s practice Norwegian. Ask me simple questions and gently correct my answers.' },
-    { c: 'var(--brick)', t: 'Brew better', p: 'How do I dial in a light roast for pour-over? Walk me through grind, ratio and time.' },
-  ];
+  // ---------- opening cards ----------
+  // Ideas on the New chat page. cards.js has the ones that come with CoffeeTalk and picks which to
+  // show; what a person changed is kept with their account, and which ones are on screen in the browser.
+  const cardSettings = () => KPCards.settings(state.cards);
+  const cardsKey = () => 'kp_cards_' + state.user.id;
+  function cardsShown() {
+    try { return JSON.parse(localStorage.getItem(cardsKey())) || {}; } catch (_) { return {}; }
+  }
+  // The cards for the page: the ones already picked, or others when fresh.
+  function pickCards(fresh) {
+    const was = cardsShown();
+    const cards = KPCards.deal(cardSettings(), fresh ? { avoid: was.ids || [] } : { keep: was.ids || [] });
+    localStorage.setItem(cardsKey(), JSON.stringify({ day: fresh ? new Date().toDateString() : was.day, ids: cards.map((c) => c.id) }));
+    return cards;
+  }
+  // Picks others if it's time to. opened says CoffeeTalk was just opened, rather than a new chat.
+  function changeCards(opened) {
+    const was = cardsShown(), { change } = cardSettings();
+    if (!was.ids?.length || change === 'chat' || (change === 'open' && opened) || (change === 'day' && was.day !== new Date().toDateString())) pickCards(true);
+    drawCards();
+  }
+  // The Windows app says when its window is opened again from the tray, where the page stays loaded.
+  window.kaffepratOpened = () => { if (state.user) changeCards(true); };
+  async function refreshCards() { state.cards = await api('GET', '/api/me/cards'); drawCards(); }
+
+  function drawCards(fresh) {
+    const box = $('#opening-cards');
+    if (!box) return;
+    const cards = pickCards(fresh);
+    if (!cardSettings().count) { box.replaceChildren(); return; }
+    box.replaceChildren(h('div', { class: 'chips' }, cards.map((c) => h('button', { class: 'chip', style: { '--c': 'var(--' + cardColor(c) + ')' }, translate: c.mine ? 'no' : null, onclick: safe(() => useCard(c)) },
+      c.title ? h('b', {}, c.title) : null, h('span', {}, c.text)))),
+    h('div', { class: 'chips-tools' },
+      h('button', { class: 'btn ghost small', onclick: () => drawCards(true) }, icon('refresh'), 'Other cards'),
+      h('button', { class: 'btn ghost small', onclick: () => cardsDialog() }, icon('edit'), 'Customize')));
+  }
+  const cardColor = (c) => (KPCards.COLORS.some(([id]) => id === c.color) ? c.color : 'accent');
+  async function useCard(c) {
+    const text = c.mine ? c.text : tr(c.text);
+    if (cardSettings().tap === 'send') { if (await okToSend()) startChat(text, []); return; }
+    const ta = $('.composer textarea');
+    ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/, '\n') : '') + text;
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+  }
+
+  // Every change is saved as it's made, one after the other.
+  let savingCards = Promise.resolve();
+  function saveCards(s) {
+    state.cards = s;
+    drawCards();
+    savingCards = savingCards.then(() => api('PUT', '/api/me/cards', s)).catch(async (e) => {
+      toast(e.message, 'err');
+      await refreshCards().catch(() => {});
+      $('.cards-dlg')?._draw();
+    });
+  }
+  function cardsDialog() {
+    if (state.cards?.locked) { toast('Your cards are locked: sign in with your password once so CoffeeTalk can open them.', 'err'); return; }
+    const body = h('div', { class: 'cards-dlg' });
+    const open = new Set();
+    const change = (more) => { saveCards({ ...cardSettings(), ...more }); draw(); };
+    const choice = (key, options) => {
+      const sel = h('select', { class: 'input', 'data-k': key }, options.map(([v, name]) => h('option', { value: v }, name)));
+      sel.value = String(cardSettings()[key]);
+      sel.addEventListener('change', () => change({ [key]: key === 'count' ? Number(sel.value) : sel.value }));
+      return sel;
+    };
+    // Turns cards on or off. One that's off can't be always shown.
+    const turn = (cards, on) => {
+      const s = cardSettings();
+      const ids = new Set(cards.map((c) => c.id));
+      const ideas = cards.filter((c) => c.topic !== 'own').map((c) => c.id);
+      change({ own: s.own.map((c) => (ids.has(c.id) ? { ...c, off: !on } : c)), off: [...s.off.filter((id) => !ids.has(id)), ...(on ? [] : ideas)],
+        pins: on ? s.pins : s.pins.filter((id) => !ids.has(id)) });
+    };
+    const pin = (c) => {
+      const s = cardSettings();
+      if (s.pins.includes(c.id)) { change({ pins: s.pins.filter((id) => id !== c.id) }); return; }
+      if (s.pins.length >= 12) { toast('Up to 12 cards can always be shown.', 'err'); return; }
+      change({ pins: [...s.pins, c.id], off: s.off.filter((id) => id !== c.id), own: s.own.map((x) => (x.id === c.id ? { ...x, off: false } : x)) });
+    };
+    const move = (i, by) => {
+      const pins = cardSettings().pins.slice();
+      [pins[i], pins[i + by]] = [pins[i + by], pins[i]];
+      change({ pins });
+    };
+    const nameOf = (c) => { const t = c.title || c.text.slice(0, 40); return c.mine ? t : tr(t); };
+    const row = (c, ...actions) => h('div', { class: 'card-row' + (c.off ? ' off' : ''), style: { '--c': 'var(--' + cardColor(c) + ')' } },
+      h('div', { class: 'grow', translate: c.mine ? 'no' : null }, c.title ? h('b', {}, c.title) : null, h('div', { class: 'sub' }, c.text)), h('div', { class: 'card-actions' }, actions));
+    const editBtn = (c) => h('button', { class: 'btn ghost icon', 'data-k': 'edit-' + c.id, 'aria-label': tr('Edit {0}', nameOf(c)), title: tr('Edit'), onclick: () => cardEditor(c, change) }, icon('edit'));
+    const cardRow = (c, pins) => {
+      const on = h('input', { type: 'checkbox', checked: !c.off, 'data-k': 'on-' + c.id, 'aria-label': tr('Show “{0}”', nameOf(c)) });
+      on.addEventListener('change', () => turn([c], on.checked));
+      const pinned = pins.includes(c.id);
+      return row(c, h('button', { class: 'btn ghost icon pin-btn' + (pinned ? ' on' : ''), 'data-k': 'pin-' + c.id, 'aria-pressed': String(pinned), 'aria-label': tr('Always show “{0}”', nameOf(c)), title: tr('Always show this card'), onclick: () => pin(c) }, icon('pin')),
+        editBtn(c), h('label', { class: 'switch' }, on));
+    };
+    const draw = () => {
+      const focused = body.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+      const s = cardSettings();
+      const all = KPCards.all(s), byId = new Map(all.map((c) => [c.id, c]));
+      const pins = s.pins.filter((id) => byId.has(id) && !byId.get(id).off);
+      const own = all.filter((c) => c.topic === 'own'), ideas = all.filter((c) => c.topic !== 'own');
+      body.replaceChildren(...[
+        field('Show different cards', choice('change', [['open', 'Every time CoffeeTalk opens'], ['chat', 'For every new chat'], ['day', 'Once a day'], ['never', 'Only when I press Other cards']])),
+        field('How many', choice('count', [['0', 'None, hide the cards'], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)])])),
+        field('Pressing a card', choice('tap', [['send', 'Sends it straight away'], ['box', 'Puts it in the message box, so I can change it first']])),
+        pins.length ? [h('h3', {}, 'Always shown'), h('p', { class: 'hint' }, 'These come first, in this order. The rest change.'),
+          pins.map((id, i) => {
+            const c = byId.get(id);
+            return row(c, h('button', { class: 'btn ghost icon', disabled: i === 0, 'data-k': 'up-' + id, 'aria-label': tr('Move “{0}” up', nameOf(c)), onclick: () => move(s.pins.indexOf(id), s.pins.indexOf(pins[i - 1]) - s.pins.indexOf(id)) }, '↑'),
+              h('button', { class: 'btn ghost icon', disabled: i === pins.length - 1, 'data-k': 'down-' + id, 'aria-label': tr('Move “{0}” down', nameOf(c)), onclick: () => move(s.pins.indexOf(id), s.pins.indexOf(pins[i + 1]) - s.pins.indexOf(id)) }, '↓'),
+              h('button', { class: 'btn ghost icon pin-btn on', 'data-k': 'unpin-' + id, 'aria-pressed': 'true', 'aria-label': tr('Always show “{0}”', nameOf(c)), title: tr('Always show this card'), onclick: () => pin(c) }, icon('pin')));
+          })] : null,
+        h('div', { class: 'row card-head' }, h('h3', {}, 'Your cards'), h('span', { class: 'spacer' }), h('button', { class: 'btn small primary', 'data-k': 'new', onclick: () => cardEditor(null, change) }, icon('plus'), 'New card')),
+        own.length ? own.map((c) => cardRow(c, pins)) : h('p', { class: 'hint' }, 'Write a card for something you ask often.'),
+        h('div', { class: 'row card-head' }, h('h3', {}, 'Included ideas'), h('span', { class: 'spacer' }),
+          h('button', { class: 'btn small', 'data-k': 'all-on', onclick: () => turn(ideas, true) }, 'All on'), h('button', { class: 'btn small', 'data-k': 'all-off', onclick: () => turn(ideas, false) }, 'All off')),
+        KPCards.TOPICS.map((t) => {
+          const cards = ideas.filter((c) => c.topic === t.id), on = cards.filter((c) => !c.off).length;
+          const all = h('input', { type: 'checkbox', checked: on > 0, 'data-k': 'topic-' + t.id, 'aria-label': tr('Show “{0}”', tr(t.title)) });
+          all.addEventListener('change', () => turn(cards, all.checked));
+          const d = h('details', { class: 'card-topic', open: open.has(t.id) }, h('summary', { 'data-k': 'open-' + t.id }, h('b', {}, t.title), h('small', {}, on + '/' + cards.length), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, all)),
+            cards.map((c) => cardRow(c, pins)));
+          d.addEventListener('toggle', () => { if (d.open) open.add(t.id); else open.delete(t.id); });
+          return d;
+        }),
+      ].flat(Infinity).filter(Boolean));
+      if (focused) body.querySelector('[data-k="' + CSS.escape(focused) + '"]')?.focus();
+    };
+    body._draw = draw;
+    draw();
+    const d = dialog(h('h2', {}, 'Opening cards'), body, h('div', { class: 'row', style: { marginTop: '1rem' } },
+      h('button', { class: 'btn', onclick: safe(async () => {
+        if (!(await confirmDialog('Start over with the usual cards?', 'This deletes the cards you wrote and undoes your changes.', 'Start over', true))) return;
+        await savingCards;
+        await api('DELETE', '/api/me/cards');
+        state.cards = null; drawCards(); draw();
+      }) }, 'Start over'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn primary', onclick: () => d.close() }, 'Done')));
+  }
+  // Writes a card, or rewords one. An included idea that ends up as it came goes back to being one.
+  function cardEditor(c, change) {
+    const own = !c || c.topic === 'own';
+    const idea = own ? null : KPCards.TOPICS.flatMap((t) => t.cards).find((x) => x.id === c.id);
+    const words = (x) => (c && c.mine ? x : tr(x));
+    const title = h('input', { class: 'input', maxlength: 80 });
+    title.value = c ? words(c.title) : '';
+    const text = h('textarea', { class: 'input', rows: 5, maxlength: 4000, placeholder: 'For example: Summarize this week’s notes as a short list.' });
+    text.value = c ? words(c.text) : '';
+    let color = c ? cardColor(c) : 'accent';
+    const colors = h('div', { class: 'accent-dots' });
+    const drawColors = () => colors.replaceChildren(...KPCards.COLORS.map(([id, name]) => h('button', { type: 'button', class: id === color ? 'on' : '', style: { background: 'var(--' + id + ')' }, title: name, 'aria-label': name, 'aria-pressed': String(id === color), onclick: () => { color = id; drawColors(); } })));
+    drawColors();
+    const without = (list) => list.filter((x) => x.id !== c.id);
+    const save = () => {
+      const s = cardSettings();
+      const next = { id: c ? c.id : 'own-' + Math.random().toString(36).slice(2, 12), title: title.value.trim(), text: text.value.trim(), color };
+      if (!next.text) { toast('Write what the card asks.', 'err'); text.focus(); return; }
+      if (!c) change({ own: [...s.own, next] });
+      else if (own) change({ own: s.own.map((x) => (x.id === c.id ? { ...next, off: c.off } : x)) });
+      else {
+        const same = next.title === tr(idea.title) && next.text === tr(idea.text) && color === idea.color;
+        change({ edited: same ? without(s.edited) : [...without(s.edited), next] });
+      }
+      d.close();
+    };
+    const d = dialog(h('h2', {}, c ? 'Edit card' : 'New card'), field('Title (optional)', title), field('What it asks', text), field('Color', colors),
+      h('div', { class: 'row' },
+        c && own ? h('button', { class: 'btn danger', onclick: () => { const s = cardSettings(); change({ own: without(s.own), pins: s.pins.filter((id) => id !== c.id) }); d.close(); } }, icon('trash'), 'Delete') : null,
+        idea && c.mine ? h('button', { class: 'btn', onclick: () => { change({ edited: without(cardSettings().edited) }); d.close(); } }, 'Put back the original') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: save }, 'Save')));
+    (c ? text : title).focus();
+  }
 
   function showHome() {
     state.chat = null;
@@ -1098,16 +1299,17 @@
     const asst = state.assistants.find((a) => a.id === state.pendingAssistant);
     const kbNames = state.knowledge.filter((k) => chatKBs().includes(k.id)).map((k) => k.name).join(', ');
     inner.append(h('div', { class: 'hero' },
-      h('img', { src: 'icon.svg', alt: '' }),
+      h('img', { src: 'atomic-pot.svg', alt: '' }),
       h('h1', {}, state.pendingTemporary ? tr('Temporary chat') : proj ? h('span', { translate: 'no' }, proj.name) : asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
       h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
         : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
         : proj ? 'A new chat in this project. It uses the project’s instructions and files.'
         : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : kbNames ? tr('This chat looks things up in {0}.', kbNames) : 'What are we brewing up today?'),
-      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: safe(async () => { if (await okToSend()) startChat(tr(s.p), []); }) }, h('b', {}, s.t), s.p))),
+      firstRun ? setupSteps() : h('div', { id: 'opening-cards' }),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
     main.replaceChildren(topbar(tr('New chat'), pick, tempBtn), body, composer(false));
+    drawCards();
   }
   function greeting() { const hr = new Date().getHours(); return hr < 5 ? 'God natt' : hr < 12 ? 'God morgen' : hr < 18 ? 'God ettermiddag' : 'God kveld'; }
   function setupSteps() {
@@ -1146,8 +1348,10 @@
       const imgs = state.attachments.slice();
       ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
       // While a reply is being written, the message waits its turn.
-      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs, picture); setSendButton(); return; }
-      if (state.chat) sendMessage(text, imgs, false, { picture }); else startChat(text, imgs, { picture });
+      const research = state.research && !!text;
+      if (research) setResearch(false); // for one question at a time: the next is usually an ordinary one
+      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs, { research, picture }); setSendButton(); return; }
+      if (state.chat) sendMessage(text, imgs, false, { research, picture }); else startChat(text, imgs, { research, picture });
     };
     ta.addEventListener('input', () => { grow(); setSendButton(); });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
@@ -1195,15 +1399,17 @@
     } }, icon('tool'), h('span', { class: 'count' }));
     const kbBtn = h('button', { class: 'btn ghost icon tools-btn kb-btn', hidden: true, 'aria-label': 'Knowledge bases', onclick: knowledgeDialog }, icon('book'), h('span', { class: 'count' }));
     const picBtn = h('button', { class: 'btn ghost icon tools-btn', id: 'picture-btn', hidden: true, 'aria-label': 'Make or change a picture', title: tr('Make or change a picture'), onclick: pictureButton }, icon('brush'));
+    const researchBtn = h('button', { class: 'btn ghost icon tools-btn research-btn', 'aria-label': 'Research', title: 'Research: search the web, read many pages and write a report', onclick: () => { setResearch(!state.research); ta.focus(); } }, icon('research'));
     setTimeout(drawToolsButton, 0);
     setTimeout(drawPictureButton, 0);
     setTimeout(drawKnowledgeButton, 0);
+    setTimeout(drawResearch, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), h('div', { class: 'picture-row', id: 'picture-row', hidden: true }), attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), h('div', { class: 'research-row', id: 'research-row' }), h('div', { class: 'picture-row', id: 'picture-row', hidden: true }), attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, picBtn, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
+        fileIn, ta, picBtn, researchBtn, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
     wrap._drawAttach = drawAttach;
@@ -1379,11 +1585,14 @@
   // show the passage, and the passages are listed under the reply.
   const whereText = (w) => { const m = /^(page|slide) (\d+)$/.exec(w || ''); return m ? tr(m[1] === 'page' ? 'page {0}' : 'slide {0}', m[2]) : (w || ''); };
   const sourceLabel = (src) => src.doc + (src.where ? ' · ' + whereText(src.where) : '');
+  const webAddress = (u) => /^https?:\/\//i.test(u || '');
+  const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
   function showSource(src) {
     const d = dialog(h('h2', { translate: 'no' }, '[' + src.n + '] ' + src.doc),
-      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.url ? siteOf(src.url) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      src.url ? h('p', { class: 'hint' }, 'What the model noted from this page:') : null,
       h('blockquote', { class: 'source-text', translate: 'no' }, src.text),
-      h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+      h('div', { class: 'row end' }, webAddress(src.url) ? h('a', { class: 'btn', href: src.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the page') : null, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
   }
   // Turns [1], [2, 3] and [1][2] in a rendered reply into buttons, outside code. Returns the
   // numbers cited.
@@ -1421,12 +1630,12 @@
   function sourcesList(sources, cited) {
     if (!sources || !sources.length) return null;
     const item = (src) => h('li', {}, h('button', { class: 'source-item', type: 'button', onclick: () => showSource(src) },
-      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb ? h('small', { translate: 'no' }, src.kb) : null));
+      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb || src.url ? h('small', { translate: 'no' }, src.kb || siteOf(src.url)) : null));
     const used = sources.filter((x) => cited.has(x.n)), other = sources.filter((x) => !cited.has(x.n));
     return h('details', { class: 'sources' },
-      h('summary', {}, icon('book'), used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
+      h('summary', {}, icon(sources[0].url ? 'research' : 'book'), sources[0].url ? plural(sources.length, 'Read 1 web page', 'Read {0} web pages') : used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
       used.length ? h('ol', {}, used.map(item)) : null,
-      used.length && other.length ? h('div', { class: 'tool-label' }, 'Also given to the model, not cited') : null,
+      used.length && other.length ? h('div', { class: 'tool-label' }, sources[0].url ? 'Also read, not cited' : 'Also given to the model, not cited') : null,
       other.length ? h('ol', {}, other.map(item)) : null);
   }
 
@@ -1570,8 +1779,7 @@
     b.hidden = !(p && p.supported && (p.ready || state.user.isAdmin));
     b.classList.toggle('on', !!state.picture);
     b.setAttribute('aria-pressed', String(!!state.picture));
-    const ta = $('.composer textarea');
-    if (ta) ta.placeholder = tr(!state.picture ? 'Message CoffeeTalk…' : state.attachments.length ? 'What should change?' : 'Describe a picture to make…');
+    drawPlaceholder();
     const row = $('#picture-row');
     if (!row) return;
     row.hidden = !state.picture;
@@ -1585,7 +1793,16 @@
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Back to writing', title: tr('Back to writing'), onclick: () => setPicture(null) }, icon('x')),
       p && p.slow ? h('span', { class: 'hint' }, 'No graphics card was found, so this can take many minutes.') : null);
   }
-  function setPicture(v) { state.picture = v; drawPictureButton(); }
+  // The brush and Research are never on together: each says what the next message is for.
+  function setPicture(v) {
+    state.picture = v;
+    if (v && state.research) setResearch(false);
+    drawPictureButton();
+  }
+  function drawPlaceholder() {
+    const ta = $('.composer textarea');
+    if (ta) ta.placeholder = tr(state.research ? 'What should CoffeeTalk research?' : !state.picture ? 'Message CoffeeTalk…' : state.attachments.length ? 'What should change?' : 'Describe a picture to make…');
+  }
   function pictureButton() {
     if (state.picture) { setPicture(null); return; }
     if (state.pics && state.pics.ready) { setPicture({ shape: '' }); $('.composer textarea')?.focus(); return; }
@@ -1622,6 +1839,23 @@
         canChange ? h('button', { class: 'btn small', onclick: () => changePicture(src) }, icon('brush'), 'Change it') : null));
   }
 
+  // Research: the next message is answered with a report from many web pages instead of a quick reply.
+  function setResearch(on) {
+    state.research = on;
+    if (on && state.picture) setPicture(null);
+    drawResearch();
+  }
+  function drawResearch() {
+    const b = $('.research-btn'), row = $('#research-row');
+    if (!b || !row) return;
+    b.classList.toggle('on', state.research);
+    b.setAttribute('aria-pressed', String(state.research));
+    drawPlaceholder();
+    row.replaceChildren(...(state.research ? [icon('research'),
+      h('span', { class: 'grow' }, h('b', {}, 'Research'), ' · ', h('span', {}, 'Searches the web, reads up to 16 pages and writes a report with sources. It takes several minutes.')),
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Turn research off', title: tr('Turn research off'), onclick: () => setResearch(false) }, icon('x'))] : []));
+  }
+  const isReport = (m) => (m.sources || []).some((x) => x.url);
   // A reply is being written in the open chat: by this page, or one it's following live.
   const replyBusy = () => state.streaming || !!(watching && state.chat && watching.chatId === state.chat.id);
   function setSendButton() {
@@ -1646,18 +1880,18 @@
   }
   function saveQueue() {
     const words = {};
-    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [], picture: x.images.length ? null : x.picture }));
+    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [], research: x.research, picture: x.images.length ? null : x.picture }));
     try { localStorage.setItem('kp_queue', JSON.stringify(words)); } catch (_) { /* full or private: memory only */ }
   }
-  function enqueue(chatId, text, images, picture) {
-    (state.queue[chatId] ||= []).push({ text, images: images || [], picture });
+  function enqueue(chatId, text, images, { research, picture } = {}) {
+    (state.queue[chatId] ||= []).push({ text, images: images || [], research: !!research, picture });
     saveQueue(); drawQueue();
   }
   function drawQueue() {
     const row = $('#queue-row');
     if (!row) return;
     const list = (state.chat && state.queue[state.chat.id]) || [];
-    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon('clock'),
+    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon(q.research ? 'research' : 'clock'),
       h('span', { class: 'q-text', translate: 'no' }, q.text.replace(DOC_RE, '📄 $1 ').slice(0, 160) || '🖼'), q.images.length ? h('small', {}, '🖼 ' + q.images.length) : null,
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Edit', title: tr('Edit'), onclick: () => {
         const ta = $('.composer textarea');
@@ -1665,6 +1899,7 @@
         if (ta) { ta.value = q.text; ta.dispatchEvent(new Event('input')); ta.focus(); }
         if (q.images.length) { state.attachments.push(...q.images); $('.composer-wrap')?._drawAttach?.(); }
         if (q.picture) setPicture({ ...q.picture });
+        if (q.research) setResearch(true);
       } }, icon('edit')),
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Remove', title: tr('Remove'), onclick: () => { list.splice(i, 1); saveQueue(); drawQueue(); } }, icon('x')))),
       list.length ? h('div', { class: 'hint q-hint' }, tr(list.length === 1 ? 'Sends when this answer is done.' : 'Each sends when the answer before it is done.')) : '');
@@ -1681,7 +1916,7 @@
       if (state.chat?.id !== id || replyBusy() || !list.length) { if (list.length) sendQueued(); return; }
       const next = list.shift();
       saveQueue(); drawQueue();
-      sendMessage(next.text, next.images, false, { picture: next.picture });
+      sendMessage(next.text, next.images, false, { research: next.research, picture: next.picture });
     }, 600);
   }
 
@@ -1705,9 +1940,8 @@
   function projectPill(c) {
     const p = c.projectId && state.projects.find((x) => x.id === c.projectId);
     if (!p) return null;
-    return h('div', { class: 'project-pill-row' }, h('a', { class: 'pill project-pill', href: '#/p/' + p.id, style: { '--c': p.color || 'var(--accent)' } }, icon('folder'), h('span', { translate: 'no' }, p.name)));
+    return h('div', { class: 'project-pill-row' }, h('a', { class: 'pill project-pill', href: '#/p/' + p.id, style: { '--c': faded(p.color) || 'var(--accent)' } }, icon('folder'), h('span', { translate: 'no' }, p.name)));
   }
-  const PROJECT_COLORS = ['#10A250', '#0091D5', '#FF7A00', '#E5337E', '#7B4DFF', '#00A39A', '#E8462E', '#D9A400'];
   async function showProject(id) {
     state.chat = null;
     let p;
@@ -1723,7 +1957,7 @@
       h('div', { class: 'page' }, h('div', { class: 'page-inner' },
         p.locked ? h('div', { class: 'callout' }, 'This project is locked: sign in with your password once so CoffeeTalk can open it.') : [
           h('div', { class: 'card' },
-            h('div', { class: 'row' }, h('span', { class: 'folder big', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('b', { style: { flex: 1 }, translate: 'no' }, p.name),
+            h('div', { class: 'row' }, h('span', { class: 'folder big', style: { color: faded(p.color) || 'var(--accent)' } }, icon('folder')), h('b', { style: { flex: 1 }, translate: 'no' }, p.name),
               model ? h('span', { class: 'pill', translate: 'no' }, model.name) : null),
             h('h3', {}, 'Instructions'),
             p.instructions ? h('p', { class: 'pre-wrap', translate: 'no' }, p.instructions) : h('p', { class: 'hint' }, 'No instructions yet. Add some so every chat here starts with them.'),
@@ -1738,11 +1972,11 @@
   }
   async function projectDialog(p) {
     const editing = !!p;
-    p = p ? { ...p, files: (p.files || []).map((f) => ({ ...f })) } : { name: '', color: PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length], instructions: '', model: '', files: [] };
+    p = p ? { ...p, files: (p.files || []).map((f) => ({ ...f })) } : { name: '', color: COLORS[state.projects.length % COLORS.length], instructions: '', model: '', files: [] };
     const name = h('input', { class: 'input', value: p.name, required: true, maxlength: 80, placeholder: tr('For example: Mesh radio') });
-    let color = p.color;
+    let color = faded(p.color);
     const colorRow = h('div', { class: 'accent-dots' });
-    const drawColors = () => colorRow.replaceChildren(...PROJECT_COLORS.map((c) => h('button', { type: 'button', class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
+    const drawColors = () => colorRow.replaceChildren(...COLORS.map((c) => h('button', { type: 'button', class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
     drawColors();
     const model = h('select', { class: 'input' }, h('option', { value: '' }, 'The usual model'), chatModels().map((m) => h('option', { value: m.id, translate: 'no' }, m.name)));
     model.value = p.model || '';
@@ -1829,7 +2063,7 @@
       drawChat();
       renderChatList();
       if (opts.noSend) return c;
-      sendMessage(text, images, false, { picture: opts.picture });
+      sendMessage(text, images, false, opts);
     } catch (e) { phoneReply(false); toast(e.message, 'err'); } finally { startingChat = false; }
   }
 
@@ -1969,7 +2203,7 @@
     const cited = citeSources(body, m.sources);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
-    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
+    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, isReport(m) ? tr('🔎 How it was researched') : '💭 Thought it through'), h('div', {}, m.reasoning)));
     if (!onlyPicture) bubble.append(body);
     (m.images || []).forEach((src, i) => { if (src.startsWith('data:image/')) bubble.append(madePicture(m, src, i)); });
     const srcList = sourcesList(m.sources, cited);
@@ -2022,12 +2256,13 @@
     const picture = isPicture(next) ? { shape: shapeLike(next) } : null;
     if (picture && !text.trim()) { toast('Describe the picture first.', 'err'); return; }
     if (!picture && !(await okToSend())) return;
+    const research = !!next && isReport(next);
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage(text, m.images || [], false, { picture });
+    sendMessage(text, m.images || [], false, { research, picture });
   }
   // A copy of the chat up to this message, to try another direction without losing this one.
   async function branchFrom(m) {
@@ -2046,7 +2281,7 @@
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage('', [], true, { picture });
+    sendMessage('', [], true, { research: isReport(m), picture });
   }
 
   let resumeStream = null;
@@ -2066,7 +2301,7 @@
     const meta = h('div', { class: 'meta' }, h('b', {}, opts.picture ? state.pics?.model || 'Assistant' : (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, opts.picture ? 'Getting ready to draw…' : 'Thinking…'));
     const thinkBox = h('div');
-    const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
+    const think = h('details', { class: 'thinking', open: !!opts.research, style: { display: 'none' } }, h('summary', {}, opts.research ? tr('🔎 Researching…') : '💭 Thinking…'), thinkBox);
     const body = h('div', { class: 'md' });
     const details = h('div');
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
@@ -2091,7 +2326,7 @@
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         // A chat whose model was deleted goes on with the one shown instead.
-        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn(), picture: opts.picture || undefined }),
+        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn(), picture: opts.picture || undefined }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -2131,7 +2366,8 @@
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
             case 'aside': if (content.endsWith(ev.text)) content = content.slice(0, -ev.text.length); draw(); break;
             case 'delta': {
-              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through';
+              if (opts.research && !content) think.open = false; // the report itself, from here on
+              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = opts.research ? tr('🔎 How it was researched') : '💭 Thought it through';
               draw(); break;
             }
             case 'tool': {
@@ -2261,11 +2497,15 @@
       case 'hello':
         setLiveState('on');
         // Back after a gap: catch up on anything missed.
-        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); }
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); }
         return;
       case 'chats': chatsChanged(); return;
+      case 'tasks': drawTasks().catch(() => {}); return;
+      case 'task': taskFinished(ev); return;
       case 'models': pollModels(true).catch(() => {}); return;
+      case 'cards': if (ev.origin !== clientId) refreshCards().then(() => $('.cards-dlg')?._draw()).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
+      case 'memory': memoryChanged(ev); return;
       case 'linked':
         toast('📱 ' + (ev.text || 'A phone') + ' is now linked to your account', 'good');
         if (window.kpLinked) window.kpLinked(ev.text);
@@ -2290,7 +2530,7 @@
   function watchReply(chatId, model) {
     if (watching && watching.chatId === chatId) return watching;
     const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === model || x.id === state.chat?.model) || {}).name || 'Assistant'),
-      adopted === chatId ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'from another device'));
+      adopted === chatId ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, state.chat?.taskId && state.messages.length < 2 ? 'scheduled task' : 'from another device'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
@@ -2318,7 +2558,12 @@
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
-      if (w.reasoning) { w.think.style.display = ''; w.thinkBox.textContent = w.reasoning; if (w.content) w.think.firstChild.textContent = '💭 Thought it through'; }
+      if (w.reasoning) {
+        const research = w.reasoning.startsWith('🔎 '); // a report being made: its first step is a search
+        w.think.style.display = ''; w.thinkBox.textContent = w.reasoning;
+        if (w.content) w.think.firstChild.textContent = research ? tr('🔎 How it was researched') : '💭 Thought it through';
+        else if (research) w.think.firstChild.textContent = tr('🔎 Researching…');
+      }
       scrollDown();
     });
   }
@@ -2371,6 +2616,8 @@
   // a reply that went on being written on the computer.
   function catchUp() {
     if (!state.user) return;
+    // Coming back after a while is opening CoffeeTalk again; a quick look at another app isn't.
+    if (hiddenAt && Date.now() - hiddenAt > 5 * 60000) changeCards(true);
     if (!events || events.readyState !== EventSource.OPEN || Date.now() - hiddenAt > 5000) startSync();
     pollModels(true).catch(() => {});
     chatsChanged();
@@ -2866,7 +3113,7 @@
       const sel = h('select', { class: 'input', style: { width: 'auto' } }, h('option', { value: 'none' }, 'Not shared'), h('option', { value: 'read' }, 'Can read'), h('option', { value: 'write' }, 'Can read and add messages'));
       const s = current.get(p.id);
       sel.value = s ? (s.canWrite ? 'write' : 'read') : 'none';
-      return { p, sel, el: h('div', { class: 'list-row' }, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username)), sel) };
+      return { p, sel, el: h('div', { class: 'list-row' }, h('span', { class: 'avatar', style: { background: faded(p.color) || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username)), sel) };
     });
     const d = dialog(h('h2', {}, tr('Share “{0}”', c.title)),
       h('p', { class: 'hint' }, 'Chats are private. Only the people you pick here can see this one.'),
@@ -3248,10 +3495,7 @@
       const ins = h('textarea', { class: 'input', rows: 7, placeholder: 'You are a friendly ham radio mentor. Explain things simply and suggest safe, legal practices.' });
       ins.value = a.instructions || '';
       if (a.locked) { ins.disabled = true; ins.placeholder = 'Locked until you sign in with your password. Other changes are saved; the instructions are kept as they are.'; }
-      const model = modelPicker(a.model, () => {});
-      model.classList.add('input');
-      model.prepend(h('option', { value: '' }, 'Whatever is picked'));
-      if (!a.model) model.value = '';
+      const model = modelSelect(a.model, 'Whatever is picked');
       const sampling = samplingFields(p, false);
       const d = dialog(h('h2', {}, a.id ? 'Edit assistant' : 'New assistant'),
         h('div', { class: 'row', style: { alignItems: 'flex-start' } }, field('Emoji', emoji), h('div', { style: { flex: 1 } }, field('Name', name))),
@@ -3277,6 +3521,194 @@
         h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit'),
           a.locked ? null : h('button', { class: 'btn small ghost', title: tr('Save as a preset file (opens in LM Studio too)'), onclick: () => exportAssistant(a) }, icon('down'), 'Export')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
+  }
+
+  // ---------- scheduled tasks ----------
+  // Prompts that run by themselves on the CoffeeTalk computer (internal/server/api_tasks.go). Each
+  // run's answer is a new chat. Times are that computer's.
+  const TOWN = '[your town]';
+  const TASK_IDEAS = [
+    { emoji: '🌤️', name: 'Morning weather and news', about: 'Every day at 7:00 AM', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '07:00' },
+      prompt: 'Look up today’s weather for ' + TOWN + ' and today’s top news. Write a short morning summary: the weather in two sentences, then the five most important news stories, each in one or two sentences with a link.' },
+    { emoji: '📖', name: 'Word of the day', about: 'Every day at 8:00 AM', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '08:00' },
+      prompt: 'Teach me one useful but less common English word. Give its meaning, how to say it, where it comes from, and two example sentences.' },
+    { emoji: '🍲', name: 'Dinner ideas for the week', about: 'Sundays at 10:00 AM', schedule: { kind: 'weekly', days: [0], time: '10:00' },
+      prompt: 'Plan five easy weeknight dinners for this week. Use foods that are in season now, keep each under 45 minutes, and finish with one shopping list sorted by store section.' },
+  ];
+  const locale = () => (window.KPI18N ? KPI18N.locale : undefined);
+  const clockText = (hhmm) => { const [a, b] = hhmm.split(':'); return new Date(2026, 0, 1, a, b).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }); };
+  const dayName = (d, style) => new Date(2026, 1, 1 + d).toLocaleDateString(locale(), { weekday: style }); // February 1, 2026 is a Sunday
+  function scheduleText(s) {
+    const at = clockText(s.time);
+    if (s.kind === 'once') return tr('Once, on {0} at {1}', new Date(s.date + 'T12:00').toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' }), at);
+    if (s.kind === 'monthly') return tr('Every month on day {0} at {1}', s.day, at);
+    if (s.kind === 'hourly') return s.every === 1 ? tr('Every hour, counted from {0}', at) : tr('Every {0} hours, counted from {1}', s.every, at);
+    const days = [...s.days].sort();
+    if (days.length === 7) return tr('Every day at {0}', at);
+    if (days.join() === '1,2,3,4,5') return tr('Weekdays at {0}', at);
+    return tr('{0} at {1}', days.map((d) => dayName(d, days.length > 2 ? 'short' : 'long')).join(', '), at);
+  }
+  function whenText(t) {
+    const d = new Date(t * 1000), at = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
+    const days = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / 86400000);
+    if (days === 0) return tr('today at {0}', at);
+    if (days === 1) return tr('tomorrow at {0}', at);
+    if (days === -1) return tr('yesterday at {0}', at);
+    return tr('{0} at {1}', d.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' }), at);
+  }
+
+  function showTasks() {
+    if (state.status.mobile) { location.hash = '#/'; return; }
+    page('Scheduled tasks',
+      sectionTitle('Your scheduled tasks', h('button', { class: 'btn primary', onclick: () => editTask() }, icon('plus'), 'New task')),
+      h('p', { class: 'hint' }, 'CoffeeTalk does these by itself, and each answer is a new chat. The computer has to be on and awake, with CoffeeTalk open or in the tray.'),
+      h('div', { id: 'tasks-box' }));
+    return safe(drawTasks)();
+  }
+  async function drawTasks() {
+    if (!$('#tasks-box')) return;
+    const list = await api('GET', '/api/tasks');
+    const box = $('#tasks-box');
+    if (!box) return;
+    const ideas = h('div', { class: 'grid task-ideas' }, TASK_IDEAS.map((x) => h('button', { class: 'card', type: 'button', onclick: () => editTask({ name: tr(x.name), prompt: tr(x.prompt), schedule: x.schedule }) },
+      h('span', { class: 'emoji' }, x.emoji), h('b', {}, x.name), h('span', { class: 'hint' }, x.about))));
+    box.replaceChildren(...(list.length ? list.map(taskCard) : [h('p', {}, 'No scheduled tasks yet. Start with one of these, or make your own.'), ideas]));
+  }
+  function taskCard(t) {
+    const act = (fn) => safe(async (e) => { e.target.disabled = true; try { await fn(); } finally { e.target.disabled = false; } await drawTasks(); });
+    const on = h('input', { type: 'checkbox', checked: t.enabled, disabled: t.locked, 'aria-label': tr('Run “{0}” by itself', t.name),
+      onchange: safe(async () => { try { await api('PATCH', '/api/tasks/' + t.id, { enabled: on.checked }); } finally { await drawTasks(); } }) });
+    const results = state.chats.filter((c) => c.taskId === t.id && c.access === 3);
+    let last = null;
+    if (t.running) last = h('p', { class: 'task-line' }, h('span', { class: 'spinner' }), h('span', {}, 'Working on it now…'));
+    else if (t.lastState === 'failed') last = h('p', { class: 'task-line error-text' }, h('span', {}, tr('Didn’t work {0}: {1}', whenText(t.lastAt), t.lastError)));
+    else if (t.lastState === 'missed') last = h('p', { class: 'task-line hint' }, 'Skipped last time, because CoffeeTalk wasn’t running.');
+    else if (t.lastState) last = h('p', { class: 'task-line hint' }, h('span', {}, tr('Last ran {0}', whenText(t.lastAt))));
+    return h('div', { class: 'card task-card' + (t.enabled ? '' : ' off') },
+      h('div', { class: 'row head' }, h('div', { class: 'grow' }, h('h3', { translate: 'no' }, t.name), h('div', {}, scheduleText(t.schedule))),
+        h('label', { class: 'switch' }, on)),
+      t.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : null,
+      t.enabled && t.nextAt ? h('p', { class: 'task-line' }, icon('clock'), h('span', {}, tr(t.nextAt * 1000 > Date.now() ? 'Next: {0}' : 'Due {0}, starting soon', whenText(t.nextAt)))) : t.running ? null : h('p', { class: 'task-line hint' }, t.schedule.kind === 'once' && t.lastState ? 'Finished' : 'Turned off'),
+      last,
+      h('div', { class: 'row' },
+        t.lastChat && results.some((c) => c.id === t.lastChat) ? h('a', { class: 'btn small primary', href: '#/c/' + t.lastChat }, icon('chat'), 'Newest answer') : null,
+        results.length > 1 ? h('button', { class: 'btn small', onclick: () => taskResults(t, results) }, tr('All answers ({0})', results.length)) : null,
+        h('button', { class: 'btn small', disabled: t.running || t.locked, onclick: act(() => api('POST', '/api/tasks/' + t.id + '/run')) }, icon('play'), 'Run now'),
+        h('button', { class: 'btn small', disabled: t.locked, onclick: () => editTask(t) }, icon('edit'), 'Edit')));
+  }
+  function taskResults(t, chats) {
+    const d = dialog(h('h2', { translate: 'no' }, t.name),
+      h('div', { class: 'list task-results' }, [...chats].sort((a, b) => b.createdAt - a.createdAt).map((c) => h('a', { class: 'list-row', href: '#/c/' + c.id, onclick: () => d.close() },
+        c.unread ? h('span', { class: 'dot on', title: tr('New') }) : icon('chat'), h('span', { class: 'grow', translate: 'no' }, c.title), h('small', { class: 'hint' }, whenText(c.createdAt))))),
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+  }
+
+  // What a task can look things up with: nobody is there to press Allow.
+  function taskToolsNote() {
+    const tools = (state.tools && state.tools.tools) || [];
+    const names = (list) => [...new Set(list.map((t) => t.server))].join(', ');
+    const free = names(tools.filter((t) => !t.asks)), asks = names(tools.filter((t) => t.asks));
+    return h('div', { class: 'hint task-tools' },
+      h('p', {}, free ? tr('It can use: {0}.', free) : tr('There are no tools it can use by itself, so it can’t look up anything new, like the weather or the news.'),
+        free ? null : state.user.isAdmin ? [' ', h('a', { href: '#/tools', onclick: (e) => e.target.closest('dialog').close() }, 'Add some under Tools')] : null),
+      asks ? h('p', {}, tr('It can’t use tools that ask you first, because you may not be there: {0}.', asks)) : null);
+  }
+  function editTask(t) {
+    t = { name: '', prompt: '', model: '', projectId: '', tools: true, catchUp: true, keep: 30, ...t };
+    const s = t.schedule || { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '07:00' };
+    const select = (options, value) => { const el = h('select', { class: 'input' }, options.map(([v, l]) => h('option', { value: v }, l))); el.value = String(value); return el; };
+    const name = h('input', { class: 'input', value: t.name, maxlength: '80', placeholder: tr('Morning weather and news') });
+    const prompt = h('textarea', { class: 'input', rows: 6, placeholder: tr('For example: Look up today’s weather for Saint Paul and the top five news stories, and write a short summary.') });
+    prompt.value = t.prompt;
+    const allDays = s.kind === 'weekly' && s.days.length === 7;
+    const how = select([['daily', 'Every day'], ['weekly', 'On certain days of the week'], ['monthly', 'Every month'], ['hourly', 'Every few hours'], ['once', 'Once']], s.kind === 'weekly' && allDays ? 'daily' : s.kind);
+    const time = h('input', { class: 'input', type: 'time', value: s.time, required: true });
+    const picked = new Set(s.kind === 'weekly' && !allDays ? s.days : [1, 2, 3, 4, 5]);
+    const days = h('div', { class: 'day-picks', role: 'group', 'aria-label': tr('Days') }, [1, 2, 3, 4, 5, 6, 0].map((d) => {
+      const b = h('button', { class: 'btn small', type: 'button', 'aria-label': dayName(d, 'long'), translate: 'no', onclick: () => { if (picked.has(d)) picked.delete(d); else picked.add(d); draw(); } }, dayName(d, 'short'));
+      const draw = () => { b.classList.toggle('primary', picked.has(d)); b.setAttribute('aria-pressed', String(picked.has(d))); };
+      draw();
+      return b;
+    }));
+    const pad = (n) => String(n).padStart(2, '0');
+    const soon = new Date(Date.now() + 86400000);
+    const date = h('input', { class: 'input', type: 'date', value: s.date || soon.getFullYear() + '-' + pad(soon.getMonth() + 1) + '-' + pad(soon.getDate()) });
+    const day = h('input', { class: 'input', type: 'number', min: '1', max: '31', value: s.day || 1 });
+    const every = select([1, 2, 3, 4, 6, 8, 12].map((n) => [n, n === 1 ? tr('Every hour') : tr('Every {0} hours', n)]), s.every || 6);
+    const only = { weekly: h('div', { class: 'field' }, h('span', {}, 'Days'), days), monthly: field('Day of the month', day, 'In shorter months, 31 means the last day.'), hourly: field('How often', every), once: field('Date', date) };
+    const timeLabel = h('span');
+    const draw = () => {
+      for (const [k, el] of Object.entries(only)) el.hidden = how.value !== k;
+      timeLabel.textContent = tr(how.value === 'hourly' ? 'Counted from' : 'Time');
+    };
+    how.addEventListener('change', draw); draw();
+    const model = modelSelect(t.model, 'The model new chats use');
+    const project = h('select', { class: 'input' }, h('option', { value: '' }, 'No project'), state.projects.filter((p) => !p.locked).map((p) => h('option', { value: p.id, translate: 'no' }, p.name)));
+    project.value = t.projectId;
+    if (project.selectedIndex < 0) project.value = '';
+    const tools = h('input', { type: 'checkbox', checked: t.tools }), note = taskToolsNote();
+    const syncTools = () => { note.hidden = !tools.checked; };
+    tools.addEventListener('change', syncTools); syncTools();
+    const catchUp = h('input', { type: 'checkbox', checked: t.catchUp });
+    const keep = select([...new Set([7, 30, 100, 0, t.keep])].sort((a, b) => (a || Infinity) - (b || Infinity)).map((n) => [n, n ? tr('The newest {0}', n) : tr('All of them')]), t.keep);
+    const read = () => {
+      const kind = how.value === 'daily' ? 'weekly' : how.value;
+      return { kind, time: time.value, ...(kind === 'weekly' ? { days: how.value === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : [...picked].sort() } : {}),
+        ...(kind === 'monthly' ? { day: Number(day.value) } : {}), ...(kind === 'hourly' ? { every: Number(every.value) } : {}), ...(kind === 'once' ? { date: date.value } : {}) };
+    };
+    const showTown = () => { const at = prompt.value.indexOf(TOWN); if (at >= 0) { prompt.focus(); prompt.setSelectionRange(at, at + TOWN.length); } return at >= 0; };
+    const save = h('button', { class: 'btn primary', onclick: safe(async () => {
+      if (showTown()) throw new Error(tr('Put your town where it says {0}.', TOWN));
+      save.disabled = true;
+      try {
+        const when = read();
+        // Saving an old one-time task with a new time turns it on again.
+        const again = t.id && !t.enabled && when.kind === 'once' && JSON.stringify(when) !== JSON.stringify({ kind: s.kind, time: s.time, date: s.date });
+        await api(t.id ? 'PATCH' : 'POST', '/api/tasks' + (t.id ? '/' + t.id : ''), { name: name.value, prompt: prompt.value, schedule: when, model: model.value,
+          projectId: project.value, tools: tools.checked, catchUp: catchUp.checked, keep: Number(keep.value), ...(again ? { enabled: true } : {}) });
+      } finally { save.disabled = false; }
+      d.close();
+      toast(t.id ? 'Saved' : 'Scheduled', 'good');
+      drawTasks().catch(() => {});
+      if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+    }) }, 'Save');
+    const d = dialog(h('h2', {}, t.id ? 'Edit scheduled task' : 'New scheduled task'),
+      field('What should it do?', prompt, 'Write it like a chat message. It can’t ask you anything back, so say everything it needs to know.'),
+      field('Name', name),
+      h('div', { class: 'row task-when' }, field('Runs', how), h('label', { class: 'field' }, timeLabel, time)),
+      Object.values(only),
+      h('p', { class: 'hint' }, 'Times are by the clock of the computer CoffeeTalk runs on.'),
+      h('label', { class: 'row' }, tools, 'Let it use tools, like web search'), note,
+      h('details', { class: 'more' }, h('summary', {}, 'More options'),
+        field('Model', model),
+        state.projects.length ? field('Project', project, 'The answers go in this project and use its instructions and files.') : null,
+        field('Answers to keep', keep, 'Older ones are deleted by themselves. Ones you pinned, shared or wrote more in are always kept.'),
+        h('label', { class: 'row' }, catchUp, 'If CoffeeTalk wasn’t running at the time, do it as soon as it is')),
+      h('div', { class: 'row', style: { marginTop: '1rem' } },
+        t.id ? h('button', { class: 'btn danger', onclick: safe(async () => {
+          if (!(await confirmDialog('Delete this scheduled task?', 'Its answers stay in your chats.', 'Delete', true))) return;
+          await api('DELETE', '/api/tasks/' + t.id); d.close(); await drawTasks();
+        }) }, icon('trash'), 'Delete') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'), save));
+    if (!showTown()) prompt.focus();
+  }
+  // A task has run: say so, outside CoffeeTalk's window when that isn't in front.
+  function taskFinished(ev) {
+    const good = ev.kind === 'done';
+    if (ev.chatId && viewing(ev.chatId) && !document.hidden) { reloadChat(); if (good) return; } // opening it marks it as read
+    const title = tr(good ? '{0}: ready' : '{0}: didn’t work', ev.title);
+    const go = () => { location.hash = ev.chatId ? '#/c/' + ev.chatId : '#/tasks'; };
+    if ((document.hidden || !document.hasFocus()) && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(title, { body: (ev.text || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#*_`>|]+/g, '').trim(), icon: 'icon.svg', tag: 'task-' + (ev.chatId || ev.title) });
+        n.onclick = () => { if (inWindowsApp()) window.kaffepratShow(); window.focus(); go(); n.close(); };
+        return;
+      } catch (_) { /* phones' browsers only allow them another way: show it here */ }
+    }
+    const el = toast(title, good ? 'good' : 'err');
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', go);
   }
 
   // Assistants as preset files, in LM Studio's preset format (so LM Studio can open them) with
@@ -3337,8 +3769,67 @@
         }) }, 'Import')));
   }
   function assistantTabs(on) {
-    return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge']].map(([id, label, href]) =>
+    return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge'], ['memory', 'Memory', '#/assistants/memory']].map(([id, label, href]) =>
       h('button', { class: on === id ? 'on' : '', role: 'tab', 'aria-selected': String(on === id), onclick: () => { location.hash = href; } }, label)));
+  }
+
+  // ---------- memory ----------
+  // Facts about the person that CoffeeTalk picked up from their chats, or that they typed in. New
+  // chats start out knowing them.
+  let forgetting = false; // while the page itself is changing something, or asking about it
+  async function showMemory() {
+    const d = await api('GET', '/api/memory');
+    if (!location.hash.startsWith('#/assistants/memory')) return;
+    const change = (fn) => safe(async () => { forgetting = true; try { if (await fn() === false) return; } finally { forgetting = false; } await showMemory(); });
+    const input = h('input', { class: 'input', maxlength: '300', placeholder: 'For example: I prefer metric units', 'aria-label': 'Something to remember' });
+    const add = h('form', { class: 'row memory-add', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) change(async () => { await api('POST', '/api/memory', { text: input.value }); })(); } },
+      input, h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add'));
+    const from = (m) => { const c = m.chatId && state.chats.find((x) => x.id === m.chatId); return c ? [' · ', h('a', { href: '#/c/' + c.id, translate: 'no' }, c.title)] : null; };
+    const row = (m) => h('div', { class: 'list-row' },
+      h('div', { class: 'grow' }, h('div', { translate: 'no' }, m.text), h('div', { class: 'sub' }, new Date(m.updatedAt * 1000).toLocaleDateString(), from(m))),
+      h('button', { class: 'btn small ghost', 'aria-label': tr('Edit {0}', m.text), title: 'Edit', onclick: change(async () => {
+        const text = await promptDialog(tr('Edit memory'), m.text);
+        if (text === null || !text.trim() || text.trim() === m.text) return false;
+        await api('PUT', '/api/memory/' + m.id, { text });
+      }) }, icon('edit')),
+      h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.text), title: 'Delete', onclick: change(async () => { await api('DELETE', '/api/memory/' + m.id); }) }, icon('trash')));
+    page('Assistants', assistantTabs('memory'),
+      sectionTitle('What CoffeeTalk remembers'),
+      memorySwitch(d.on, showMemory),
+      h('p', { class: 'hint' }, 'CoffeeTalk picks up lasting facts from what you write, such as where you live or how you like your answers, and uses them in your other chats. Temporary chats and chats you share with someone are left out. Only you can see this list. It’s encrypted and stays on the CoffeeTalk computer.'),
+      d.on ? null : h('p', { class: 'hint' }, h('b', {}, 'Memory is off: nothing new is remembered, and this list isn’t used.')),
+      d.locked ? h('div', { class: 'empty' }, '🔒 Locked until you sign in with your password.') : [
+        add,
+        d.memories.length >= d.max ? h('p', { class: 'hint' }, h('b', {}, 'Memory is full. Delete something to make room.')) : null,
+        d.memories.length ? h('div', { class: 'list', id: 'memory-list' }, d.memories.slice().reverse().map(row))
+          : h('div', { class: 'empty' }, h('p', {}, 'Nothing yet. Tell the AI about yourself in a chat, or add something here.')),
+        d.memories.length > 1 ? h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn danger', onclick: change(async () => {
+          if (!(await confirmDialog(tr('Delete everything it remembers?'), 'Your chats stay. This can’t be undone.', 'Delete everything', true))) return false;
+          await api('DELETE', '/api/memory');
+        }) }, icon('trash'), 'Delete everything')) : null]);
+  }
+  function memorySwitch(on, after) {
+    const box = h('input', { type: 'checkbox', role: 'switch', checked: on });
+    box.addEventListener('change', safe(async () => {
+      try { await api('PUT', '/api/memory', { on: box.checked }); } catch (e) { box.checked = !box.checked; throw e; }
+      if (after) await after();
+    }));
+    return h('label', { class: 'switch' }, box, 'Remember things about me');
+  }
+  // Something was remembered or changed, here or on another device: the open chat it came from says
+  // so under its last reply, and the Memory page shows the list as it is now.
+  function memoryChanged(ev) {
+    if (location.hash.startsWith('#/assistants/memory')) {
+      const typing = $('.memory-add input')?.value || document.querySelector('dialog[open]');
+      if (ev.origin !== clientId && !forgetting && !typing) showMemory().catch(() => {});
+      return;
+    }
+    if (!ev.text || !viewing(ev.chatId) || state.streaming) return;
+    const last = [...document.querySelectorAll('#msgs .msg.assistant')].pop();
+    if (!last) return;
+    last.querySelector('.memory-note')?.remove();
+    last.append(h('a', { class: 'memory-note', href: '#/assistants/memory' }, icon('bookmark'), h('span', {}, tr('Remembered: {0}', ev.text))));
+    scrollDown();
   }
 
   // ---------- knowledge bases ----------
@@ -3901,6 +4392,14 @@
       h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
         state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, matchMedia('(max-width: 820px)').matches ? 'Tap the ? at the top of any page for Help.' : 'Press F1 any time for Help.')),
     ];
+    kids.push(sectionTitle('Opening cards'), h('div', { class: 'card' },
+      h('p', { class: 'hint', style: { marginTop: 0 } }, 'Ideas on the New chat page. Pick what they say, how many there are, and when they change. Your choices follow you to your other devices.'),
+      h('button', { class: 'btn', onclick: () => cardsDialog() }, icon('edit'), 'Customize the cards')));
+    const memory = h('div', { class: 'card' });
+    api('GET', '/api/memory').then((d) => memory.replaceChildren(memorySwitch(d.on),
+      h('p', { class: 'hint' }, 'CoffeeTalk picks up lasting facts from what you write and uses them in your other chats.'),
+      h('a', { class: 'btn', href: '#/assistants/memory' }, icon('bookmark'), 'See what it remembers'))).catch(() => {});
+    kids.push(sectionTitle('Memory'), memory);
     kids.push(sectionTitle('Backup and import'), h('div', { id: 'backup-box' }));
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
@@ -4192,7 +4691,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants and knowledge bases in one file. Downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, opening cards and memories in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
@@ -4241,16 +4740,16 @@
         if (password === null) return;
         try { r = await send(password); } catch (e) { if (!locked || e.status !== 423) throw e; }
       }
-      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
+      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), refreshCards().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
       if (r.chatId) {
         toast(r.chats.added ? 'Chat imported' : 'You already have that chat', 'good');
         location.hash = '#/c/' + r.chatId;
         return;
       }
-      const all = [r.chats, r.projects, r.assistants, r.knowledge];
+      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.cards, r.memories];
       const failed = all.reduce((n, x) => n + x.failed, 0);
       const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
-      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases')].filter(Boolean);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.cards, 'Opening cards'), line(r.memories, 'Memories')].filter(Boolean);
       const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
         lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
         h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));
@@ -4656,7 +5155,7 @@
     box.replaceChildren(h('div', { class: 'card' },
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Each account has its own private chats and assistants. Admins can’t read anyone’s chats either; people choose what to share.'),
       h('div', { class: 'list' }, users.map((x) => h('div', { class: 'list-row' },
-        h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
+        h('span', { class: 'avatar', style: { background: faded(x.color) || 'var(--accent)' } }, initials(x.displayName)),
         h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, ' ', x.twoStep ? h('span', { class: 'pill' }, 'two-step') : null, h('div', { class: 'sub' }, '@' + x.username)),
         x.id !== state.user.id ? [
           x.twoStep ? h('button', { class: 'btn small', title: tr('Turn off two-step sign-in (for a lost phone)'), onclick: safe(async () => { if (!await confirmDialog(tr('Turn off two-step sign-in for {0}?', x.displayName), 'For a lost phone. They can sign in with just their password and turn it on again under Account (or set it up as they sign in, if it’s required).', 'Turn off', true)) return; await api('PATCH', '/api/admin/users/' + x.id, { twoStep: false }); toast(tr('Two-step sign-in is off for {0}', x.displayName), 'good'); drawUsers(); }) }, icon('lock'), 'Reset two-step') : null,
@@ -4822,10 +5321,9 @@
     const u = state.user;
     const [sessions, keys, sharing, people] = await Promise.all([api('GET', '/api/me/sessions'), api('GET', '/api/me/keys'), api('GET', '/api/me/history-sharing'), api('GET', '/api/people')]);
     const name = h('input', { class: 'input', value: u.displayName });
-    const colors = ['#10A250', '#0091D5', '#FF7A00', '#E5337E', '#7B4DFF', '#00A39A', '#E8462E', '#D9A400'];
-    let color = u.color;
+    let color = faded(u.color);
     const colorRow = h('div', { class: 'accent-dots' });
-    const drawColors = () => colorRow.replaceChildren(...colors.map((c) => h('button', { class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
+    const drawColors = () => colorRow.replaceChildren(...COLORS.map((c) => h('button', { class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
     drawColors();
     const oldPw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
     const newPw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
@@ -4842,7 +5340,7 @@
       await twoStepCard(),
       sectionTitle('Share all my chats'),
       h('div', { class: 'card' }, h('p', { class: 'hint', style: { marginTop: 0 } }, 'People you tick here can read every chat you have, now and later (they can’t add to them or delete them). To share just one chat, use the share button inside it.'),
-        people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
+        people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: faded(p.color) || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
         sharing.sharedWithMe.length ? h('p', { class: 'hint' }, 'Sharing all their chats with you: ' + sharing.sharedWithMe.map((x) => x.displayName).join(', ')) : null,
         people.length ? h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => { await api('PUT', '/api/me/history-sharing', { viewers: [...viewers] }); toast('Sharing saved', 'good'); }) }, 'Save sharing')) : null),
       sectionTitle('Your phone and watch'),
@@ -4888,7 +5386,8 @@
     const help = $('dialog.help[open]');
     if (help) { help._back(); return true; }
     if (document.querySelector('.voice-close')) { document.querySelector('.voice-close').click(); return true; }
-    if (document.querySelector('dialog[open]')) { document.querySelector('dialog[open]').close(); return true; }
+    const top = [...document.querySelectorAll('dialog[open]')].pop(); // the one over the others
+    if (top) { top.close(); return true; }
     if ($('#shell')?.classList.contains('nav-open')) { closeNav(); return true; }
     if (location.hash && location.hash !== '#/') { history.back(); return true; }
     return false;

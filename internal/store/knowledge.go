@@ -57,6 +57,9 @@ type Source struct {
 	Doc   string `json:"doc"`
 	Where string `json:"where,omitempty"`
 	Text  string `json:"text"`
+	// URL is set for a web page read for a research report. Text is then the notes taken on it, and
+	// Where the date on the page.
+	URL string `json:"url,omitempty"`
 }
 
 // ErrKnowledgeLocked means a knowledge base can't be opened or changed until its owner signs in.

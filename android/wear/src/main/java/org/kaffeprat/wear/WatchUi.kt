@@ -71,14 +71,14 @@ import androidx.wear.compose.material.ToggleChip
 import androidx.wear.compose.material.ToggleChipDefaults
 import androidx.wear.compose.material.scrollAway
 
-// Saint Paul colors, turned up for a black watch screen.
-private val Green = Color(0xFF2FD975)
-private val River = Color(0xFF22A8F0)
-private val Lilac = Color(0xFF8F6BFF)
-private val Gold = Color(0xFFFFB300)
-private val Orange = Color(0xFFFF7A00)
-private val Magenta = Color(0xFFFF3D8B)
-private val Muted = Color(0xFFB9C6B0)
+// The app's faded colors, light enough for a black watch screen.
+private val Green = Color(0xFF5E9468)
+private val River = Color(0xFF4F8FA8)
+private val Lilac = Color(0xFF8E79B0)
+private val Gold = Color(0xFFDDA63F)
+private val Orange = Color(0xFFCF7438)
+private val Magenta = Color(0xFFC0607F)
+private val Muted = Color(0xFFC4BCA2)
 private val Brand = listOf(Green, River, Lilac)
 
 /** What the watch is showing right now. */

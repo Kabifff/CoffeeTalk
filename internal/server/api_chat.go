@@ -160,6 +160,12 @@ func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request, u *store.
 		writeJSON(w, http.StatusOK, s.briefConversation(r, u, c, msgs))
 		return
 	}
+	if c.Unread && c.Access == store.IsOwner {
+		c.Unread = false
+		if s.St.SetChatUnread(u.ID, c.ID, false) {
+			s.syncChats(u.ID)
+		}
+	}
 	out := map[string]any{"chat": c, "messages": msgs, "knowledge": s.St.ChatKnowledge(c.ID)}
 	if lr := s.hub.liveFor(c.ID, u.ID); lr != nil {
 		out["live"] = lr // a reply being written right now, on this or another device
@@ -358,8 +364,9 @@ type sendInput struct {
 	Regenerate bool     `json:"regenerate"`
 	Continue   bool     `json:"continue"` // go on with the last reply, which was cut off
 	Model      string   `json:"model"`
-	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
-	Tools      *bool    `json:"tools"` // let the model use MCP tools (default: yes, if there are any)
+	Voice      bool     `json:"voice"`    // spoken conversation: keep answers short and plain
+	Research   bool     `json:"research"` // search the web, read pages and write a report (see research.go)
+	Tools      *bool    `json:"tools"`    // let the model use MCP tools (default: yes, if there are any)
 	// Picture asks for a picture instead of words. Images are then the pictures to change.
 	Picture *pictureAsk `json:"picture"`
 }
@@ -457,8 +464,9 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		_ = rc.SetWriteDeadline(time.Time{})
 	}
 
+	var um *store.Message
 	if !in.Regenerate && !in.Continue {
-		um := &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: in.Content, Images: in.Images}
+		um = &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: in.Content, Images: in.Images}
 		if err := s.St.AddMessage(um); err != nil {
 			send(event{Type: "error", Text: err.Error()})
 			return
@@ -467,10 +475,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		s.syncMessage(um, originOf(r))
 	}
 	useTools := in.Tools == nil || *in.Tools
-	s.replying.Add(1)
-	s.lastChat.Store(time.Now().Unix())
-	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, Picture: in.Picture, User: u, Origin: originOf(r)}, send); err != nil {
+	learnFrom := um
+	if in.Picture != nil {
+		learnFrom = nil // what a picture should show says nothing about the person
+	}
+	defer s.startReplying(u, c, mod, learnFrom)()
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, Research: in.Research, Picture: in.Picture, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -482,10 +492,15 @@ type replyOpts struct {
 	Voice bool
 	Tools bool
 	User  *store.User
+	// Unattended is a scheduled task: nobody is there to answer the model or to allow a tool.
+	Unattended bool
 	// Continue goes on with the chat's last reply, which was cut off, instead of writing a new one.
 	Continue bool
-	Picture  *pictureAsk // make a picture instead of writing
-	Origin   string      // the page that asked, which shows the reply itself (other devices see it live)
+	// Research searches the web, reads pages and answers with a report.
+	Research bool
+	// Picture makes a picture instead of writing. Scheduled tasks don't: they have no way to ask for one.
+	Picture *pictureAsk
+	Origin  string // the page that asked, which shows the reply itself (other devices see it live)
 }
 
 // maxToolRounds is how many times in a row a model may call tools before it has to answer.
@@ -501,6 +516,8 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o
 	write := s.writeReply
 	if o.Continue {
 		write = s.continueReply
+	} else if o.Research {
+		write = s.researchReply
 	}
 	if o.Picture != nil {
 		write = s.drawReply
@@ -583,7 +600,11 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	sources := s.chatSources(ctx, c, history, func(t string) { emit(event{Type: "status", Text: t}) })
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)
+	base = s.withMemory(base, c, o.User, runner)
 	withSources(base, sources)
+	if o.Unattended {
+		base = addUnattended(base, time.Now())
+	}
 	am := &store.Message{ChatID: c.ID, Role: "assistant", Model: mod.ID, Sources: sources}
 	if err := s.St.AddMessage(am); err != nil {
 		return nil, err
@@ -760,15 +781,17 @@ func (s *Server) nameChat(c *store.Chat, history []store.Message) {
 	}
 	// Read again: it may have been renamed, pinned or given other settings while the reply was
 	// being written, and saving the chat as it was at the start would undo that.
-	if cur, err := s.St.GetChat(c.OwnerID, c.ID); err == nil {
-		if cur.Title == "New chat" {
-			cur.Title = titleFrom(history)
-			if err := s.St.UpdateChat(cur); err != nil {
-				Logf("naming a chat: %v", err)
-			}
-		}
-		c.Title = cur.Title
+	cur, err := s.St.GetChat(c.OwnerID, c.ID)
+	if err != nil {
+		return
 	}
+	if cur.Title == "New chat" {
+		cur.Title = titleFrom(history)
+		if err := s.St.UpdateChat(cur); err != nil {
+			Logf("naming a chat: %v", err)
+		}
+	}
+	c.Title = cur.Title
 }
 
 // finishReply saves the reply as it stands.

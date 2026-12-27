@@ -42,3 +42,10 @@ func (m *Manager) LoadedContext(id string) int {
 	}
 	return 0
 }
+
+// Loaded is a model that's ready to use right now, or nil. It never loads one.
+func (m *Manager) Loaded(id string) *Runner {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.runners[id]
+}
