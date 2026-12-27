@@ -23,6 +23,17 @@
   <main>
     <div id="notice"></div>
 
+    <details class="card" id="local-card">
+      <summary><h2>📱 This phone</h2></summary>
+      <p class="hint" id="local-about">No computer needed: small models run right here, even with no internet once they’re downloaded. Uses more battery while it’s thinking. This is separate from your computer’s account and chats.</p>
+      <div id="local-status"></div>
+      <div class="row">
+        <button class="btn warm" id="local-start">Run on this phone</button>
+        <button class="btn" id="local-stop" hidden>Stop</button>
+      </div>
+      <details><summary class="hint">Show technical log</summary><pre id="local-log"></pre></details>
+    </details>
+
     <section class="card">
       <h2>🖥️ My computer</h2>
       <p class="hint">CoffeeTalk runs on your computer. This app uses it from anywhere: the same account and chats, with its AI models, tools and internet connection. Chats stay on the computer and show up here as they happen.</p>
@@ -53,17 +64,6 @@
         </form>
       </details>
     </section>
-
-    <details class="card" id="local-card">
-      <summary><h2>📱 Or run small models on this phone</h2></summary>
-      <p class="hint" id="local-about">No computer needed: small models run right here, even with no internet once they’re downloaded. Uses more battery while it’s thinking. This is separate from your computer’s account and chats.</p>
-      <div id="local-status"></div>
-      <div class="row">
-        <button class="btn warm" id="local-start">Run on this phone</button>
-        <button class="btn" id="local-stop" hidden>Stop</button>
-      </div>
-      <details><summary class="hint">Show technical log</summary><pre id="local-log"></pre></details>
-    </details>
 
     <section class="card small" id="updates">
       <h2>🔄 Updates</h2>
@@ -160,7 +160,7 @@
       </details>
       <details>
         <summary>Use the app without a computer</summary>
-        <p>Open <b>Or run small models on this phone</b> and tap <b>Run on this phone</b>. Make an account there, then download a small model. After that it works with no internet.</p>
+        <p>Open <b>This phone</b> and tap <b>Run on this phone</b>. Make an account there, then download a small model. After that it works with no internet.</p>
         <p>That account and its chats stay on this phone and are separate from your computer’s. Models use a lot of battery while they answer.</p>
       </details>
       <details>
@@ -177,7 +177,7 @@
       </details>
       <details>
         <summary>Come back to this screen</summary>
-        <p>From a chat, press the phone’s Back button until this screen shows. To see it each time you open the app, turn off <b>Open my last choice automatically</b> at the bottom.</p>
+        <p>From a chat, tap <b>Switch device</b> to open a saved computer or run CoffeeTalk on this phone. To see it each time you open the app, turn off <b>Open my last choice automatically</b> at the bottom.</p>
       </details>
       <details>
         <summary>Remove a computer or a lost phone</summary>
