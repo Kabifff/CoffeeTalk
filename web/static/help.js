@@ -34,6 +34,7 @@
           ul('**The menu** on the left has New chat, your chats and projects, and a search box. On a phone, open it with ☰.',
             '**[Models](#/models)**: download models and change their settings.',
             '**[Assistants](#/assistants)**: saved instructions, and your knowledge bases.',
+            pc && '**[Scheduled tasks](#/tasks)**, above your chats: things CoffeeTalk does by itself at set times.',
             '**[Tools](#/tools)**: let models search the web, read pages and more.',
             '**[Settings](#/settings)**: looks, language, voice, and for admins the engine, phone access, accounts, updates and folders.',
             '**[Account](#/account)**: your password, sharing, linked phones and API keys.')], 'menu sidebar navigation'),
@@ -68,7 +69,13 @@
             '**Copy** copies the message.',
             '**Branch from here** starts a new chat with everything up to that point, and leaves this one as it is.'),
           'With a mouse, the buttons show when you point at a message. The numbers under an answer show how long it took to start and how fast it was written.'], 'regenerate retry redo fork tokens speed'),
-        s('Pictures and documents', [
+        s('Opening cards', [
+          'The cards on the New chat page are ideas to start with, and different ones show every time CoffeeTalk opens. Press **Other cards** for more.',
+          ul('**Customize**, below the cards or in [Settings → Opening cards](#/settings/opening), sets when they change, how many there are, and whether pressing one sends it or puts it in the message box.',
+            '**New card** adds your own. You can also reword the included ones, turn any of them off, or a whole topic at once.',
+            'The pin keeps a card always in view.'),
+          'Your cards are the same on all your devices.'], 'suggestions ideas prompts welcome home screen shuffle'),
+        s('Attaching pictures and documents', [
           'Press the picture button by the message box to attach a file, paste one, or drop one onto the message box.',
           ul('**Pictures** need a model that can see. Those are marked 🖼 or “sees pictures”.',
             '**Documents**: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument, text, Markdown, CSV and code.',
@@ -76,6 +83,7 @@
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
             pc && 'If the button in the Android app offers only pictures, update the app.'),
           '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos, documents or a [recording](help:recordings) in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
+          pc && 'To make a picture, or change one, see [Making pictures](help:pictures).',
           'To ask about the same documents often, use a [knowledge base](help:knowledge).'], 'attach upload file image photo pdf share web page'),
         s('Finding, naming and deleting chats', [
           ul('Search with the box at the top of the menu. It looks inside messages as well as titles.',
@@ -104,8 +112,32 @@
           'When an answer stops part-way, a line under it says why. Press **Continue** and the model goes on from its last word, in the same message. The button is only on the newest answer.',
           'If the chat has filled the model’s memory completely, make room first, as above.'], 'incomplete truncated finish longest reply limit'),
         s('Temporary chats', ['On the New chat page, press the ghost button. A temporary chat isn’t listed or searchable, and it’s deleted when you leave it, or after six hours. **Keep it** saves it after all.'], 'incognito private ghost'),
+        s('What CoffeeTalk remembers', [
+          'CoffeeTalk picks up lasting facts from what you write, such as where you live, your hobbies or how you like your answers, and uses them in your other chats. You can also tell it: “Remember that I use metric units.” A line under the answer shows what it remembered or changed.',
+          'See, change, add or delete memories under [Assistants → Memory](#/assistants/memory). The switch there turns memory off and keeps the list. Deleting a chat doesn’t delete what was remembered from it.',
+          'The model looks for things to remember a few seconds after it answers, and stops if you send another message. Small models sometimes miss things or get them wrong, so look at the list now and then.',
+          'Temporary chats, chats you share with someone, and documents you attach are left out. Only you can see your memories, and other apps that use CoffeeTalk’s models don’t get them.',
+          pc && 'Scheduled tasks use your memories too, but don’t add any. Research reports don’t use them, so they don’t end up in web searches.'], 'memory remember forget facts personal about me automatic'),
         s('Tables, code, math and diagrams', ['Code has a copy button, and math and diagrams are drawn as pictures. When a model writes a web page, **Preview** runs it safely apart from your chats.'], 'mermaid svg html latex preview'),
         s('Check important answers', ['Models can be wrong and still sound sure. They also don’t know about recent events unless a [tool](help:tools) looks them up. Check anything that matters.'], 'hallucination accuracy mistakes'),
+      ] },
+
+      pc && { id: 'pictures', icon: 'brush', title: 'Making pictures', sections: [
+        s('Before you start', [
+          c.admin ? 'CoffeeTalk needs a picture model, a 5 GB download, one time only. Get it in [Settings → Pictures](#/settings/pictures). It goes on the drive that CoffeeTalk’s data folder is on. Everyone with an account can then make pictures, also from the phone app.'
+            : 'If there’s a brush by the message box, you can make pictures. If not, ask an admin to turn it on in Settings → Pictures.',
+          'It works on Windows and Linux computers. A graphics card helps a lot: without one, pictures are smaller and each can take many minutes.'], 'setup install download flux stable diffusion image generator'),
+        s('Make a picture', [
+          ol('Press the brush by the message box.',
+            'Choose a shape: square, wide or tall.',
+            'Describe the picture and send. Say what’s in it, where it is, the light, and the style, such as a photo, a watercolor or a cartoon.'),
+          '**Try again** under a picture makes another one from the same words. **Save** puts it in your downloads.',
+          'The brush stays on until you press it again, or open another chat.'], 'create draw image art generate photo save'),
+        s('Change a picture', [
+          'Press **Change it** under a picture CoffeeTalk made. For one of your own, turn on the brush and attach it. Then say what should be different, such as “make it winter” or “remove the car”, and send.',
+          'You can attach up to 4 pictures and say how to put them together. The rest of a picture can change a little too.'], 'edit image photo modify combine'),
+        s('Why the chat model stops for a while', ['The picture model and the chat model each need most of the graphics card, so they take turns. A picture waits until answers being written are finished. The chat model loads again with your next question.'], 'unload graphics card memory waiting'),
+        s('Pictures and privacy', ['Pictures are made on the computer that runs CoffeeTalk, and are kept in the chat like messages. Pictures can come out wrong, especially hands, text and faces. Ask first before you change a photo of someone else.'], 'private mistakes'),
       ] },
 
       { id: 'models', icon: 'models', title: 'Models', sections: [
@@ -237,6 +269,23 @@
         s('Lost a phone?', ['Open [Account → Signed-in devices](#/account/signed-in) on another device and sign the phone out.'], 'stolen sign out device'),
       ] },
 
+      pc && { id: 'tasks', icon: 'clock', title: 'Scheduled tasks', sections: [
+        s('Making one', [
+          'A scheduled task is something CoffeeTalk does by itself at a set time, like a summary of the weather and news every morning at 7. Each answer is a new chat.',
+          ol('Open [Scheduled tasks](#/tasks), above your chats, and press **New task**.',
+            'Write what it should do, as you would in a chat. It can’t ask you anything back, so say everything it needs, like the name of your town.',
+            'Choose when it runs, and press **Save**.',
+            'Press **Run now** to see whether you like the answer.'),
+          'New answers are marked in your chats until you open them. You can carry on the chat like any other.'], 'schedule automatic every day morning reminder timer recurring'),
+        s('What it needs', [
+          ul('**The computer on and awake**, with CoffeeTalk open or in the tray. CoffeeTalk doesn’t wake the computer up.',
+            c.admin && 'After a restart, CoffeeTalk has to be started. **Start CoffeeTalk when I sign in to Windows** in [Settings → General](#/settings/general) does that by itself.',
+            'You have to stay signed in on the computer, or open CoffeeTalk on any device once after it starts. Your tasks are encrypted, so it can’t read them before that.')], 'sleep off tray restart wake locked'),
+        s('When a time is missed', ['It runs once, as soon as it can, however many times were missed. To skip missed times instead, turn that off under **More options**. A task also waits for a chat that’s going on.'], 'late catch up skipped off'),
+        s('Tools in scheduled tasks', ['Looking up the weather or the news needs [tools](help:tools). A task only uses tools that run without asking, because you may not be there to allow one. **New task** shows which those are. Pressing **Always allow** on a tool in a chat lets your tasks use it too.'], 'web search weather news permission allow'),
+        s('Keeping old answers', ['A task keeps its newest 30 answers and deletes older ones, unless you choose another number under **More options**. Answers you pinned, shared or wrote more in are always kept. Deleting a task keeps its answers.'], 'delete history'),
+      ] },
+
       { id: 'privacy', icon: 'user', title: 'Accounts, sharing and privacy', sections: [
         s('Who can see your chats', [
           'Only you. Chats are encrypted with a key that your password opens, and not even an admin can read them.',
@@ -257,7 +306,7 @@
 
       { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
         s('Making a backup', [
-          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants and knowledge bases.',
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, opening cards and memories.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
             '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
           'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
@@ -266,7 +315,7 @@
           c.admin && pc ? 'Press **Bring back** beside a saved backup, or **Choose a file…** to pick one. This works on another computer too.' : 'Press **Choose a file…** and pick the backup. This works on another device with CoffeeTalk too.',
           'It only adds what’s missing. The chats you have now aren’t changed or removed.'], 'restore recover move new computer'),
         s('Importing one chat', ['**Choose a file…** also takes a chat saved as JSON or Markdown from **⋯ Chat options**. If you still have that chat but it has changed since, the saved one comes in beside it. Markdown holds only the text, so use JSON to keep pictures.'], 'json markdown restore'),
-        s('What isn’t in a backup', ['Downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
+        s('What isn’t in a backup', ['Scheduled tasks, downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
       ] },
 
       c.admin && pc && { id: 'updates', icon: 'refresh', title: 'Updates and folders', sections: [
@@ -343,8 +392,8 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';

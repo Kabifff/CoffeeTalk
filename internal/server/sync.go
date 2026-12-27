@@ -25,10 +25,10 @@ import (
 
 // syncEvent is one message on /api/events.
 type syncEvent struct {
-	Type    string         `json:"type"` // hello, chats, chat, message, reply, assistants, models
+	Type    string         `json:"type"` // hello, chats, chat, message, reply, assistants, cards, models, tasks, task, memory
 	ChatID  string         `json:"chatId,omitempty"`
 	Deleted bool           `json:"deleted,omitempty"`
-	Kind    string         `json:"kind,omitempty"` // reply: start, status, delta, aside, reasoning, tool, done, error
+	Kind    string         `json:"kind,omitempty"` // reply: start, status, delta, aside, reasoning, tool, done, error; task: how it went
 	Offset  int            `json:"offset"`         // delta and reasoning: where Text goes in the reply so far
 	Text    string         `json:"text,omitempty"` // the words, a status line or an error
 	Message *store.Message `json:"message,omitempty"`

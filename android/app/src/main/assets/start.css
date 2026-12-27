@@ -1,30 +1,33 @@
-/* CoffeeTalk phone start screen. SPDX-License-Identifier: AGPL-3.0-or-later */
+/* CoffeeTalk phone start screen, in the same faded colors as web/static/styles.css. SPDX-License-Identifier: AGPL-3.0-or-later */
+@font-face { font-family: "Jost"; src: url(fonts/jost-latin-wght-normal.woff2) format("woff2"); font-weight: 100 900; }
+@font-face { font-family: "Oleo Script"; src: url(fonts/oleo-script-latin-700-normal.woff2) format("woff2"); font-weight: 700; }
 :root {
-  --bg: #FFF7EA; --card: #fff; --ink: #17261A; --muted: #5C6955; --line: #F1DDB9;
-  --accent: #10A250; --river: #0091D5; --lilac: #5B4BFF; --gold: #FFB300; --orange: #FF7A00; --danger: #D92D20;
-  --brand: linear-gradient(135deg, #10A250 0%, #0091D5 58%, #5B4BFF 100%);
-  --warm: linear-gradient(135deg, #FFB300, #FF7A00);
-  --shadow: 0 1px 2px rgba(40,30,10,.06), 0 8px 24px rgba(60,40,10,.1);
+  --bg: #EFE6CD; --card: #FAF4E2; --ink: #2B2823; --muted: #625A48; --line: #CDBF94; --key: #C4B586;
+  --accent: #3F7350; --on-accent: #FFF9E8; --river: #2F6780; --gold: #DDA63F; --orange: #A5551F; --brick: #B0442F; --danger: #A83220;
+  --rays: rgba(221,166,63,.3);
+  --stripes: linear-gradient(180deg, #3E8580 0 33.4%, #DDA63F 33.4% 66.7%, #C2553A 66.7%);
+  --display: "Jost", system-ui, Roboto, sans-serif;
+  --shadow: 0 1px 0 rgba(70,52,20,.16), 0 3px 8px rgba(70,52,20,.09);
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #0D1610; --card: #172619; --ink: #F5EFDD; --muted: #A8B89E; --line: #27402D; --accent: #2FD975; --river: #3CC4FF; --danger: #FF6B5E; --shadow: 0 8px 24px rgba(0,0,0,.4); }
+  :root { --bg: #1C201D; --card: #272C27; --ink: #EFE4C6; --muted: #B8AF94; --line: #474D41; --key: #151815; --accent: #8FBF8A; --on-accent: #1A211B; --river: #86B9C9; --gold: #E0B050; --orange: #DB8B52; --brick: #E58A6E; --danger: #EB8A70; --rays: rgba(224,176,80,.12); --shadow: 0 3px 10px rgba(0,0,0,.3); }
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; }
-h1, h2 { font-family: Georgia, serif; font-style: italic; margin: 0 0 .4em; }
-.hero { background: var(--brand); color: #fff; text-align: center; padding: 2.2rem 1.2rem 1rem; position: relative; }
-.hero img { filter: drop-shadow(0 8px 18px rgba(0,0,0,.25)); }
-.hero h1 { font-size: 2.3rem; margin-top: .2em; text-shadow: 0 2px 12px rgba(0,0,0,.2); }
-.hero p { margin: 0 auto; max-width: 30em; opacity: .95; }
-.wave { width: 100%; height: 18px; margin-top: 1rem; }
-.wave path { fill: none; stroke-width: 2.2; }
+h1, h2 { font-family: var(--display); font-weight: 700; margin: 0 0 .4em; line-height: 1.2; }
+.hero { text-align: center; padding: 1.4rem 1.2rem 1.6rem; position: relative;
+  background: var(--stripes) bottom / 100% 9px no-repeat, repeating-conic-gradient(from 0deg at 50% 70%, var(--rays) 0 7.5deg, transparent 7.5deg 15deg); }
+.hero img { display: block; width: min(310px, 82%); height: auto; margin: 0 auto; }
+.hero h1 { font: 700 2.9rem/1.15 "Oleo Script", "Jost", cursive; color: var(--brick); margin: .1em 0 .15em; }
+.hero p { margin: 0 auto; max-width: 30em; }
 main { padding: 1rem; display: grid; gap: 1rem; max-width: 640px; margin: 0 auto; }
-.card { background: var(--card); border-radius: 20px; padding: 1.1rem 1.2rem; box-shadow: var(--shadow); }
+.card { background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 1.1rem 1.2rem; box-shadow: var(--shadow); }
 .hint { color: var(--muted); font-size: .9rem; }
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: .4em; border: 0; border-radius: 999px; padding: .7em 1.2em; font: inherit; font-weight: 700; cursor: pointer; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line); list-style: none; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: .4em; border: 0; border-radius: 10px; padding: .65em 1.2em; font: inherit; font-family: var(--display); font-weight: 600; cursor: pointer; background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--line), 0 3px 0 var(--key); list-style: none; }
 .btn::-webkit-details-marker { display: none; }
-.btn.primary { background: var(--brand); color: #fff; box-shadow: 0 4px 14px rgba(0,145,213,.3); }
-.btn.warm { background: var(--warm); color: #2A1600; box-shadow: 0 4px 14px rgba(255,122,0,.3); }
+.btn:active { transform: translateY(2px); }
+.btn.primary { background: var(--accent); color: var(--on-accent); box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 62%, #000); }
+.btn.warm { background: var(--gold); color: #2B2013; box-shadow: 0 3px 0 #A5741F; }
 .btn.small { padding: .4em .9em; font-size: .9rem; }
 .btn.danger { color: var(--danger); }
 .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: .6rem; }
@@ -33,10 +36,10 @@ main { padding: 1rem; display: grid; gap: 1rem; max-width: 640px; margin: 0 auto
 .server .grow { flex: 1; min-width: 0; }
 .server .url { font-size: .82rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .field { display: grid; gap: .3em; margin: .8rem 0; font-weight: 600; }
-.input { width: 100%; border: 1.5px solid var(--line); border-radius: 14px; padding: .7em .9em; font: inherit; background: var(--bg); color: var(--ink); }
+.input { width: 100%; border: 1.5px solid var(--line); border-radius: 10px; padding: .7em .9em; font: inherit; background: var(--bg); color: var(--ink); }
 .input:focus { outline: none; border-color: var(--accent); }
 details summary { cursor: pointer; }
-pre { white-space: pre-wrap; font-size: .75rem; max-height: 40vh; overflow: auto; background: #13201A; color: #DDF7D9; border-radius: 12px; padding: .8rem; }
+pre { white-space: pre-wrap; font-size: .75rem; max-height: 40vh; overflow: auto; background: #1B2A22; color: #D5E8BE; border-radius: 12px; padding: .8rem; }
 .notice { border-radius: 16px; padding: .9rem 1rem; font-weight: 600; }
 .notice.err { background: color-mix(in srgb, var(--danger) 14%, var(--card)); color: var(--danger); }
 .notice.good { background: color-mix(in srgb, var(--accent) 16%, var(--card)); color: var(--accent); }
@@ -59,7 +62,7 @@ textarea.input { resize: vertical; min-height: 6em; }
 .notice .row { margin-top: .6rem; }
 
 /* Linking and the computer list */
-.steps { background: color-mix(in srgb, #0091D5 10%, transparent); border-radius: 14px; padding: .7em .9em; margin: .8em 0; font-size: .92rem; }
+.steps { background: color-mix(in srgb, var(--river) 12%, transparent); border-radius: 14px; padding: .7em .9em; margin: .8em 0; font-size: .92rem; }
 .steps ol { margin: .4em 0 0; padding-left: 1.2em; }
 .steps li + li { margin-top: .3em; }
 .input.code { font-family: ui-monospace, monospace; letter-spacing: .12em; text-transform: uppercase; font-size: 1.15rem; }
@@ -68,8 +71,8 @@ textarea.input { resize: vertical; min-height: 6em; }
 #servers .server .grow { flex: 1 1 14em; }
 #servers .server .url { white-space: normal; }
 .state { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #bbb; margin-right: .35em; vertical-align: middle; }
-.state.ok { background: #10A250; box-shadow: 0 0 6px #10A25088; }
-.state.bad { background: #E8462E; }
+.state.ok { background: #6F9F5F; box-shadow: 0 0 6px #6F9F5F88; }
+.state.bad { background: #C2553A; }
 details.card > summary { list-style: none; cursor: pointer; }
 details.card > summary::-webkit-details-marker { display: none; }
 details.card > summary h2 { display: inline; }
@@ -77,8 +80,8 @@ details.card > summary::after { content: '▸'; float: right; opacity: .5; }
 details.card[open] > summary::after { content: '▾'; }
 
 /* Help */
-.help-open { position: absolute; top: .6rem; right: .6rem; width: 48px; height: 48px; padding: 8px; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
-.help-open:active { background: rgba(255,255,255,.2); }
+.help-open { position: absolute; top: .6rem; right: .6rem; width: 48px; height: 48px; padding: 8px; border: 0; border-radius: 50%; background: none; color: var(--ink); cursor: pointer; }
+.help-open:active { background: var(--rays); }
 .help-open svg { display: block; width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #help { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }
 #help[open] { display: flex; flex-direction: column; }

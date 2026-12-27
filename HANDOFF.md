@@ -25,8 +25,10 @@ full user-facing description.
 Goals the owner has set (keep to them):
 - Free forever: no paid tier, ads, tip jar, telemetry or usage limits; nothing that could be
   monetised.
-- Bright, saturated look in the colours of stpaulmesh.com; accent colours named after Saint Paul
-  places.
+- Atomic-age, retro-futuristic look: colourful, but in faded print colours, as if everything had
+  gone nuclear powered (see 5.5j). It replaced the bright stpaulmesh.com colours in December 2026.
+  Accent colours are still named after Saint Paul places. All artwork is our own: nothing copied
+  from the Fallout games or any other brand.
 - Everything runs on the desktop (its models, tools, internet); phone and watch are clients.
 - Plain, friendly language in the interface (no jargon where a plain phrase works).
 - No AI attribution anywhere: no "Co-Authored-By"/session links in commit messages, no AI
@@ -44,8 +46,9 @@ Goals the owner has set (keep to them):
 | `internal/mcp` | MCP client (stdio, Streamable HTTP, SSE), built-in tools (weather, calculator), one-click presets (`presets.go`), Bun/uv runtime downloads (`runtimes.go`) |
 | `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
+| `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
-| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `voice.js` |
+| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
 | `windows` | Inno Setup script, portable files |
 | `.github/workflows/build.yml` | CI: gofmt, vet (Linux + Windows), tests, `node --check` of the scripts, builds, releases |
@@ -85,9 +88,10 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/share.js web/static/recording.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
+node web/tests/cards.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
 ```
 
@@ -316,10 +320,10 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 
 ### 5.5d Backups and importing chats
 - `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
-  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants and
-  knowledge bases: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants,
+  knowledge bases, opening cards and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
-- Not in it: models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
+- Not in it: scheduled tasks, models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
   listed. The suggested folder is on the data's drive, and there's none when that's the drive Windows
   is on: backups shouldn't fill that drive up without someone choosing it. Others, and phones running
@@ -398,7 +402,115 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Any account can use it, also without tools shared with it. Voice and the watch don't offer it.
 - Tests: `research_test.go` in `internal/research` and `internal/server`.
 
-### 5.5k Recordings and meeting notes
+### 5.5i Scheduled tasks
+- A prompt that runs by itself at set times: `internal/schedule` (when), `internal/store/tasks.go`
+  (names and prompts are encrypted with the owner's key), `internal/server/api_tasks.go` (running them,
+  `/api/tasks`), and `showTasks()` / `editTask()` in app.js (`#/tasks`, above the chats in the menu).
+- `RunTasks()` looks every 10 seconds. Runs go one at a time, and wait for replies being written,
+  backups, a folder move, and up to 10 minutes for a conversation that's going on (the task may need
+  another model). `next_at` moves on before a run starts, so a run that crashes isn't repeated.
+- The computer isn't woken from sleep. Missed times become one late run, or none if the task says so.
+- A task can't be read until its owner's keys are open. The Windows app's window opens them, hidden in
+  the tray too, as long as someone is signed in there; otherwise the first contact from any device does.
+- Each run is a new chat (`chats.task_id`, and `chats.unread` until its owner opens it). A task keeps
+  its newest `keep` chats; pinned, shared and continued ones are never deleted. A run that wrote
+  nothing leaves no chat, and its error shows on the task.
+- `replyOpts.Unattended`: only tools that run without asking, up to a minute's wait for tool servers
+  that are starting, and `unattendedPrompt` with the date and time.
+- `/api/events` sends `{"type":"tasks"}` when the list changes and `{"type":"task"}` when a run ends;
+  `taskFinished()` shows it with the web page's `Notification` when the window isn't in front.
+- Not on phones running their own models: Android stops CoffeeTalk in the background.
+- Tests: `schedule_test.go`, `tasks_test.go`. Not tried on Windows: the hidden window, notifications
+  there, sleep, and a real graphics card.
+
+### 5.5j The atomic-age look
+- `web/static/styles.css` starts with every color, font and pattern as a variable, for light (old
+  paper) and dark. Use those rather than new color values. `--stripes`, `--bands`, `--formica` and
+  `--star` are the printed trim, the menu's countertop pattern and the starburst by section titles.
+  Writing on an accent color uses `--on-accent` (dark writing in the dark theme), not white.
+- Text keeps at least 4.5:1 contrast in both themes and with every accent color in `ACCENTS`
+  (`app.js`). Check that when changing a color.
+- Colors people picked before are stored in their old bright form. `faded()` in `app.js` shows
+  their faded match; `COLORS` is what can be picked now.
+- Fonts are in the app, so nothing is fetched: Jost (headings, buttons) and Oleo Script (the
+  name and greetings), in `web/static/vendor/fonts`. Reading text stays in the system font.
+- `web/static/atomic-pot.svg` is the picture on the welcome and new chat pages. The phone's start
+  screen can't use the computer's files, so `android/app/src/main/assets` has its own copies of it,
+  `icon.svg` and the fonts, and `start.css` repeats the colors.
+- The icon is `web/static/icon.svg`. The PNGs in `assets/icons`, `web/static`, `fastlane` and both
+  Android apps' `mipmap-*`, and the two `coffeetalk.ico` files, are drawn from it and from
+  `assets/icons/icon-foreground.svg` and `icon-monochrome.svg`; redraw them all when it changes.
+
+### 5.5k Opening cards
+- The cards on the New chat page. `web/static/cards.js` has the 32 included ideas in 8 topics and
+  `deal()`, which picks what to show: pinned ones first, then others by chance, none that were there
+  last time while there are enough. An idea's id must never change; choices are saved by it. New
+  ideas need rows in `i18n-strings.js` (the test checks).
+- What a person changes (when they change, how many, what pressing one does, their own cards, reworded
+  ones, ones turned off, pins) is one encrypted row per person: `internal/store/cards.go`,
+  `GET/PUT/DELETE /api/me/cards` (`null` until something is changed). Other devices hear through a
+  `cards` event. Backups include them.
+- Which cards are on screen is kept in each browser (`kp_cards_<user id>`).
+- "Every time CoffeeTalk opens" means the page loading, the window coming back from the tray (`show()`
+  in `desktop_windows.go` calls `kaffepratOpened()`), or coming back after more than 5 minutes away
+  (`catchUp()`).
+- `cardsDialog()` in app.js saves each change as it's made. Card colors are names of the variables in
+  `styles.css`, so they follow the look.
+- Tests: `cards_test.go` in `internal/store` and `internal/server`, `web/tests/cards.test.js`. Not
+  tried in the Windows app (including the tray) or the Android app.
+
+### 5.5l Memory across chats
+- `internal/server/memory.go` and `internal/store/memories.go`; the page is `showMemory()` in app.js
+  (Assistants → Memory), with the same switch in Settings → Memory. On unless the person turns it off.
+- About 4 seconds after a reply, while no chat needs a model, the model that answered (never loaded for
+  this) lists lasting facts in the person's new messages. Each fact then gets a second question: is it
+  new, known, or does it replace a line? Keep the two apart: small models that see the list while
+  looking for facts repeat it. The prompts have examples because small models find nothing without them.
+- `startReplying()` marks the model as needed. Any code that writes a reply must call it: it stops the
+  reading, which starts again afterwards.
+- The model never deletes a memory. When it could, a small one dropped things nobody asked it to.
+- Only the person's own words count: not replies (except the question a reply ends with), attached
+  documents, or other people's messages. Temporary chats and chats shared with chosen people neither
+  use nor add to memory. The APIs for other apps don't either.
+- `withMemory()` adds the memories to a chat's instructions, about a tenth of the model's context at
+  most, newest first. Facts learned in the same chat are left out, so its instructions stay the same
+  and the engine doesn't read the whole chat again.
+- Scheduled tasks use memories but add none: a prompt that runs every day would bring back what the
+  person deleted. Research reports don't use them, so nothing personal ends up in web searches, but
+  the request itself is read for facts like any message.
+- Up to 100 per person and 300 characters each, encrypted with the person's key, in backups. An admin's
+  password reset deletes them, like the chats.
+- Tests: `memory_test.go`. Also tried with llama-server and Qwen 3.5 4B and Qwen3 1.7B on a processor,
+  not on Windows with a graphics card. The 1.7B one misses facts and sometimes replaces the wrong one.
+
+### 5.5m Making and changing pictures
+- `internal/pictures` runs stable-diffusion.cpp's `sd-server` with FLUX.2 klein 4B, which both makes
+  pictures and changes attached ones. `internal/server/api_pictures.go` has the routes and
+  `drawReply()`. In app.js: `setPicture()` (the brush), `madePicture()`, `drawPictures()` (Settings).
+- An admin downloads it in Settings → Pictures: about 5 GB, to `picture-engine` and `picture-models` in
+  the data folder. The release, addresses and checksums are pinned at the top of `pictures.go`. Its web
+  API changes between releases, so try a newer one for real before changing them.
+- The Vulkan build is used for every graphics card, and falls back to the processor by itself. Then
+  pictures are 512 instead of 1024 pixels wide. Windows and Linux on x64 only.
+- Pictures and chat models take turns on the graphics card. `Make()` holds `turn` for the whole picture
+  and calls `engine.FreeCard()`, which waits for answers being written, then unloads the chat models
+  (not embedding models). A chat model that's loading calls `BeforeLoad` (`MakeRoom()`), which waits
+  for the picture and ends `sd-server`. `held` keeps the two from waiting for each other.
+- `sd-server` listens on this computer only, wants a random key, and stops after 5 minutes unused.
+  Stop asks it to cancel, and ends it when it hasn't after 3 seconds.
+- `POST /api/chats/{id}/messages` with `"picture": {"shape": "wide"}` gets a picture; the message's
+  images are the ones to change. The reply has `images` and no words, so anything that reads replies
+  has to allow for empty `content`. `buildRequest()` puts a short note in its place, and gives the
+  picture to models that can see with the next question.
+- The prompt isn't stored inside the pictures (`embed_image_metadata`).
+- What a picture should show isn't read for memory, and a scheduled task can't make pictures. A picture
+  unloads the chat model, so facts still waiting to be read from the messages just before are skipped.
+- Chat models can't ask for a picture themselves; a tool for that would be the next step.
+- Tests: `pictures_test.go` in both packages, with a stand-in engine (`picturestest`). Tried for
+  real with the published Linux build on a processor, not on Windows or with a graphics card.
+  Windows needs the Visual C++ Redistributable for it; when that's missing, the message says so.
+
+### 5.5n Recordings and meeting notes
 - Dropping, attaching or sharing a sound or video file asks what to do (`askRecording()` in app.js):
   **Write notes** or **Only the transcript**. The transcript becomes a message in a new chat, as
   `<document name="…" type="recording">` with `[4:05]` times, and the notes are the reply.

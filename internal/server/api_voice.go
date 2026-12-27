@@ -10,7 +10,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 	"github.com/Kabifff/CoffeeTalk/internal/voice"
@@ -182,9 +181,7 @@ func (s *Server) voiceAsk(r *http.Request, u *store.User, audio []byte, fields m
 		return fail(http.StatusInternalServerError, err.Error())
 	}
 	s.syncMessage(um, originOf(r)) // the watch's question shows on the phone and computer straight away
-	s.replying.Add(1)
-	s.lastChat.Store(time.Now().Unix())
-	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
+	defer s.startReplying(u, c, mod, um)()
 	am, err := s.replyTo(ctx, c, mod, replyOpts{Voice: true, Tools: true, User: u, Origin: originOf(r)}, func(event) {})
 	if err != nil {
 		return fail(http.StatusBadGateway, err.Error())

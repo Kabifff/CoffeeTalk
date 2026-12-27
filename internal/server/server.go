@@ -29,6 +29,7 @@ import (
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/pictures"
 	"github.com/Kabifff/CoffeeTalk/internal/remote"
 	"github.com/Kabifff/CoffeeTalk/internal/report"
 	"github.com/Kabifff/CoffeeTalk/internal/storage"
@@ -46,6 +47,7 @@ type Server struct {
 	Remote  *remote.Manager
 	Voice   *voice.Manager
 	Speech  *voice.Speech // natural voices
+	Pics    *pictures.Manager
 	MCP     *mcp.Manager
 	Update  *update.Manager
 	Reports *report.Manager
@@ -63,7 +65,9 @@ type Server struct {
 	asks        askResults
 	recordings  recordings // being turned into text
 	kbs         knowledgeCache
+	learn       learner         // things to remember about people (memory.go)
 	downloads   downloadTickets // backups about to be downloaded
+	tasks       taskRunner      // scheduled tasks (see api_tasks.go)
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -88,7 +92,8 @@ const sessionTTL = store.SessionDays * 24 * time.Hour
 // New builds the server. static is the web interface files.
 func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models.Manager, static fs.FS) *Server {
 	s := &Server{Opts: opts, St: st, Eng: eng, Models: mods, static: static,
-		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux(), started: time.Now().UnixNano()}
+		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux(), started: time.Now().UnixNano(), learn: learner{delay: learnDelay}}
+	s.tasks.stop = make(chan struct{})
 	s.routes()
 	return s
 }
@@ -128,6 +133,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/people", s.user(s.handlePeople))
 	m.HandleFunc("GET /api/me/history-sharing", s.user(s.handleHistorySharing))
 	m.HandleFunc("PUT /api/me/history-sharing", s.user(s.handleSetHistorySharing))
+	m.HandleFunc("GET /api/me/cards", s.user(s.handleCards))
+	m.HandleFunc("PUT /api/me/cards", s.user(s.handleSaveCards))
+	m.HandleFunc("DELETE /api/me/cards", s.user(s.handleResetCards))
 	// Chats
 	m.HandleFunc("GET /api/chats", s.user(s.handleListChats))
 	m.HandleFunc("POST /api/chats", s.user(s.handleCreateChat))
@@ -146,7 +154,15 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/chats/{id}/shares", s.user(s.handleGetShares))
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
 	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))
+	m.HandleFunc("GET /api/chats/{id}/pictures/{msg}/{n}", s.user(s.handleSavePicture))
 	m.HandleFunc("GET /api/search", s.user(s.handleSearch))
+	// What's remembered about the person asking
+	m.HandleFunc("GET /api/memory", s.user(s.handleMemory))
+	m.HandleFunc("PUT /api/memory", s.user(s.handleMemoryOn))
+	m.HandleFunc("POST /api/memory", s.user(s.handleSaveMemory))
+	m.HandleFunc("DELETE /api/memory", s.user(s.handleDeleteMemory))
+	m.HandleFunc("PUT /api/memory/{id}", s.user(s.handleSaveMemory))
+	m.HandleFunc("DELETE /api/memory/{id}", s.user(s.handleDeleteMemory))
 	// Backups and importing
 	m.HandleFunc("GET /api/backup", s.user(s.handleBackups))
 	m.HandleFunc("POST /api/backup", s.user(s.handleMakeBackup))
@@ -154,6 +170,12 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/backup/files/{name}/restore", s.user(s.handleRestoreBackup))
 	m.HandleFunc("DELETE /api/backup/files/{name}", s.user(s.handleDeleteBackup))
 	m.HandleFunc("POST /api/import", s.user(s.handleImport))
+	// Scheduled tasks
+	m.HandleFunc("GET /api/tasks", s.tasksOn(s.handleListTasks))
+	m.HandleFunc("POST /api/tasks", s.tasksOn(s.handleSaveTask))
+	m.HandleFunc("PATCH /api/tasks/{id}", s.tasksOn(s.handleSaveTask))
+	m.HandleFunc("DELETE /api/tasks/{id}", s.tasksOn(s.handleDeleteTask))
+	m.HandleFunc("POST /api/tasks/{id}/run", s.tasksOn(s.handleRunTask))
 	// Assistants
 	m.HandleFunc("GET /api/assistants", s.user(s.handleListAssistants))
 	m.HandleFunc("POST /api/assistants", s.user(s.handleSaveAssistant))
@@ -214,6 +236,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/voice/speech", s.apiUser(s.handleSpeechStatus))
 	m.HandleFunc("PUT /api/voice/speech", s.admin(s.handleSpeechSettings))
 	m.HandleFunc("POST /api/voice/speak", s.apiUser(s.handleSpeak))
+	// Making pictures: admins download what it needs, people use it in chats
+	m.HandleFunc("GET /api/pictures", s.user(s.handlePictures))
+	m.HandleFunc("POST /api/pictures/download", s.admin(s.picturesOn(s.handleGetPictures)))
+	m.HandleFunc("DELETE /api/pictures/download", s.admin(s.picturesOn(s.handleStopGettingPictures)))
+	m.HandleFunc("DELETE /api/pictures", s.admin(s.picturesOn(s.handleRemovePictures)))
 	// Tools (MCP servers): admins set them up, people use them in chats
 	m.HandleFunc("GET /api/mcp", s.admin(s.mcpOn(s.handleMCP)))
 	m.HandleFunc("PUT /api/mcp", s.admin(s.mcpOn(s.handleSaveMCP)))

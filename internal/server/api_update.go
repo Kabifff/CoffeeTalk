@@ -17,6 +17,9 @@ func (s *Server) Busy() bool {
 	if s.mover.Busy() || s.replying.Load() > 0 || s.backups.Load() > 0 || time.Since(time.Unix(s.lastChat.Load(), 0)) < 10*time.Minute {
 		return true
 	}
+	if s.Pics != nil && s.Pics.Busy() {
+		return true
+	}
 	for _, j := range s.Models.Jobs() {
 		if j.Status == "downloading" {
 			return true

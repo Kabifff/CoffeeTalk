@@ -256,8 +256,8 @@ func (s *Server) handleNewRecording(w http.ResponseWriter, r *http.Request, u *s
 			delete(l.m, rec.id)
 			l.mu.Unlock()
 		}()
-		s.replying.Add(1)
-		defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
+		// Nothing here is read for things to remember: it's what others said.
+		defer s.startReplying(u, c, nil, nil)()
 		lw.finish(s.writeRecording(ctx, rec, lw.add))
 	}()
 	writeJSON(w, http.StatusOK, map[string]any{"id": rec.id, "title": c.Title})

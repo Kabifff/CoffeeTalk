@@ -110,6 +110,10 @@ CREATE TABLE IF NOT EXISTS assistants(
   params TEXT NOT NULL DEFAULT '{}',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cards(
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS models(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
@@ -150,11 +154,39 @@ CREATE TABLE IF NOT EXISTS signin_events(
   what TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS signin_events_at ON signin_events(at);
+CREATE TABLE IF NOT EXISTS memories(
+  id TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  chat_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memories_owner ON memories(owner_id);
 CREATE TABLE IF NOT EXISTS chat_keys(
   chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   sealed TEXT NOT NULL,
   PRIMARY KEY(chat_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS scheduled_tasks(
+  id TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  project_id TEXT NOT NULL DEFAULT '',
+  tools INTEGER NOT NULL DEFAULT 1,
+  catch_up INTEGER NOT NULL DEFAULT 1,
+  keep INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  next_at INTEGER NOT NULL DEFAULT 0,
+  last_at INTEGER NOT NULL DEFAULT 0,
+  last_state TEXT NOT NULL DEFAULT '',
+  last_error TEXT NOT NULL DEFAULT '',
+  last_chat TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
 );
 `
 
@@ -205,6 +237,9 @@ func (s *Store) migrate() error {
 		// Projects and temporary chats (projects.go).
 		{"chats", "project_id", "TEXT NOT NULL DEFAULT ''"},
 		{"chats", "temporary", "INTEGER NOT NULL DEFAULT 0"},
+		// Chats that scheduled tasks made (tasks.go).
+		{"chats", "task_id", "TEXT NOT NULL DEFAULT ''"},
+		{"chats", "unread", "INTEGER NOT NULL DEFAULT 0"},
 		// How full the conversation is, and why a reply ends part-way (chats.go).
 		{"messages", "ctx_used", "INTEGER NOT NULL DEFAULT 0"},
 		{"messages", "ctx_size", "INTEGER NOT NULL DEFAULT 0"},
@@ -213,6 +248,8 @@ func (s *Store) migrate() error {
 		{"users", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp_on", "INTEGER NOT NULL DEFAULT 0"},
 		{"users", "totp_step", "INTEGER NOT NULL DEFAULT 0"},
+		// Whether someone turned memory off (memories.go).
+		{"users", "memory_off", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, a := range add {
 		var n int

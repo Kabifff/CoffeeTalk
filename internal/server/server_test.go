@@ -27,6 +27,7 @@ import (
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
 	"github.com/Kabifff/CoffeeTalk/internal/mcp/mcptest"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/pictures/picturestest"
 	"github.com/Kabifff/CoffeeTalk/internal/report"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 	"github.com/Kabifff/CoffeeTalk/internal/voice"
@@ -38,6 +39,10 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("KP_FAKE_MCP") == "1" {
 		mcptest.ServeStdio(os.Stdin, os.Stdout)
+		return
+	}
+	if picturestest.IsEngine() {
+		picturestest.Run()
 		return
 	}
 	if os.Getenv("KP_FAKE_LLAMA") == "1" {
@@ -130,6 +135,11 @@ func fakeLlama() {
 		// "show your instructions": answers with the system message, to check what a chat sends.
 		if question == "show your instructions" && req.Messages[0]["role"] == "system" {
 			reply = "INSTRUCTIONS: " + fmt.Sprint(req.Messages[0]["content"])
+		}
+		// Asked what to remember about someone (see memory_test.go).
+		if p := req.Messages[0]["content"]; p == learnPrompt || p == comparePrompt {
+			fakeLearn(w, r, question)
+			return
 		}
 		if strings.HasPrefix(question, "count") {
 			fakeCount(w, r, req.Messages, req.Max)

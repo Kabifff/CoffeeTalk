@@ -229,6 +229,10 @@ func TestLongTranscriptQuestions(t *testing.T) {
 	if notesWanted(history) != "" || notesWanted(history[:1]) == "" {
 		t.Fatal("notes are for the recording's own message")
 	}
+	// What was said in it isn't about the person who added it.
+	if got := newWords([]store.Message{{ID: 1, UserID: 1, Role: "user", Content: doc}}, 1, 0); got != "Person: "+notesRequest {
+		t.Fatalf("read for memory: %.200q", got)
+	}
 	r := &engine.Runner{Context: 4096} // no engine to ask, so sizes are guessed
 	out := fitTranscripts(context.Background(), r, history)
 	if got := out[0].Content; len(got) > 4096*3 || !strings.Contains(got, "nineteen hundred dollars") || !strings.Contains(got, "only the passages") {

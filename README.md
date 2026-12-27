@@ -1,4 +1,4 @@
-<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug whose steam is radio waves"></p>
+<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug with an atom rising from it"></p>
 
 <h1 align="center">CoffeeTalk</h1>
 
@@ -36,7 +36,7 @@
 
 **A chat over coffee.** CoffeeTalk runs free AI models entirely on hardware you own: a Windows app (installer or portable), an Android app, a Galaxy Watch app, and a server for Linux and macOS you open in a browser. It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
 
-The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
+The look is atomic-age retro-futurism in faded print colors, the logo is a coffee mug with an atom rising from it, and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
 
 > [!NOTE]
 > **Free forever.** CoffeeTalk has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. See [Free forever](#free-forever).
@@ -167,12 +167,15 @@ On Android, the app shows a temporary notification while receiving a reply from 
 Tap a group to open it.
 
 <details>
-<summary>💬&nbsp; <b>Chat</b> · streaming replies, thinking, pictures, branches, queues, temporary chats</summary>
+<summary>💬&nbsp; <b>Chat</b> · streaming replies, thinking, pictures, branches, queues, temporary chats, scheduled tasks</summary>
 
 - **Chat with free AI models** that run entirely on your hardware, with streaming replies, “thinking” view for reasoning models, picture input for models that can see, editing, retrying, search and export.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
+- **Memory:** CoffeeTalk picks up lasting facts from what you write, such as where you live or how you like your answers, and uses them in your other chats. See, change and delete them under **Assistants → Memory**, or turn it off there. Temporary chats and chats shared with someone are left out.
 - **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
+- **Opening cards** with ideas to start from, different every time CoffeeTalk opens. **Customize** them: write your own, reword or turn off the included ones, pin favorites, and choose how many there are and when they change.
 - **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
+- **Scheduled tasks:** have CoffeeTalk do something by itself at a set time, like a summary of the weather and news every morning at 7. Each answer is a new chat, marked until you open it. Runs on your computer while it's on and awake, with CoffeeTalk open or in the tray, and uses only tools that don't ask first. If the computer was off, it runs once when it's back, or skips it if you prefer.
 - **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
 - **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
 - **Branch a chat** from any message to try a different direction without losing the original.
@@ -211,6 +214,15 @@ Tap a group to open it.
 
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
 - More in [Accounts and privacy](#accounts-and-privacy).
+
+</details>
+
+<details>
+<summary>🎨&nbsp; <b>Pictures</b> · make them from a description, or change your own</summary>
+
+- **Make pictures.** Press the brush by the message box and describe what you want, square, wide or tall.
+- **Change pictures.** Attach a photo, or press **Change it** under one CoffeeTalk made, and say what should be different.
+- It all happens on your own computer, with FLUX.2 klein and stable-diffusion.cpp. An admin downloads them once in **Settings → Pictures** (about 5 GB), on Windows or Linux. A graphics card makes it much faster. The chat model is unloaded while a picture is being made.
 
 </details>
 
@@ -411,25 +423,25 @@ Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 
 ## Accounts and privacy
 
-- Chats, assistants and API keys belong to one account. Nobody else can see them, including admins.
+- Chats, assistants, memories and API keys belong to one account. Nobody else can see them, including admins.
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - CoffeeTalk only listens on the computer itself unless you turn on one of the remote options.
 
 <details>
 <summary><b>Backups and importing chats</b> · one file with everything you made</summary>
 
-- **Settings → Backup and import → Back up now** saves your chats, projects, assistants and knowledge bases in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
+- **Settings → Backup and import → Back up now** saves your chats, projects, assistants, knowledge bases, opening cards and memories in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
 - Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.
-- Not in a backup: downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
+- Not in a backup: scheduled tasks (their answers are, as chats), downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
 
 </details>
 
 <details>
 <summary><b>Encryption and passwords</b></summary>
 
-- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
+- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls, memories and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
 - Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used CoffeeTalk since it was last started, in which case nothing is lost).
 - Passwords are stored as Argon2id hashes. After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes. Each signed-in device can be signed out from **Account**, which also lists recent sign-in attempts; admins see everyone's under **Settings → Accounts**.
 
