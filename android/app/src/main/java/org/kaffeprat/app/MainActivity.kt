@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -26,7 +27,7 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.widget.CheckBox
-import android.widget.FrameLayout
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -53,6 +54,8 @@ import kotlin.concurrent.thread
  */
 class MainActivity : ComponentActivity() {
 
+    private lateinit var switchDevice: Button
+    private var connectionRequest = 0
     private lateinit var web: WebView
     private val startUrl = "https://appassets.androidplatform.net/assets/start.html"
     private val assetLoader by lazy {
@@ -81,9 +84,18 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#10A250")) }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#10A250"))
+        }
+        switchDevice = Button(this).apply {
+            isAllCaps = false
+            visibility = View.GONE
+            setOnClickListener { loadStart() }
+        }
+        root.addView(switchDevice)
         web = WebView(this)
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         // Keep the page clear of the status bar, navigation bar and keyboard.
         ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
@@ -325,10 +337,11 @@ class MainActivity : ComponentActivity() {
     /** Links this phone with a code from the computer, sets up the watch if there is one, and opens it. */
     private fun linkAndOpen(urls: List<String>, code: String, name: String) {
         loadStart("?linking=" + Uri.encode(name.ifEmpty { "your computer" }))
+        val request = ++connectionRequest
         thread(name = "kaffeprat-link") {
             val result = runCatching { Computers.link(applicationContext, urls, code, name) }
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || request != connectionRequest) return@runOnUiThread
                 result.onSuccess { i ->
                     val c = Computers.get(this, i)
                     val who = c?.optString("user")?.takeIf { it.isNotEmpty() }
@@ -354,10 +367,11 @@ class MainActivity : ComponentActivity() {
     private fun openComputer(index: Int) {
         val c = Computers.get(this, index) ?: return loadStart()
         if (!currentUrl.startsWith(startUrl)) loadStart("?connecting=" + Uri.encode(c.optString("name")))
+        val request = ++connectionRequest
         thread(name = "kaffeprat-connect") {
             val url = Computers.pick(applicationContext, index)
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
+                if (isDestroyed || request != connectionRequest) return@runOnUiThread
                 if (url == null) {
                     loadStart("?error=" + Uri.encode("Couldn't reach ${c.optString("name")} at any of its addresses. Is the computer on and awake, with CoffeeTalk running? Away from home, Tailscale or Cloudflare needs to be turned on in its Settings."))
                 } else {
@@ -502,6 +516,12 @@ class MainActivity : ComponentActivity() {
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             setReplyActive(false)
             currentUrl = url
+            switchDevice.visibility = if (url.startsWith(startUrl)) View.GONE else View.VISIBLE
+            switchDevice.text = if (url.startsWith(LocalServerService.URL_LOCAL)) {
+                "This phone · Switch device"
+            } else {
+                "Remote computer · Switch device"
+            }
         }
 
         /** The page's renderer crashed or was stopped to free memory: note it, and start the screen again. */
@@ -612,14 +632,19 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface fun connect(url: String) {
             if (!allowed() || !(url.startsWith("http://") || url.startsWith("https://"))) return
-            prefs.edit().putString("last", if (url == LocalServerService.URL_LOCAL) "local" else url).apply()
-            runOnUiThread { web.loadUrl(url) }
+            runOnUiThread {
+                connectionRequest++
+                prefs.edit().putString("last", if (url == LocalServerService.URL_LOCAL) "local" else url).apply()
+                web.loadUrl(url)
+            }
         }
 
         @JavascriptInterface fun startLocal() {
             if (!allowed()) return
-            prefs.edit().putString("last", "local").apply()
-            LocalServerService.start(this@MainActivity)
+            runOnUiThread {
+                connectionRequest++
+                LocalServerService.start(this@MainActivity)
+            }
         }
 
         @JavascriptInterface fun stopLocal() { if (allowed()) LocalServerService.stop(this@MainActivity) }

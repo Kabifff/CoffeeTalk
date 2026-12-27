@@ -51,7 +51,7 @@
       if ((s.urls || []).length > 1) info.append(el('div', 'url', s.urls.length + ' addresses: ' + s.urls.map(KIND).filter((v, j, a) => a.indexOf(v) === j).join(', ')));
       else info.append(el('div', 'url', s.url));
       const go = el('button', 'btn primary small', 'Open');
-      go.addEventListener('click', () => { notice('Connecting to ' + (s.name || 'your computer') + '…'); app.openComputer ? app.openComputer(i) : app.connect(s.url); });
+      go.addEventListener('click', () => { clearInterval(polling); notice('Connecting to ' + (s.name || 'your computer') + '…'); app.openComputer ? app.openComputer(i) : app.connect(s.url); });
       const watch = el('button', 'btn small', '⌚');
       watch.setAttribute('aria-label', 'Set up my watch for ' + (s.name || s.url));
       watch.title = 'Set up my Galaxy Watch for this computer';
@@ -94,6 +94,7 @@
     if (!url || !code) return;
     notice('Linking this phone…');
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    clearInterval(polling);
     app.linkWithCode(url, code);
   });
 
@@ -108,6 +109,7 @@
     // Whole addresses only: "10.example.com" isn't at home.
     const isPrivate = /\.ts\.net$/.test(bare) || (/^\d+(\.\d+){3}$/.test(bare) && /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|100)\./.test(bare));
     if (url.startsWith('http://') && !isPrivate && !confirm('This address isn’t encrypted (http). Only use it on networks you trust. Continue?')) return;
+    clearInterval(polling);
     app.addServer(String(f.get('name') || host), url);
     app.connect(url.replace(/\/?$/, '/'));
   });
@@ -120,7 +122,7 @@
     const box = $('#local-status');
     box.replaceChildren();
     $('#local-stop').hidden = !st.running;
-    $('#local-start').textContent = st.running ? 'Open' : 'Run on this phone';
+    $('#local-start').textContent = st.running ? 'Open on this phone' : 'Run on this phone';
     $('#local-log').textContent = app.localLog();
     if (st.error) box.append(el('div', 'notice err', st.error));
     if (st.running && !st.ready) {
@@ -141,7 +143,7 @@
     }, 700);
   }
   $('#local-start').addEventListener('click', () => { app.startLocal(); waitThenOpen(); });
-  $('#local-stop').addEventListener('click', () => { app.stopLocal(); setTimeout(drawLocal, 600); });
+  $('#local-stop').addEventListener('click', () => { clearInterval(polling); app.stopLocal(); setTimeout(drawLocal, 600); });
 
   let info = {};
   try { info = JSON.parse(app.deviceInfo()); } catch (_) { /* ignore */ }
@@ -286,7 +288,7 @@
   drawServers();
   if (!params.get('linking') && !params.get('connecting')) checkAll();
   const st = drawLocal();
-  if (st.running || params.get('local') === '1') {
+  if (info.hasEngine && params.get('local') === '1') {
     $('#local-card').open = true;
     if (!st.running) app.startLocal();
     waitThenOpen();
