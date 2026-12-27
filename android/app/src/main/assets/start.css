@@ -12,7 +12,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, Roboto, sans-serif; }
 h1, h2 { font-family: Georgia, serif; font-style: italic; margin: 0 0 .4em; }
-.hero { background: var(--brand); color: #fff; text-align: center; padding: 2.2rem 1.2rem 1rem; }
+.hero { background: var(--brand); color: #fff; text-align: center; padding: 2.2rem 1.2rem 1rem; position: relative; }
 .hero img { filter: drop-shadow(0 8px 18px rgba(0,0,0,.25)); }
 .hero h1 { font-size: 2.3rem; margin-top: .2em; text-shadow: 0 2px 12px rgba(0,0,0,.2); }
 .hero p { margin: 0 auto; max-width: 30em; opacity: .95; }
@@ -75,3 +75,19 @@ details.card > summary::-webkit-details-marker { display: none; }
 details.card > summary h2 { display: inline; }
 details.card > summary::after { content: '▸'; float: right; opacity: .5; }
 details.card[open] > summary::after { content: '▾'; }
+
+/* Help */
+.help-open { position: absolute; top: .6rem; right: .6rem; width: 48px; height: 48px; padding: 8px; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
+.help-open:active { background: rgba(255,255,255,.2); }
+.help-open svg { display: block; width: 32px; height: 32px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#help { width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh; margin: 0; padding: 0; border: 0; background: var(--bg); color: var(--ink); }
+#help[open] { display: flex; flex-direction: column; }
+.help-head { display: flex; align-items: center; justify-content: space-between; padding: .7rem 1rem; border-bottom: 1px solid var(--line); }
+.help-head h2 { margin: 0; }
+.help-list { flex: 1; overflow-y: auto; min-height: 0; padding: .6rem 1rem 2rem; }
+.help-list details { background: var(--card); border-radius: 16px; margin-top: .7rem; padding: 0 1rem; box-shadow: var(--shadow); }
+.help-list details[open] { padding-bottom: .6rem; }
+.help-list summary { padding: .85rem 0; font-weight: 700; }
+.help-list ol, .help-list ul { padding-left: 1.3em; margin: .4em 0; }
+.help-list li { margin: .4em 0; }
+.help-list p { margin: .5em 0; }

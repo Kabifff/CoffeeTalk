@@ -21,6 +21,13 @@
   const fdroid = (() => { try { return JSON.parse(app.deviceInfo()).edition === 'fdroid'; } catch (_) { return false; } })();
   if (fdroid) $('#link-watch').textContent = ' A Galaxy Watch signs in by itself: on CoffeeTalk on the watch, choose On this watch.';
 
+  // Help: the ? at the top. The phone's back button closes it (MainActivity asks kaffepratBack).
+  const help = $('#help');
+  help.querySelectorAll('[data-edition]').forEach((e) => { e.hidden = (e.dataset.edition === 'fdroid') !== fdroid; });
+  $('#help-open').addEventListener('click', () => { help.showModal(); help.querySelector('.help-list').scrollTop = 0; });
+  $('#help-close').addEventListener('click', () => help.close());
+  window.kaffepratBack = () => { if (!help.open) return false; help.close(); return true; };
+
   const KIND = (url) => (/\.ts\.net/.test(url) ? 'Tailscale' : /^https:/.test(url) ? 'Cloudflare' : /^http:\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(url) ? 'home Wi-Fi' : 'its address');
   let checked = {};
   window.kaffepratChecked = (i, r) => { checked[i] = r; drawServers(); };
