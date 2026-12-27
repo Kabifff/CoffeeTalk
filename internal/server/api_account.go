@@ -16,7 +16,7 @@ import (
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
 
-var userColors = []string{"#00A86B", "#FF8A00", "#1E88E5", "#E91E63", "#8E24AA", "#00ACC1", "#F4511E", "#7CB342", "#FDD835", "#5E35B1"}
+var userColors = []string{"#3F7350", "#B0602A", "#35708A", "#A4476A", "#7A4F7E", "#2F7470", "#B0442F", "#66742F", "#8A6A1C", "#6F5B8E"}
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	u := currentUser(r)

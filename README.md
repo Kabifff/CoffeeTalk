@@ -1,4 +1,4 @@
-<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug whose steam is radio waves"></p>
+<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug with an atom rising from it"></p>
 
 <h1 align="center">CoffeeTalk</h1>
 
@@ -36,7 +36,7 @@
 
 **A chat over coffee.** CoffeeTalk runs free AI models entirely on hardware you own: a Windows app (installer or portable), an Android app, a Galaxy Watch app, and a server for Linux and macOS you open in a browser. It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
 
-The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
+The look is atomic-age retro-futurism in faded print colors, the logo is a coffee mug with an atom rising from it, and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
 
 > [!NOTE]
 > **Free forever.** CoffeeTalk has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. See [Free forever](#free-forever).

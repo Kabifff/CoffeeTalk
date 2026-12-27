@@ -27,6 +27,7 @@ It builds on these open-source projects, each under its own license:
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices) (not bundled: downloaded when chosen) | Kristin, John and Cori (public domain), Dave, Talesyntese, Thorsten and Kerstin (CC0), Ald (Unlicense), Siwis (CC BY 4.0) | As listed |
 | [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla), with its character maps (Adobe), JBIG2 decoder (from PDFium) and OpenJPEG decoder | Reading PDF files, in `web/static/vendor/pdfjs` with their license files | Apache-2.0; character maps BSD-3-Clause; JBIG2 BSD-3-Clause; OpenJPEG BSD-2-Clause |
 | [KaTeX](https://github.com/KaTeX/KaTeX) (Khan Academy) | Drawing math in replies, with its fonts | MIT |
+| [Jost*](https://github.com/indestructible-type/Jost) (The Jost Project Authors) and [Oleo Script](https://fonts.google.com/specimen/Oleo+Script) (Soytutype) | Lettering in the app, in `web/static/vendor/fonts` and the phone app, with their license files | OFL-1.1 |
 | [highlight.js](https://github.com/highlightjs/highlight.js) | Coloring code in replies | BSD-3-Clause |
 | [Mermaid](https://github.com/mermaid-js/mermaid) | Drawing diagrams in replies | MIT |
 | [AndroidX](https://developer.android.com/jetpack/androidx) (core, activity, webkit, Compose for Wear OS, Wear Tiles) | The Android phone and watch apps | Apache-2.0 |
