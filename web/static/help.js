@@ -74,12 +74,12 @@
             '**Documents**: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument, text, Markdown, CSV and code.',
             'Scanned PDF pages have no text in them, so they go to models that can see as pictures.',
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
-            'In the Android app, the button offers pictures only. To add a document there, use Share, as below.'),
-          '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photo or document in a new chat. Then write your question and send it.',
+            pc && 'If the button in the Android app offers only pictures, update the app.'),
+          '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos or documents in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
           'To ask about the same documents often, use a [knowledge base](help:knowledge).'], 'attach upload file image photo pdf share web page'),
         s('Finding, naming and deleting chats', [
           ul('Search with the box at the top of the menu. It looks inside messages as well as titles.',
-            'Open **⋯ Chat options** in a chat to rename it, pin it, move it to a project, save it as Markdown or JSON, or delete it.',
+            'Open **⋯ Chat options** in a chat to rename it, pin it, move it to a project, save it as Markdown or JSON, or delete it. You can [bring a saved chat back](help:backup) later.',
             'Deleting a chat can’t be undone.')], 'rename pin export search history remove'),
         s('Chat options', [
           'The **⋯** button at the top of a chat changes how the model replies in that chat only:',
@@ -89,6 +89,12 @@
             '**Longest reply**, and more sampling settings for fine-tuning.',
             '**Reply format**: ordinary writing, or JSON for use in other programs. Tools are off while replies are held to JSON.'),
           'Leave a box empty to use the model’s own setting.'], 'temperature system prompt reasoning json schema top-p'),
+        s('How full a chat is', [
+          'The model reads the whole chat again for every reply, so long chats and documents fill its memory. **Chat 34% full** above the message box shows how much is used, in orange from 75% and red from 90%. It shows while the model is loaded and has replied in the chat. Press it for details.',
+          'To make room, start a new chat' + (c.admin ? ', or make **Memory for conversation** larger in the model’s settings.' : ', or ask an admin to give the model more memory for conversations.')], 'context window tokens memory limit percent'),
+        s('Continue a cut-off answer', [
+          'When an answer stops part-way, a line under it says why. Press **Continue** and the model goes on from its last word, in the same message. The button is only on the newest answer.',
+          'If the chat has filled the model’s memory completely, make room first, as above.'], 'incomplete truncated finish longest reply limit'),
         s('Temporary chats', ['On the New chat page, press the ghost button. A temporary chat isn’t listed or searchable, and it’s deleted when you leave it, or after six hours. **Keep it** saves it after all.'], 'incognito private ghost'),
         s('Tables, code, math and diagrams', ['Code has a copy button, and math and diagrams are drawn as pictures. When a model writes a web page, **Preview** runs it safely apart from your chats.'], 'mermaid svg html latex preview'),
         s('Check important answers', ['Models can be wrong and still sound sure. They also don’t know about recent events unless a [tool](help:tools) looks them up. Check anything that matters.'], 'hallucination accuracy mistakes'),
@@ -110,6 +116,13 @@
           'Press the model’s name at the top of a chat to see your models and what each one needs. Choosing one uses it for the chat, and sending a message loads it. **Load this LLM** loads it straight away.',
           'The green dot marks a model that’s loaded and ready. A large model on a slow disk can take a few minutes to load. It keeps loading if you switch to another app.',
           c.admin && 'A model stays loaded until CoffeeTalk closes. Press **Unload** above the message box or on the [Models](#/models) page to free its memory now, or choose a time under **Unload a model** in [Settings → Engine](#/settings/engine).'], 'load unload memory change select'),
+        s('“Not enough free memory”', [
+          'Before a model loads, CoffeeTalk estimates how much of the computer’s memory it needs. If too little is free, it warns you, because loading could take many minutes and slow everything down.',
+          ul('**Cancel** leaves the model alone. A message you were sending stays in the box.',
+            '**Check again** looks once more, after you’ve closed programs you aren’t using.',
+            '**Load anyway** loads it all the same.'),
+          c.admin ? 'A smaller model helps, and so does a smaller **Memory for conversation** in the model’s settings.' : 'A smaller model helps too.',
+          '“Too big for this computer” means it needs more memory than the computer has at all. The numbers are estimates, and don’t count what games use on the graphics card.'], 'warning ram too big computer fit'),
         c.admin && s('Settings for each model', [
           'Press **Settings** beside a model, on the [Models](#/models) page or in the menu at the top of a chat.',
           ul('**Memory for conversation**: how much of a chat the model can remember. More uses more memory.',
@@ -218,7 +231,21 @@
         s('Language', ['CoffeeTalk’s menus come in English, Español, Français, Norsk and Deutsch. Change it in [Settings → Look and feel](#/settings/look). Models can answer in many more languages: just ask in the one you want.'], 'translate spanish french norwegian german'),
       ] },
 
-      c.admin && pc && { id: 'updates', icon: 'refresh', title: 'Updates, folders and backups', sections: [
+      { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
+        s('Making a backup', [
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants and knowledge bases.',
+          ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
+            '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
+          'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
+          'Backups are made only when you press the button, and old ones stay until you delete them.'], 'save copy export'),
+        s('Bringing a backup back', [
+          c.admin && pc ? 'Press **Bring back** beside a saved backup, or **Choose a file…** to pick one. This works on another computer too.' : 'Press **Choose a file…** and pick the backup. This works on another device with CoffeeTalk too.',
+          'It only adds what’s missing. The chats you have now aren’t changed or removed.'], 'restore recover move new computer'),
+        s('Importing one chat', ['**Choose a file…** also takes a chat saved as JSON or Markdown from **⋯ Chat options**. If you still have that chat but it has changed since, the saved one comes in beside it. Markdown holds only the text, so use JSON to keep pictures.'], 'json markdown restore'),
+        s('What isn’t in a backup', ['Downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
+      ] },
+
+      c.admin && pc && { id: 'updates', icon: 'refresh', title: 'Updates and folders', sections: [
         s('Updating', [
           'Open [Settings → Updates](#/settings/updates) and press **Check for updates**. Nothing updates by itself unless you turn it on there; you can choose separately whether to check, download and install automatically.',
           'Your chats, accounts and models stay as they are. The Android app has its own Updates card on its start screen, and the F-Droid version is updated by F-Droid.'], 'new version upgrade automatic'),
@@ -226,7 +253,7 @@
           c.portable ? 'This is the portable version. It keeps its folder choices in `portable.txt` beside `CoffeeTalk.exe`, so it can run from a USB stick. To move it to another computer, quit CoffeeTalk and copy the whole folder, plus the data folder if you keep that somewhere else.'
             : 'CoffeeTalk has a program folder, a data folder for chats, accounts and models, and one for temporary files.',
           '[Settings → Folders](#/settings/folders) shows them and can move each one. Moving your data copies it and keeps the old copy until you delete it.'], 'data directory location move drive disk space usb'),
-        s('Making a backup', ['Quit CoffeeTalk from the tray, then copy the data folder shown in [Settings → Folders](#/settings/folders) to another drive. `coffeetalk.db` holds accounts and chats, and the `models` folder can be downloaded again. You still need your password to open the chats in a copy.'], 'restore copy save'),
+        s('Copying everything', ['A [backup](help:backup) holds one person’s chats. To keep everyone’s accounts, chats and settings, quit CoffeeTalk from the tray, then copy the data folder shown in [Settings → Folders](#/settings/folders) to another drive. The `models` folder inside it can be downloaded again.'], 'whole computer database'),
         s('Freeing up space', [
           ul('Delete models you don’t use on the [Models](#/models) page. They’re by far the largest files.',
             'Press **Empty temporary files** in [Settings → Folders](#/settings/folders).')], 'disk full storage delete'),
@@ -254,12 +281,15 @@
             pc && 'Close games and other programs that use the graphics card.',
             pc && c.admin && 'Check in [Settings → Engine](#/settings/engine) that your graphics card says **Runs models**.')], 'speed lag performance waiting'),
         s('A model won’t load', [
-          ul('It may be too big for the memory you have. Try a smaller one.',
+          ul('It may be too big for the memory you have. Close other programs, or try a smaller one. See [“Not enough free memory”](help:models).',
             c.admin && 'In the model’s settings, make **Memory for conversation** smaller, or lower **Layers on the graphics card**.',
             c.admin && 'Open **Engine output** in the model’s settings to see what went wrong.',
             c.admin && pc && 'Update the engine in [Settings → Engine](#/settings/engine). New models often need a new engine.',
             'If loading makes no progress for five minutes, CoffeeTalk stops it and shows what the engine said.')], 'error crash stuck memory failed'),
-        s('The model forgets or stops partway', ['Long chats can fill the model’s conversation memory. Start a new chat, or make **Memory for conversation** larger in the model’s settings. If replies are cut short, check that **Longest reply** is empty in **⋯ Chat options**.'], 'cut off truncated context limit incomplete'),
+        s('The model forgets or stops partway', [
+          'Press **Continue** under the answer to go on with it. The line beside it says why it stopped.',
+          ul('**It reached the longest reply**: empty **Longest reply** in **⋯ Chat options**' + (c.admin ? ', and check it in the model’s settings.' : '.'),
+            '**The chat has filled the model’s memory**: start a new chat' + (c.admin ? ', or make **Memory for conversation** larger in the model’s settings.' : '.'))], 'cut off truncated context limit incomplete full'),
         s('The answers are poor', ['Ask more exactly, and say what form you want the answer in. Try a larger model, or turn on **Use the model’s usual thinking mode** in **⋯ Chat options** for hard questions.'], 'wrong bad quality'),
         s('It says a picture can’t be read', ['Choose a model that can see pictures, marked 🖼.'], 'image vision'),
         s('A download stopped', ['Press **Try again** beside it on the [Models](#/models) page. Check that the drive has room and that the internet works. Some models on Hugging Face need you to accept a license there first, and then a Hugging Face token in [Settings → General](#/settings/general).'], 'failed paused resume token gated'),
@@ -290,7 +320,7 @@
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
     const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';

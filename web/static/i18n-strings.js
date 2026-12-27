@@ -59,7 +59,7 @@ Object.assign(window.KP_STRINGS, {
   'Assistants and projects': ['Asistentes y proyectos', 'Assistants et projets', 'Assistenter og prosjekter', 'Assistenten und Projekte'],
   'Accounts, sharing and privacy': ['Cuentas, compartir y privacidad', 'Comptes, partage et confidentialité', 'Kontoer, deling og personvern', 'Konten, Teilen und Datenschutz'],
   'Looks and language': ['Apariencia e idioma', 'Apparence et langue', 'Utseende og språk', 'Aussehen und Sprache'],
-  'Updates, folders and backups': ['Actualizaciones, carpetas y copias', 'Mises à jour, dossiers et sauvegardes', 'Oppdateringer, mapper og sikkerhetskopi', 'Updates, Ordner und Sicherungen'],
+  'Updates and folders': ['Actualizaciones y carpetas', 'Mises à jour et dossiers', 'Oppdateringer og mapper', 'Updates und Ordner'],
   'Using other apps with CoffeeTalk': ['Usar otras apps con CoffeeTalk', 'Utiliser d’autres apps avec CoffeeTalk', 'Bruke andre apper med CoffeeTalk', 'Andere Apps mit CoffeeTalk nutzen'],
   'All topics': ['Todos los temas', 'Tous les sujets', 'Alle emner', 'Alle Themen'],
   'Help topics': ['Temas de ayuda', 'Sujets d’aide', 'Hjelpeemner', 'Hilfethemen'],
