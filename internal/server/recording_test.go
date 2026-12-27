@@ -114,7 +114,7 @@ func TestRecording(t *testing.T) {
 	if len(msgs) != 2 || msgs[0].Content != want {
 		t.Fatalf("transcript: %d messages, %q", len(msgs), msgs[0].Content)
 	}
-	if a := msgs[1].Content; msgs[1].Role != "assistant" || !strings.Contains(a, "## To-do") || !strings.Contains(a, "[2:00] Ryan orders the lumber by Friday.") {
+	if a := msgs[1].Content; msgs[1].Role != "assistant" || !strings.Contains(a, "[2:00] Ryan orders the lumber by Friday.") || !strings.HasSuffix(a, "\n\n## To-do\n- **Task** from the transcript of a recording, with the time each paragraph starts") {
 		t.Fatalf("notes: %q", a)
 	}
 	if code := chris.piece(rec, 2, 240, "Too late."); code != http.StatusGone {
@@ -132,7 +132,7 @@ func TestRecording(t *testing.T) {
 	}
 	chris.do("POST", "/api/recordings/"+rec+"/end", map[string]any{"pieces": 6}, nil)
 	msgs = finished(long)
-	if a := msgs[len(msgs)-1].Content; !strings.Contains(a, "notes on each part of a long recording") || !strings.Contains(a, "Part 2:\n- Read part 2 of ") || strings.Contains(a, "And so on") {
+	if a := msgs[len(msgs)-1].Content; !strings.Contains(a, "notes on each part of a long recording") || !strings.Contains(a, "Part 2:\n- Read part 2 of ") || strings.Contains(a, "And so on") || !strings.Contains(a, "\n\n## To-do\n- **All the tasks** ") || strings.HasSuffix(a, " 0") {
 		t.Fatalf("notes on a long one: %q", a)
 	}
 

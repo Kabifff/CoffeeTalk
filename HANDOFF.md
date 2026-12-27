@@ -377,7 +377,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
 
-### 5.5i Recordings and meeting notes
+### 5.5k Recordings and meeting notes
 - Dropping, attaching or sharing a sound or video file asks what to do (`askRecording()` in app.js):
   **Write notes** or **Only the transcript**. The transcript becomes a message in a new chat, as
   `<document name="…" type="recording">` with `[4:05]` times, and the notes are the reply.
@@ -390,15 +390,17 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   in the temporary folder, encrypted with a key kept in memory, and are deleted once written down.
   After the last one the page can close: it's a job like a reply, with Stop and live progress on
   every device. Quitting CoffeeTalk ends it, keeping the text so far.
-- Notes (`notes.go`): a transcript that doesn't fit the model's memory is read a part at a time
+- Notes (`notes.go`): the model is asked for the summary and main points first and for the to-do list
+  on its own after, as small models miss most tasks when asked for everything at once. The transcript
+  comes before the question, so the engine reads it only once. One too long is read a part at a time
   first. `notesRequest`, the sentence under the transcript, is what makes a reply notes, so Try again
   works; don't change it without keeping the old one. The headings are asked for in English.
 - Later questions about a transcript that doesn't fit get only its best-matching passages
   (`fitTranscripts`).
 - Not done: recording inside the app, and telling speakers apart (needs another model).
-- Tests: `recording_test.go`, `SharesTest`. Also tried with whisper.cpp and a small Qwen model on a
-  Linux processor, with 15 kinds of sound and video file and a real two-hour meeting. Not tried in the Windows app,
-  with a graphics card, or on a real phone.
+- Tests: `recording_test.go`, `SharesTest`. Also tried with whisper.cpp and small Qwen and Gemma
+  models on a Linux processor, with 15 kinds of sound and video file and a real two-hour meeting. Not
+  tried in the Windows app, with a graphics card, or on a real phone.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

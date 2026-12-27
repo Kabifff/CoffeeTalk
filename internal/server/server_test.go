@@ -109,8 +109,16 @@ func fakeLlama() {
 		lastMsg := req.Messages[len(req.Messages)-1]
 		last := fmt.Sprint(lastMsg["content"])
 		reply := "You said: " + last
-		if strings.HasPrefix(last, "Below is part ") { // see TestRecording
-			reply = "- Read " + strings.Join(strings.Fields(last)[2:6], " ")
+		if strings.HasPrefix(last, "Here is ") { // notes on a recording; see TestRecording
+			about, _, _ := strings.Cut(strings.TrimPrefix(last, "Here is "), ".")
+			switch {
+			case strings.Contains(last, "Make a to-do list"):
+				reply = "## To-do\n- **Task** from " + about + "\n- Nothing to do came up"
+			case strings.HasPrefix(about, "part "):
+				reply = "- Read " + about
+			case strings.Contains(last, "Make one to-do list"):
+				reply = "- **All the tasks** " + strconv.Itoa(strings.Count(last, "**Task**"))
+			}
 		}
 		// Exercise templates that return thinking or tool calls but no answer.
 		var question string
