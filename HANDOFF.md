@@ -47,7 +47,7 @@ Goals the owner has set (keep to them):
 | `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
-| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `voice.js` |
+| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
 | `windows` | Inno Setup script, portable files |
 | `.github/workflows/build.yml` | CI: gofmt, vet (Linux + Windows), tests, `node --check` of the scripts, builds, releases |
@@ -87,9 +87,10 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/share.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
+node web/tests/cards.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
 ```
 
@@ -318,8 +319,8 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 
 ### 5.5d Backups and importing chats
 - `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
-  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants and
-  knowledge bases: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants,
+  knowledge bases and opening cards: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
 - Not in it: models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
@@ -417,6 +418,24 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The icon is `web/static/icon.svg`. The PNGs in `assets/icons`, `web/static`, `fastlane` and both
   Android apps' `mipmap-*`, and the two `coffeetalk.ico` files, are drawn from it and from
   `assets/icons/icon-foreground.svg` and `icon-monochrome.svg`; redraw them all when it changes.
+
+### 5.5k Opening cards
+- The cards on the New chat page. `web/static/cards.js` has the 32 included ideas in 8 topics and
+  `deal()`, which picks what to show: pinned ones first, then others by chance, none that were there
+  last time while there are enough. An idea's id must never change; choices are saved by it. New
+  ideas need rows in `i18n-strings.js` (the test checks).
+- What a person changes (when they change, how many, what pressing one does, their own cards, reworded
+  ones, ones turned off, pins) is one encrypted row per person: `internal/store/cards.go`,
+  `GET/PUT/DELETE /api/me/cards` (`null` until something is changed). Other devices hear through a
+  `cards` event. Backups include them.
+- Which cards are on screen is kept in each browser (`kp_cards_<user id>`).
+- "Every time CoffeeTalk opens" means the page loading, the window coming back from the tray (`show()`
+  in `desktop_windows.go` calls `kaffepratOpened()`), or coming back after more than 5 minutes away
+  (`catchUp()`).
+- `cardsDialog()` in app.js saves each change as it's made. Card colors are names of the variables in
+  `styles.css`, so they follow the look.
+- Tests: `cards_test.go` in `internal/store` and `internal/server`, `web/tests/cards.test.js`. Not
+  tried in the Windows app (including the tray) or the Android app.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

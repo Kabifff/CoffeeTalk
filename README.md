@@ -172,6 +172,7 @@ Tap a group to open it.
 - **Chat with free AI models** that run entirely on your hardware, with streaming replies, “thinking” view for reasoning models, picture input for models that can see, editing, retrying, search and export.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
+- **Opening cards** with ideas to start from, different every time CoffeeTalk opens. **Customize** them: write your own, reword or turn off the included ones, pin favorites, and choose how many there are and when they change.
 - **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
 - **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
 - **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
@@ -417,7 +418,7 @@ Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 <details>
 <summary><b>Backups and importing chats</b> · one file with everything you made</summary>
 
-- **Settings → Backup and import → Back up now** saves your chats, projects, assistants and knowledge bases in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
+- **Settings → Backup and import → Back up now** saves your chats, projects, assistants, knowledge bases and opening cards in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
 - Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.

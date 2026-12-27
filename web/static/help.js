@@ -68,6 +68,12 @@
             '**Copy** copies the message.',
             '**Branch from here** starts a new chat with everything up to that point, and leaves this one as it is.'),
           'With a mouse, the buttons show when you point at a message. The numbers under an answer show how long it took to start and how fast it was written.'], 'regenerate retry redo fork tokens speed'),
+        s('Opening cards', [
+          'The cards on the New chat page are ideas to start with, and different ones show every time CoffeeTalk opens. Press **Other cards** for more.',
+          ul('**Customize**, below the cards or in [Settings → Opening cards](#/settings/opening), sets when they change, how many there are, and whether pressing one sends it or puts it in the message box.',
+            '**New card** adds your own. You can also reword the included ones, turn any of them off, or a whole topic at once.',
+            'The pin keeps a card always in view.'),
+          'Your cards are the same on all your devices.'], 'suggestions ideas prompts welcome home screen shuffle'),
         s('Pictures and documents', [
           'Press the picture button by the message box to attach a file, paste one, or drop one onto the message box.',
           ul('**Pictures** need a model that can see. Those are marked 🖼 or “sees pictures”.',
@@ -241,7 +247,7 @@
 
       { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
         s('Making a backup', [
-          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants and knowledge bases.',
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases and opening cards.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
             '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
           'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
@@ -328,7 +334,7 @@
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
     const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/opening', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';
