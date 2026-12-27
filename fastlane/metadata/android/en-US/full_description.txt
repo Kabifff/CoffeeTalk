@@ -12,6 +12,7 @@ This app is the phone side of CoffeeTalk. Use it two ways:
 <li>Chat with free AI models, with streaming replies, a "thinking" view for reasoning models, pictures for models that can see, editing, retrying, search and export</li>
 <li>One-click downloads from a catalog of free models, plus search across Hugging Face for any GGUF model</li>
 <li>Chat about documents (PDF, text, Markdown, code, CSV, Word, OpenDocument, PowerPoint) and keep knowledge bases with cited answers</li>
+<li>Share a web page, photo or document from any app straight into a chat</li>
 <li>Assistants, projects, temporary chats, branching and per-chat reply settings</li>
 <li>Talk to it: say "Hey CoffeeTalk", dictate, or have a spoken back-and-forth, with speech recognition by whisper.cpp on your own devices</li>
 <li>Tools (MCP) that let models search the web, read pages and more, set up on your computer</li>

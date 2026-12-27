@@ -192,6 +192,17 @@ func (s *Server) handleDeleteModel(w http.ResponseWriter, r *http.Request, u *st
 	ok(w)
 }
 
+// handleModelFit says whether a model fits in the memory that's free now, for the warning before
+// loading one that doesn't. It's only advice: loading works either way.
+func (s *Server) handleModelFit(w http.ResponseWriter, r *http.Request, u *store.User) {
+	m, err := s.St.GetModel(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "model not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, s.Eng.Fit(m))
+}
+
 // handleLoadModel loads a model and answers once it's ready. Like a reply (see jobs.go), the load
 // belongs to the computer: it carries on when the page that asked goes away (the phone app
 // switching to another app, a window minimized, a dropped connection, a proxy giving up on a long

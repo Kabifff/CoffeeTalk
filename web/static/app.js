@@ -362,6 +362,7 @@
     await loadBasics();
     renderShell();
     route();
+    window.KaffepratApp?.shareReady?.();
     startSync();
     startWakeWord();
     setTimeout(() => updateNotice().catch(() => {}), 1500);
@@ -800,7 +801,7 @@
         act.replaceChildren(state.user.isAdmin ? h('button', { class: 'btn small', 'aria-label': tr('Settings for {0}', m.name), onclick: () => { d.close(); modelSettings(m); } }, icon('gear'), tr('Settings')) : '', ...(now.loading ? [h('span', { class: 'pill river' }, loadingText(now.loading)),
           state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : '']
           : now.loaded ? [h('span', { class: 'pill' }, icon('check'), tr('Loaded'))]
-            : [h('button', { class: 'btn small primary', disabled: replyBusy(), title: replyBusy() ? tr('Wait for the reply to finish first') : '', onclick: () => { choose(m); loadModel(m, true); } }, icon('play'), tr('Load this LLM'))]));
+            : [h('button', { class: 'btn small primary', disabled: replyBusy(), title: replyBusy() ? tr('Wait for the reply to finish first') : '', onclick: safe(async () => { d.close(); if (await okToLoad(m)) { onChange(m.id); loadModel(m, true); } }) }, icon('play'), tr('Load this LLM'))]));
       };
       return { el, draw };
     };
@@ -874,7 +875,7 @@
     const want = state.models.find((m) => m.id === currentModelId()) || chatModels()[0];
     const loading = want.loading ? want : chatModels().find((m) => m.loading);
     const loaded = chatModels().filter((m) => m.loaded);
-    const load = () => h('button', { class: 'btn small primary', onclick: () => loadModel(want, false) }, icon('play'), tr('Load {0}', want.name));
+    const load = () => h('button', { class: 'btn small primary', onclick: safe(async () => { if (await okToLoad(want)) loadModel(want, false); }) }, icon('play'), tr('Load {0}', want.name));
     const unload = (m) => h('button', { class: 'btn small', onclick: safe(async (e) => {
       e.target.disabled = true;
       await api('POST', '/api/models/' + m.id + '/unload');
@@ -933,13 +934,62 @@
       h('span', { class: 'grow' }, m.cut === 'full' ? 'Cut off: this chat has filled the model’s memory.' : 'Cut off: it reached the longest reply that’s set for this chat or model.'),
       state.chat && state.chat.access >= 2 ? [
         m.cut === 'full' && model ? h('button', { class: 'btn small', onclick: () => fullnessDialog(model) }, 'Make room') : null,
-        h('button', { class: 'btn small primary', onclick: () => { if (!replyBusy()) sendMessage('', [], true, { continueOf: m }); } }, icon('play'), 'Continue')] : null);
+        h('button', { class: 'btn small primary', onclick: () => continueReply(m) }, icon('play'), 'Continue')] : null);
+  }
+  async function continueReply(m) {
+    const id = state.chat?.id;
+    if (replyBusy() || !(await okToSend()) || replyBusy() || state.chat?.id !== id) return;
+    sendMessage('', [], true, { continueOf: m });
   }
   // A reply that's being continued is written again from its first word: take the old one away.
   function dropMessage(id) {
     if (!state.messages.some((m) => m.id === id)) return;
     state.messages = state.messages.filter((m) => m.id !== id);
     $('#msgs')?.querySelector('.msg[data-id="' + id + '"]')?.remove();
+  }
+  // Before a model loads: asks what to do when there isn't enough free memory for it, because then
+  // loading can take many minutes and slows the whole computer down. True when it may load. Never
+  // in the way: if the computer can't say in a few seconds, it loads as usual.
+  let checkingFit = false;
+  const fitQuiet = () => { try { return JSON.parse(localStorage.getItem('kp_fitQuiet')) || []; } catch (_) { return []; } };
+  async function okToLoad(m) {
+    if (checkingFit) return false; // pressed twice: the first one is still asking
+    m = state.models.find((x) => x.id === m.id) || m;
+    if (m.loaded || m.loading || fitQuiet().includes(m.id)) return true;
+    checkingFit = true;
+    try {
+      for (;;) {
+        const fit = await Promise.race([api('GET', '/api/models/' + m.id + '/fit').catch(() => null), new Promise((r) => setTimeout(r, 3000))]);
+        if (!fit || fit.fits) return true;
+        const answer = await fitDialog(m, fit);
+        if (answer !== 'again') return answer === 'load';
+      }
+    } finally { checkingFit = false; }
+  }
+  // The same for sending a message, which loads the chosen model.
+  const okToSend = async () => { const m = state.models.find((x) => x.id === currentModelId()); return !m || okToLoad(m); };
+  function fitDialog(m, fit) {
+    return new Promise((resolve) => {
+      let answer = '';
+      const quiet = h('input', { type: 'checkbox' });
+      const end = (a) => () => { answer = a; d.close(); };
+      const need = fmtBytes(fit.need), longTalk = !fit.tooBig && settingsOf(m).ctx > 8192;
+      const d = dialog(h('h2', {}, tr(fit.tooBig ? '{0} is too big for this computer' : 'Not enough free memory for {0}', m.name)),
+        h('p', {}, fit.card ? tr('It needs about {0} of the computer’s memory, besides {1} on the graphics card.', need, fmtBytes(fit.card)) : tr('It needs about {0} of the computer’s memory.', need), ' ',
+          fit.tooBig ? tr('The computer has {0} in all.', fmtBytes(fit.total)) : tr('Only {0} is free right now.', fmtBytes(fit.free))),
+        h('p', {}, fit.tooBig ? 'It may not load at all, or be very slow. A smaller model will work much better.'
+          : 'Loading it anyway can take many minutes and slow everything else down. Close programs you aren’t using on the computer running CoffeeTalk, then check again, or choose a smaller model.'),
+        longTalk ? h('p', {}, 'A smaller “Memory for conversation” in its settings helps too.') : null,
+        h('label', { class: 'row', style: { gap: '.5rem', margin: '0 0 1rem' } }, quiet, h('span', {}, 'Don’t warn me about this model again')),
+        h('div', { class: 'row end', style: { flexWrap: 'wrap' } },
+          h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+          fit.tooBig ? null : h('button', { class: 'btn', onclick: end('again') }, 'Check again'),
+          h('button', { class: 'btn primary', onclick: end('load') }, 'Load anyway')));
+      d.addEventListener('close', () => {
+        if (answer === 'load' && quiet.checked) localStorage.setItem('kp_fitQuiet', JSON.stringify([...new Set([...fitQuiet(), m.id])]));
+        resolve(answer);
+      });
+    });
   }
   // Loads a model. The computer goes on loading it when this page goes away meanwhile (the phone
   // app in the background, a dropped connection, a proxy giving up on a long wait), so when the
@@ -1037,7 +1087,7 @@
         : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
         : proj ? 'A new chat in this project. It uses the project’s instructions and files.'
         : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : kbNames ? tr('This chat looks things up in {0}.', kbNames) : 'What are we brewing up today?'),
-      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: () => startChat(tr(s.p), []) }, h('b', {}, s.t), s.p))),
+      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: safe(async () => { if (await okToSend()) startChat(tr(s.p), []); }) }, h('b', {}, s.t), s.p))),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
     main.replaceChildren(topbar(tr('New chat'), pick, tempBtn), body, composer(false));
@@ -1063,11 +1113,14 @@
       ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
         h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×'))));
-    const submit = () => {
+    const submit = async () => {
+      const nothing = () => !ta.value.trim() && !state.attachments.length && !state.docs.length;
+      if (replyBusy() && nothing()) { stopReply(); return; }
+      if (nothing()) return;
+      // Asked before the box is emptied, so the message is still there when the answer is no.
+      const chat = state.chat;
+      if (!replyBusy() && (!(await okToSend()) || state.chat !== chat || nothing())) return;
       let text = ta.value.trim();
-      const empty = !text && !state.attachments.length && !state.docs.length;
-      if (replyBusy() && empty) { stopReply(); return; }
-      if (empty) return;
       if (state.docs.length) text = state.docs.map(docBlock).join('\n\n') + (text ? '\n\n' + text : '');
       const imgs = state.attachments.slice();
       ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
@@ -1130,6 +1183,7 @@
         fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
+    wrap._drawAttach = drawAttach;
     setTimeout(() => { drawQueue(); setSendButton(); }, 0); // also sends what's queued, if the chat is free
     return wrap;
   }
@@ -1416,7 +1470,57 @@
       URL.revokeObjectURL(url);
       done();
     };
+    img.onerror = () => { URL.revokeObjectURL(url); toast(tr('Couldn’t open the picture {0}.', file.name), 'err'); };
     img.src = url;
+  }
+  // ---------- shared from other apps (the Android app's Share menu; see share.js) ----------
+  // It goes in a new chat, unless something is already waiting in the message box: then it joins it.
+  // Nothing is sent until the person sends it.
+  const sharesTaken = new Set();
+  window.kaffepratShared = (share) => {
+    if (!state.user || !$('#shell') || sharesTaken.has(share.id)) return;
+    sharesTaken.add(share.id);
+    addShared(share).catch((e) => toast(e.message, 'err')).finally(() => window.KaffepratApp.shareDone(share.id));
+  };
+  async function addShared(share) {
+    const box = () => $('.composer textarea');
+    const home = !location.hash || location.hash === '#/';
+    const busy = box() && (state.chat?.temporary || box().value.trim() || state.attachments.length || state.docs.length);
+    if (!busy && !(home && box())) {
+      state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false;
+      history.pushState(null, '', '#/');
+      route();
+    }
+    closeNav();
+    const type = (text) => {
+      const ta = box();
+      if (!ta) return;
+      ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/, '\n') : '') + text;
+      ta.dispatchEvent(new Event('input'));
+    };
+    const attached = () => { $('.composer-wrap')?._drawAttach?.(); setSendButton(); };
+    let pictures = false;
+    for (const it of share.items) {
+      if (it.kind === 'text') { type(it.text); continue; }
+      if (it.kind === 'page') {
+        const page = await KPShare.page(it).catch(() => null);
+        if (page) {
+          const name = tr('{0} (web page)', (page.title || new URL(it.text).host).replace(/\s+/g, ' ').slice(0, 80));
+          addFile(new File([it.text + '\n\n' + page.text], name, { type: 'text/plain' }), attached);
+        } else {
+          // Its link is in the words shared with it, if there are any.
+          if (!share.items.some((x) => x.kind === 'text')) type(it.text);
+          toast('Couldn’t read that page, so only its link was added.', 'err');
+        }
+        continue;
+      }
+      if (it.error) { toast(tr(it.error === 'big' ? '{0} is too big to add.' : 'Couldn’t read {0}.', it.name), 'err'); continue; }
+      const file = await KPShare.file(it).catch(() => null);
+      if (!file) { toast(tr('Couldn’t read {0}.', it.name), 'err'); continue; }
+      pictures ||= file.type.startsWith('image/');
+      addFile(file, attached);
+    }
+    if (pictures && state.models.length && !modelSees()) toast('This model can’t see pictures. Pick one that can at the top.', 'err');
   }
   function drawToolsButton() {
     const b = $('#tools-btn');
@@ -1763,7 +1867,7 @@
     const mine = m.role === 'user' && m.userId === state.user.id;
     if (m.role === 'user') {
       return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
-        h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author)),
+        h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author || tr('Someone else'))),
         h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), messageBody(m.content)),
         state.chat && !state.streaming ? h('div', { class: 'tools' },
           state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
@@ -1822,7 +1926,7 @@
 
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
-    if (text === null) return;
+    if (text === null || !(await okToSend())) return;
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
@@ -1840,6 +1944,7 @@
     } catch (e) { toast(e.message, 'err'); }
   }
   async function regenerate(m) {
+    if (!(await okToSend())) return;
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
@@ -2754,9 +2859,10 @@
         state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Stop')) : null]
       : m.loaded ? (state.user.isAdmin ? h('button', { class: 'btn small', onclick: safe(async (e) => { e.target.disabled = true; await api('POST', '/api/models/' + m.id + '/unload'); await pollModels(true); }) }, tr('Unload')) : null)
         : h('button', { class: 'btn small', onclick: safe(async (e) => {
-          e.target.disabled = true;
+          const b = e.currentTarget;
+          b.disabled = true;
           // The load goes on in the background; the list shows how it's going.
-          loadModel(m, true);
+          if (await okToLoad(m)) loadModel(m, true); else b.disabled = false;
         }) }, icon('play'), 'Load'),
       state.user.isAdmin ? h('button', { class: 'btn small', onclick: () => modelSettings(m) }, icon('gear'), 'Settings') : null,
       state.user.isAdmin ? h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.name), onclick: safe(async () => {
@@ -3600,6 +3706,7 @@
           ['The first question after opening CoffeeTalk or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
           [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
           [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
+          ['On an Android phone, tap Share in another app and choose CoffeeTalk to put a web page, photo or document in a new chat.'],
           ['Attach PDFs like any document. Scanned pages go to the model as pictures when it can see (🖼).'],
           [link('#/assistants/knowledge', 'Knowledge bases'), ' hold your own documents. Choose one for a chat with the book button by the message box: answers cite the passages they used, like [1], and tapping a number shows the passage.'],
           ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
@@ -3697,6 +3804,7 @@
       h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
         state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Press F1 any time for Help.')),
     ];
+    kids.push(sectionTitle('Backup and import'), h('div', { id: 'backup-box' }));
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
       kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
@@ -3713,6 +3821,7 @@
     page('Settings', ...kids);
     if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
     drawReports().catch(() => {});
+    safe(drawBackup)();
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
       every(2000, safe(drawUpdates));
@@ -3907,6 +4016,114 @@
       }) }, icon('trash'), 'Empty temporary files') : null));
 
     box.replaceChildren(h('div', { class: 'card folders' }, ...kids, h('div', { class: 'folder-part' }, ...progKids), h('div', { class: 'folder-part' }, ...dataKids), h('div', { class: 'folder-part' }, ...tempKids)));
+  }
+
+  // ---------- backups, and importing chats ----------
+  async function drawBackup() {
+    const b = await api('GET', '/api/backup');
+    const box = $('#backup-box');
+    if (!box) return;
+    const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+    const again = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
+    const againField = field('Type it again', again);
+    againField.hidden = true;
+    pw.addEventListener('input', () => { againField.hidden = !pw.value; });
+    const f = b.canFolder ? folderInput(b.folder, 'For example D:\\CoffeeTalk backups', 'Choose where to keep backups') : null;
+    const make = (btn, folder) => working(btn, 'Backing up…', async () => {
+      if (pw.value && pw.value !== again.value) { again.focus(); throw new Error(tr('The two passwords aren’t the same.')); }
+      const r = await api('POST', '/api/backup', { password: pw.value, folder });
+      if (r.url) { saveLink(r.url); return; }
+      toast(tr('Saved a backup with {0}', plural(r.counts.chats, '1 chat', '{0} chats')) + (r.counts.locked ? '. ' + tr('Left out because they’re locked: {0}', r.counts.locked) : ''), r.counts.locked ? 'err' : 'good');
+      await drawBackup();
+    });
+    const toFolder = f && h('button', { class: 'btn primary', onclick: () => { const to = f.input.value.trim(); if (to) make(toFolder, to); else f.input.focus(); } }, 'Back up now');
+    const download = h('button', { class: 'btn' + (f ? '' : ' primary'), onclick: () => make(download, '') }, icon('down'), 'Download to this device');
+    const files = b.files || [];
+    const list = files.length ? h('div', { class: 'list', style: { marginTop: '1rem' } }, files.map((x) => {
+      const back = h('button', { class: 'btn small', onclick: () => bringBack(back, x.locked, (password) => api('POST', '/api/backup/files/' + encodeURIComponent(x.name) + '/restore', { password })) }, 'Bring back');
+      return h('div', { class: 'list-row' }, icon(x.locked ? 'key' : 'file'),
+        h('div', { class: 'grow' }, h('b', {}, new Date(x.at * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
+          h('div', { class: 'sub' }, fmtBytes(x.size) + (x.locked ? ' · ' + tr('has a password') : ''))),
+        back,
+        h('button', { class: 'btn small danger', 'aria-label': tr('Delete this backup'), title: tr('Delete this backup'), onclick: safe(async () => {
+          if (!(await confirmDialog('Delete this backup?', 'Your chats in CoffeeTalk stay. This can’t be undone.', 'Delete', true))) return;
+          await api('DELETE', '/api/backup/files/' + encodeURIComponent(x.name)); await drawBackup();
+        }) }, icon('trash')));
+    })) : null;
+    const pick = h('input', { type: 'file', accept: '.zip,.ctbackup,.json,.md', hidden: true });
+    const choose = h('button', { class: 'btn', onclick: () => pick.click() }, icon('file'), 'Choose a file…');
+    pick.addEventListener('change', async () => {
+      const file = pick.files[0];
+      pick.value = '';
+      if (!file) return;
+      const locked = (await file.slice(0, 8).text()) === 'CTBACKUP';
+      bringBack(choose, locked, (password) => sendFile(file, password));
+    });
+    box.replaceChildren(h('div', { class: 'card folders' },
+      h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants and knowledge bases in one file. Downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
+        field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
+        h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
+      h('div', { class: 'folder-part' }, h('h3', {}, 'Bring back or import'),
+        h('p', { class: 'hint' }, 'Pick a backup, or one chat saved as JSON or Markdown. This only adds what’s missing: the chats you have now aren’t changed or removed.'),
+        choose, pick)));
+  }
+  // Runs fn while its button says what's happening.
+  async function working(btn, text, fn) {
+    const was = [...btn.childNodes];
+    btn.disabled = true;
+    btn.replaceChildren(tr(text));
+    try { await safe(fn)(); } finally { btn.disabled = false; btn.replaceChildren(...was); }
+  }
+  function saveLink(url) {
+    const link = h('a', { href: url, download: '' });
+    document.body.append(link); link.click(); link.remove();
+  }
+  async function sendFile(file, password) {
+    let res;
+    try {
+      res = await fetch('/api/import', { method: 'POST', credentials: 'same-origin', body: file,
+        headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId, 'Content-Type': 'application/octet-stream', 'X-Backup-Password': encodeURIComponent(password) } });
+    } catch (_) { throw new Error(tr('Couldn’t send that file to CoffeeTalk.')); }
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) throw new ApiError((data && data.error) || res.statusText, res.status);
+    return data;
+  }
+  function askPassword(wrong) {
+    return new Promise((resolve) => {
+      const input = h('input', { class: 'input', type: 'password', autocomplete: 'off' });
+      let result = null;
+      const d = dialog(h('form', { onsubmit: (e) => { e.preventDefault(); result = input.value; d.close(); } }, h('h2', {}, 'This backup has a password'),
+        field('Password', input, wrong ? 'That password doesn’t open it. Try again.' : null),
+        h('div', { class: 'row end' }, h('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'btn primary' }, 'Open'))));
+      d.addEventListener('close', () => resolve(result));
+      input.focus();
+    });
+  }
+  // Brings back a backup or a chat. send(password) does it and answers what was added.
+  function bringBack(btn, locked, send) {
+    return working(btn, 'Bringing back…', async () => {
+      let r;
+      for (let wrong = false; !r; wrong = true) {
+        const password = locked ? await askPassword(wrong) : '';
+        if (password === null) return;
+        try { r = await send(password); } catch (e) { if (!locked || e.status !== 423) throw e; }
+      }
+      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
+      if (r.chatId) {
+        toast(r.chats.added ? 'Chat imported' : 'You already have that chat', 'good');
+        location.hash = '#/c/' + r.chatId;
+        return;
+      }
+      const all = [r.chats, r.projects, r.assistants, r.knowledge];
+      const failed = all.reduce((n, x) => n + x.failed, 0);
+      const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases')].filter(Boolean);
+      const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
+        lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
+        h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));
+    });
   }
 
   // The portable version's first run: where should the program, data and temporary files go?

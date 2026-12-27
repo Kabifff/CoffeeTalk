@@ -199,6 +199,7 @@ Tap a group to open it.
 <summary>📚&nbsp; <b>Documents and knowledge</b> · attachments, knowledge bases with citations</summary>
 
 - **Chat about documents:** attach or drop in PDF, text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them. Scanned PDF pages go to models that can see as pictures.
+- **Share from other Android apps:** open a web page, photo or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question.
 - **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
 
 </details>
@@ -411,6 +412,17 @@ Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 - Chats, assistants and API keys belong to one account. Nobody else can see them, including admins.
 - To share, open a chat → share button → pick people and whether they can reply. Or, under **Account → Share all my chats**, let someone read everything.
 - CoffeeTalk only listens on the computer itself unless you turn on one of the remote options.
+
+<details>
+<summary><b>Backups and importing chats</b> · one file with everything you made</summary>
+
+- **Settings → Backup and import → Back up now** saves your chats, projects, assistants and knowledge bases in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
+- Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
+- **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
+- A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.
+- Not in a backup: downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
+
+</details>
 
 <details>
 <summary><b>Encryption and passwords</b></summary>

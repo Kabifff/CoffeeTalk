@@ -6,15 +6,18 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -69,7 +72,7 @@ class MainActivity : ComponentActivity() {
         if (granted) web.evaluateJavascript("window.kaffepratMicGranted && kaffepratMicGranted()", null)
     }
 
-    private val pickImages = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         fileCallback?.onReceiveValue(uris.toTypedArray())
         fileCallback = null
     }
@@ -89,6 +92,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
+        current = this
         voice = Voice(this) { js -> runOnUiThread { if (!isDestroyed) web.evaluateJavascript(js, null) } }
         CookieManager.getInstance().setAcceptCookie(true)
         web.settings.apply {
@@ -109,10 +113,13 @@ class MainActivity : ComponentActivity() {
             override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                pickImages.launch("image/*")
+                // Android can't filter by ".ctbackup" and the like, so those show every file.
+                val pictures = params?.acceptTypes.orEmpty().all { it.isEmpty() || it.startsWith("image/") }
+                pickFiles.launch(if (pictures) "image/*" else "*/*")
                 return true
             }
         }
+        web.setDownloadListener { url, userAgent, disposition, type, _ -> saveDownload(url, userAgent, disposition, type) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -132,16 +139,20 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) askAboutCrashes()
         if (savedInstanceState == null && intent?.action == Updater.ACTION_INSTALL) installUpdate()
         // Only the first time: a link's code works once, and the screen can be made again later.
-        if (savedInstanceState != null || !handleLink(intent)) {
-            val last = prefs.getString("last", "") ?: ""
-            val auto = prefs.getBoolean("auto", true)
-            val computer = if (last.startsWith("http")) Computers.indexOf(this, last) else -1
-            when {
-                auto && last == "local" -> loadStart("?local=1")
-                auto && computer >= 0 -> openComputer(computer)
-                auto && last.isNotEmpty() -> web.loadUrl(last)
-                else -> loadStart()
-            }
+        if (savedInstanceState == null) handleShare(intent)
+        if (savedInstanceState != null || !handleLink(intent)) openLast()
+    }
+
+    /** Opens the last computer used (or this phone), or the start screen to pick one. */
+    private fun openLast() {
+        val last = prefs.getString("last", "") ?: ""
+        val auto = prefs.getBoolean("auto", true)
+        val computer = if (last.startsWith("http")) Computers.indexOf(this, last) else -1
+        when {
+            auto && last == "local" -> loadStart("?local=1")
+            auto && computer >= 0 -> openComputer(computer)
+            auto && last.isNotEmpty() -> web.loadUrl(last)
+            else -> loadStart()
         }
     }
 
@@ -168,6 +179,30 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript("window.kaffepratPaused && kaffepratPaused()", null)
         // A quiet update would kill the process in the middle of a reply.
         if (!replying) Updater.onAppHidden(this)
+    }
+
+    /** Saves a file the page offers (a backup, an exported chat) in Downloads, signed in like the page. */
+    private fun saveDownload(url: String, userAgent: String?, disposition: String?, type: String?) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        val name = URLUtil.guessFileName(url, disposition, type)
+        runCatching {
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setMimeType(type)
+                .addRequestHeader("User-Agent", userAgent ?: "")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            if (Build.VERSION.SDK_INT >= 29) {
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            } else { // Android 9 wants a permission for the shared folder
+                request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+            }
+            getSystemService(DownloadManager::class.java).enqueue(request)
+        }.onSuccess {
+            Toast.makeText(this, "Saving $name", Toast.LENGTH_LONG).show()
+        }.onFailure {
+            Toast.makeText(this, "Couldn't save $name", Toast.LENGTH_LONG).show()
+        }
     }
 
     private var updateAfterPermission = false
@@ -198,6 +233,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        if (current === this) current = null
         setReplyActive(false)
         voice.close()
         (web.parent as? ViewGroup)?.removeView(web)
@@ -208,7 +244,59 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Updater.ACTION_INSTALL) installUpdate()
+        if (handleShare(intent) && currentUrl.startsWith(startUrl)) openLast()
         handleLink(intent)
+    }
+
+    // ---- the Share menu: see Shares.kt ----
+
+    /** Something sent from another app's Share menu: read it, then hand it to the page. */
+    private fun handleShare(intent: Intent?): Boolean {
+        // Opened again from the recent apps list, Android repeats the old share.
+        if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return false
+        val sent = Shares.read(this, intent)
+        if (sent == null) {
+            Toast.makeText(this, "CoffeeTalk can't use what was shared.", Toast.LENGTH_LONG).show()
+            return false
+        }
+        val link = sent.files.isEmpty() && Shares.linkIn(sent.text) != null
+        Toast.makeText(this, when {
+            sent.files.size > Shares.MAX_FILES -> "Adding the first ${Shares.MAX_FILES} files to a chat…"
+            link -> "Reading the page…"
+            else -> "Adding it to a chat…"
+        }, Toast.LENGTH_SHORT).show()
+        val agent = WebSettings.getDefaultUserAgent(this)
+        thread(name = "kaffeprat-share") {
+            Shares.prepare(applicationContext, sent, agent)
+            runOnUiThread { current?.takeIf { !it.isDestroyed }?.giveShares() }
+        }
+        return true
+    }
+
+    /**
+     * Gives what was shared to the page now showing. It goes to the page itself, not through the
+     * bridge, as pages a model wrote (shown in a frame) can reach the bridge too. A page that isn't
+     * ready (still loading, or not signed in) asks with shareReady() when it is.
+     */
+    private fun giveShares() {
+        if (!trusted()) return
+        Shares.all().forEach { web.evaluateJavascript("window.kaffepratShared && kaffepratShared(${it.toJson()})", null) }
+        checkTakesShares()
+    }
+
+    /**
+     * The page comes from the computer, whose CoffeeTalk may be older than this app and know nothing
+     * of shares: say so. (#app is on CoffeeTalk's page, not on an error page or Cloudflare's sign-in.)
+     */
+    private fun checkTakesShares() {
+        val page = currentUrl
+        if (isDestroyed || page.startsWith(startUrl) || Shares.all().isEmpty() || !trusted()) return
+        web.evaluateJavascript("document.readyState === 'complete' && !!document.getElementById('app') && !window.kaffepratShared") { r ->
+            if (r != "true" || isDestroyed || currentUrl != page) return@evaluateJavascript
+            Shares.all().forEach { Shares.done(it.id) }
+            Toast.makeText(this, "Update CoffeeTalk on the computer to share things to it.", Toast.LENGTH_LONG).show()
+        }
     }
 
     /**
@@ -362,6 +450,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         /** The crash question is asked once each time the app starts. */
         @Volatile private var askedThisRun = false
+
+        /** The screen now open, for shares that finish reading after it was made again. */
+        @Volatile private var current: MainActivity? = null
     }
 
     private fun addServer(name: String, url: String) = Computers.add(this, name, url)
@@ -370,9 +461,29 @@ class MainActivity : ComponentActivity() {
         if (!isDestroyed) web.evaluateJavascript("window.$fn && $fn($json)", null)
     }
 
+    /** Your own CoffeeTalk: the start page, the server on this phone, or a computer you saved. */
+    private fun trusted(): Boolean {
+        if (currentUrl.startsWith(startUrl)) return true
+        val host = runCatching { Uri.parse(currentUrl).host }.getOrNull() ?: return false
+        if (host == "127.0.0.1" || host == "localhost") return true
+        if (Computers.indexOf(this, currentUrl) >= 0) return true
+        return prefs.getString("last", "")?.let { Uri.parse(it).host == host } == true
+    }
+
     private inner class Client : WebViewClientCompat() {
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-            assetLoader.shouldInterceptRequest(request.url)
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            val path = request.url.path ?: ""
+            if (path.startsWith(Shares.PATH)) {
+                // Never asked of the computer, even when the copy is gone.
+                val item = if (trusted()) Shares.open(path) else null
+                val data = runCatching { item?.file?.inputStream() }.getOrNull()
+                    ?: return WebResourceResponse("text/plain", "utf-8", 404, "Not found", emptyMap(), "".byteInputStream())
+                return WebResourceResponse("application/octet-stream", null, 200, "OK", mapOf("Cache-Control" to "no-store"), data)
+            }
+            return assetLoader.shouldInterceptRequest(request.url)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) = checkTakesShares()
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url
@@ -420,14 +531,11 @@ class MainActivity : ComponentActivity() {
     private inner class Bridge {
         private fun allowed() = currentUrl.startsWith(startUrl)
 
-        /** Your own CoffeeTalk: the start page, the server on this phone, or a computer you saved. */
-        private fun trusted(): Boolean {
-            if (allowed()) return true
-            val host = runCatching { Uri.parse(currentUrl).host }.getOrNull() ?: return false
-            if (host == "127.0.0.1" || host == "localhost") return true
-            if (Computers.indexOf(this@MainActivity, currentUrl) >= 0) return true
-            return prefs.getString("last", "")?.let { Uri.parse(it).host == host } == true
-        }
+        /** The page is ready for things sent from other apps' Share menu. */
+        @JavascriptInterface fun shareReady() = runOnUiThread { if (!isDestroyed) giveShares() }
+
+        /** The page has put it in a chat, or the person doesn't want it. */
+        @JavascriptInterface fun shareDone(id: String) { if (trusted()) Shares.done(id) }
 
         @JavascriptInterface fun replyActive(active: Boolean) {
             val page = currentUrl

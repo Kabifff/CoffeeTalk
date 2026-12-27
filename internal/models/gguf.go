@@ -30,9 +30,10 @@ type GGUFInfo struct {
 	Layers       int64    `json:"layers,omitempty"`
 	Heads        int64    `json:"heads,omitempty"`
 	KVHeads      int64    `json:"kvHeads,omitempty"`
-	KeyLength    int64    `json:"keyLength,omitempty"`   // size of each attention head, when the file says
-	Experts      int64    `json:"experts,omitempty"`     // mixture-of-experts models only
-	ExpertsUsed  int64    `json:"expertsUsed,omitempty"` // experts used for each word
+	KeyLength    int64    `json:"keyLength,omitempty"`     // size of each attention head, when the file says
+	Sliding      int64    `json:"slidingWindow,omitempty"` // most layers remember only this many tokens
+	Experts      int64    `json:"experts,omitempty"`       // mixture-of-experts models only
+	ExpertsUsed  int64    `json:"expertsUsed,omitempty"`   // experts used for each word
 	ChatTemplate string   `json:"chatTemplate,omitempty"`
 	Tools        bool     `json:"tools"`    // its chat template knows how to call tools
 	Thinking     bool     `json:"thinking"` // it can think before answering
@@ -215,6 +216,7 @@ func readGGUF(path string, meta bool) (GGUFInfo, error) {
 	info.Heads = num(a + ".attention.head_count")
 	info.KVHeads = num(a + ".attention.head_count_kv")
 	info.KeyLength = num(a + ".attention.key_length")
+	info.Sliding = num(a + ".attention.sliding_window")
 	info.Experts = num(a + ".expert_count")
 	info.ExpertsUsed = num(a + ".expert_used_count")
 	info.Tokenizer = str("tokenizer.ggml.model")

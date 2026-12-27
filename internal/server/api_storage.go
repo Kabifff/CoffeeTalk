@@ -261,6 +261,9 @@ func (s *Server) movingBlocked() string {
 	if s.replying.Load() > 0 {
 		return "wait until the reply being written is finished"
 	}
+	if s.backups.Load() > 0 {
+		return "wait until the backup is finished"
+	}
 	for _, j := range s.Models.Jobs() {
 		if j.Status == "downloading" {
 			return "wait until model downloads finish"

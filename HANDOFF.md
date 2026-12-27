@@ -292,6 +292,19 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Only settings that change how the engine starts unload the model (`ModelSettings.SameLoad()`).
 - Tests: `TestModelReplyDefaults`, `TestModelSettingsReload`.
 
+### 5.5b3 Warning before a model that won't fit in memory
+- `Manager.Fit()` (`internal/engine/memory.go`, `GET /api/models/{id}/fit`) estimates what a model takes
+  on the graphics cards and in the computer's memory, and compares the second with what's free now.
+  Models it would replace count as gone. When it can't tell, it says the model fits.
+- The cards count in full, less 1.5 GB each: how much of them other programs use isn't checked,
+  because asking the engine can take many seconds.
+- `okToLoad()` in app.js asks before the Load buttons, sending, editing or trying again load a model:
+  Cancel (a message stays in the box), Check again, or Load anyway. "Don't warn me about this model again" is
+  kept in the browser. Voice, the watch and other apps' API requests load without asking.
+- `proc.Memory()` is the smaller of free memory and what Windows can still promise (its commit limit).
+- Tests: `memory_test.go` in `internal/engine` and `internal/proc`, `TestModelFit`. Not tried on
+  Windows with a real graphics card.
+
 ### 5.5c Answering "Let the model use this tool?"
 - `askApproval()` in `internal/server/api_tools.go` lists a call as waiting before the question goes
   out. The other way round, a quick answer got "that tool isn't waiting anymore" and was lost.
@@ -299,7 +312,41 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   accepted. If an answer doesn't arrive, the buttons work again.
 - Test: `TestToolAnswerStraightAway`.
 
-### 5.5d How full a chat is, and Continue
+### 5.5d Backups and importing chats
+- `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
+  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants and
+  knowledge bases: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
+- Not in it: models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
+- Admins save to a folder on the computer (`backup.folder`), where only their own backups are
+  listed. The suggested folder is on the data's drive, and there's none when that's the drive Windows
+  is on: backups shouldn't fill that drive up without someone choosing it. Others, and phones running
+  their own models, download. The password waits in memory (`downloadTickets`), never in a link.
+- `POST /api/import` takes a backup, or a chat as JSON or Markdown, by looking at the file. It only
+  adds: things keep their IDs, and what's already there is left alone. A single chat that has changed
+  since comes in as a copy. An ID that belongs to someone else here gets another, always the same one.
+- Import files are untrusted: `importMessages()` drops roles, pictures and authors that don't fit.
+  A new column on chats or messages must be added to `ImportChat()` too, or backups lose it.
+- Moving folders and installing updates wait for a backup, and the other way round (`backups`).
+- The Android app saves downloads with `saveDownload()`; before, "Save as JSON" did nothing there.
+- Tests: `backup_test.go`.
+
+### 5.5e Share to CoffeeTalk on Android
+- CoffeeTalk is in Android's Share menu for web pages, pictures, documents and text (the
+  `SEND`/`SEND_MULTIPLE` filter in `AndroidManifest.xml`; up to 10 files). It opens the last computer
+  used and puts what was shared in a new chat, or in the message box when something is already
+  waiting there. The person still writes and sends the message.
+- `Shares.kt` copies and reads it at once, then keeps it until a page takes it: `shareReady()` from
+  the page → `kaffepratShared({id, items})` → the page fetches `/kaffeprat-shared/<id>/<n>` (answered
+  by the app, never asked of the computer) → `shareDone(id)`. The start screen shows what's waiting.
+- The phone reads shared web pages itself, so there's no address-fetching route on the computer to
+  misuse. `web/static/share.js` picks the words out of the HTML. Pages that need signing in, or are
+  drawn by scripts, give too few words, and only the link is added.
+- Pictures are made smaller on the phone, which also turns HEIC into JPEG.
+- The computer has to have this version too; with an older one the app says to update it.
+- Test: `./gradlew :app:testDebugUnitTest` (`SharesTest`).
+
+### 5.5f How full a chat is, and Continue
 - Every reply keeps how much of the model's memory it used (`ctxUsed` of `ctxSize` tokens, from
   llama-server's `timings`: `cache_n + prompt_n + predicted_n`) and why it ends part-way
   (`cut`: `limit` or `full`, from `finish_reason: "length"`). New columns in `messages`.
@@ -359,8 +406,8 @@ Roughly in order of value. File pointers are where the work would go.
    Sentry, Slack's official server) need it. `internal/mcp/http.go` gets a 401 with
    `WWW-Authenticate: resource_metadata=…`; add a flow that opens the browser and stores tokens
    per server (encrypted like chats).
-2. *(Done: see 5.5d.)* Context usage meter.
-3. *(Done: see 5.5d.)* Continue a cut-off reply.
+2. *(Done: see 5.5f.)* Context usage meter.
+3. *(Done: see 5.5f.)* Continue a cut-off reply.
 4. **Developer logs** (LM Studio's Developer tab, `lms log stream`): a ring buffer of API
    requests (time, path, model, key name, status, duration, tokens) in a middleware around
    `/v1`, `/api/v0`, Ollama paths; an admin page and `coffeetalk log`.
@@ -370,14 +417,11 @@ Roughly in order of value. File pointers are where the work would go.
 6. **Make a smaller copy** (quantize, like `ollama create --quantize`): ship `llama-quantize`
    from the llama.cpp release with the engine (`internal/engine`), and add a button in model
    settings that writes a new GGUF and registers it.
-7. **Load guardrails** (LM Studio refuses models that clearly won't fit): estimate memory from
-   `GGUFInfo` (weights + KV cache for the context) against free VRAM/RAM before `Ensure`, and
-   warn instead of thrashing.
+7. *(Done: see 5.5b3.)* Load guardrails.
 8. **`keep_alive` durations** on the Ollama API (only `0` is handled now): map "10m", "-1" etc. to
    the runner's `idle` (`compat.go`, `engine.Runner.idle`).
-9. **Import chats** (LM Studio conversation JSON, Open WebUI exports, CoffeeTalk's own
-   `export?format=json`): add `POST /api/chats/import`; chats are encrypted per person (see
-   `store/vault.go`), so go through the normal message-saving path.
+9. **Import chats from other apps** (LM Studio conversation JSON, Open WebUI exports): CoffeeTalk's own
+   work (see 5.5d). Turn theirs into a `savedChat` in `importFile()`.
 10. **Port and network settings in the UI** (LM Studio's server port, "serve on local network"):
     today the port is `--listen`; remote access has the network switches.
 11. **Draft model suggestions** for speculative decoding: list installed models of the same

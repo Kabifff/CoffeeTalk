@@ -303,19 +303,19 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, u *store.U
 	if c == nil {
 		return
 	}
-	msgs, err := s.St.Messages(c.ID)
+	saved, err := s.savedChat(c, u.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't read the chat: "+err.Error())
 		return
 	}
 	if r.URL.Query().Get("format") == "json" {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+safeName(c.Title)+`.json"`)
-		writeJSON(w, http.StatusOK, map[string]any{"chat": c, "messages": msgs})
+		writeJSON(w, http.StatusOK, saved)
 		return
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", c.Title)
-	for _, m := range msgs {
+	for _, m := range saved.Messages {
 		who := "You"
 		if m.Role == "assistant" {
 			who = "Assistant"

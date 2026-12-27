@@ -6,6 +6,7 @@ package models
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
@@ -50,18 +51,23 @@ func TraitsOf(m store.Model, info GGUFInfo, ctx int) Traits {
 	return t
 }
 
-// talkBytes estimates the memory a conversation takes (the KV cache, 16 bits per number). Models
-// that keep less than this, like those with a sliding window, need a little less.
+// talkBytes is TalkBytes for a conversation of up to NeedTokens.
 func talkBytes(i GGUFInfo, ctx int) int64 {
-	if i.Heads <= 0 {
-		return 0
-	}
 	tokens := int64(NeedTokens)
 	if ctx > 0 {
 		tokens = min(tokens, int64(ctx))
 	}
 	if i.Context > 0 {
 		tokens = min(tokens, i.Context)
+	}
+	return TalkBytes(i, tokens)
+}
+
+// TalkBytes estimates the memory a conversation of this many tokens takes (the KV cache, 16 bits
+// per number).
+func TalkBytes(i GGUFInfo, tokens int64) int64 {
+	if i.Heads <= 0 {
+		return 0
 	}
 	kv := i.KVHeads
 	if kv <= 0 {
@@ -71,5 +77,13 @@ func talkBytes(i GGUFInfo, ctx int) int64 {
 	if key <= 0 {
 		key = i.Embedding / i.Heads
 	}
+	if tokens > NeedTokens && (i.Sliding > 0 || mixedMemory.MatchString(i.Arch)) {
+		// Only some of its layers remember a long conversation in full, about one in four or less.
+		tokens = NeedTokens + (tokens-NeedTokens)/4
+	}
 	return tokens * i.Layers * kv * key * 2 * 2 // keys and values, two bytes each
 }
+
+// mixedMemory are the kinds of model where most layers keep a short summary of the conversation
+// instead of all of it.
+var mixedMemory = regexp.MustCompile(`^(qwen35|qwen3next|nemotron_h|jamba|falcon-h1|granitehybrid|lfm2|mamba|rwkv)`)
