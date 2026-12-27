@@ -538,11 +538,16 @@ func (r *researcher) notes(size int) string {
 	return b.String()
 }
 
-const reportPrompt = "Write a research report that answers the request, using only the numbered notes from web pages. " +
+const reportPrompt = "Write a research report in Markdown that answers the request, using only the numbered notes from web pages. " +
 	"Start with the answer in a short paragraph, without a heading. Then explain it under a few clear headings, with a table where it helps to compare things. " +
-	"After each statement, cite the notes it comes from by number, like [2] or [1, 4]. Give numbers and dates as the notes do. " +
+	"End every sentence that uses the notes with their numbers in square brackets: [2], or [1, 4] for two of them. Give numbers and dates as the notes do. " +
 	"Say where sources disagree, are old, or have something to sell, and end with what the notes couldn't answer. Never make up facts or sources. " +
 	"Don't write a list of sources; it's added afterwards. Write in the language of the request."
+
+// reportReminder comes last, after the notes, where small models take most notice of it.
+const reportReminder = "Write the report now. Cite the notes by number, like [2], in every sentence that uses them, and check that no two statements contradict each other."
+
+// No example sentences in these prompts: a small model copied one into its report as if it were a fact.
 
 // write has the model write the report, as an ordinary reply in the chat would be.
 func (r *researcher) write(ctx context.Context, c *store.Chat, history []store.Message, say func(string)) error {
@@ -568,7 +573,7 @@ func (r *researcher) write(ctx context.Context, c *store.Chat, history []store.M
 	looped := false
 	for share := 0.6; ; share /= 2 {
 		body["messages"] = []map[string]any{{"role": "system", "content": system},
-			{"role": "user", "content": r.notes(r.room(share)) + "\n\n" + request}}
+			{"role": "user", "content": r.notes(r.room(share)) + "\n\n" + request + "\n\n" + reportReminder}}
 		streamCtx, end := context.WithCancel(ctx)
 		var written strings.Builder
 		var guard loopGuard
@@ -650,6 +655,9 @@ func sourceList(report string, sources []store.Source) string {
 		}
 		if b.Len() == 0 {
 			b.WriteString("\n\n### Sources\n\n")
+			if !some {
+				b.WriteString("The report doesn’t say which page each statement comes from. These are the pages that were read:\n\n")
+			}
 		}
 		fmt.Fprintf(&b, "- [%d] [%s](<%s>)", s.N, markdownText(s.Doc), strings.NewReplacer("<", "%3C", ">", "%3E", " ", "%20", "\n", "", "\\", "%5C").Replace(s.URL))
 		if s.Where != "" {

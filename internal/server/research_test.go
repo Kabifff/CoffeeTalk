@@ -182,6 +182,13 @@ func TestStopResearch(t *testing.T) {
 	}
 }
 
+func TestSourceListWithoutCitations(t *testing.T) {
+	list := sourceList("Nothing cited, not even [7].", []store.Source{{N: 1, Doc: "A | b", URL: "https://a.example/<x>"}, {N: 2, Doc: "B", URL: "https://b.example/"}})
+	if !strings.Contains(list, "doesn’t say which page") || !strings.Contains(list, `- [1] [A \| b](<https://a.example/%3Cx%3E>)`) || !strings.Contains(list, "- [2] ") {
+		t.Fatal(list)
+	}
+}
+
 func TestBestPassages(t *testing.T) {
 	text := "The beginning of the page. " + strings.Repeat("Filler words about nothing much. ", 300) + "\n\nThe defrost cycle takes nine minutes.\n\n" + strings.Repeat("More filler to finish with. ", 300)
 	got := bestPassages("how long is the defrost cycle", text, 4000)
