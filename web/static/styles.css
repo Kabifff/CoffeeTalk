@@ -663,7 +663,7 @@ dialog.help .help-head h2 { margin: 0; }
 }
 
 /* ---------- recordings ---------- */
-.doc-card .doc-tools { padding: 0 .7em .7em; }
+.doc-card .doc-tools { padding: .5em .7em .7em; }
 .msg.user .doc-card .doc-tools .btn { color: var(--ink); }
 .toast.sending { background: var(--accent-deep); color: #fff; display: grid; gap: .5em; }
 .toast.sending .progress { height: 6px; background: rgba(255, 255, 255, .3); }
