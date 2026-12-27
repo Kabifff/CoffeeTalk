@@ -205,6 +205,10 @@ func (s *Store) migrate() error {
 		// Projects and temporary chats (projects.go).
 		{"chats", "project_id", "TEXT NOT NULL DEFAULT ''"},
 		{"chats", "temporary", "INTEGER NOT NULL DEFAULT 0"},
+		// How full the conversation is, and why a reply ends part-way (chats.go).
+		{"messages", "ctx_used", "INTEGER NOT NULL DEFAULT 0"},
+		{"messages", "ctx_size", "INTEGER NOT NULL DEFAULT 0"},
+		{"messages", "cut", "TEXT NOT NULL DEFAULT ''"},
 		// Two-step sign-in (twostep.go).
 		{"users", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp_on", "INTEGER NOT NULL DEFAULT 0"},

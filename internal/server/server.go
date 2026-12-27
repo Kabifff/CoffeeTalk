@@ -62,9 +62,11 @@ type Server struct {
 	jobs        replyJobs
 	asks        askResults
 	kbs         knowledgeCache
+	downloads   downloadTickets // backups about to be downloaded
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
+	backups  atomic.Int32 // backups being made or brought back right now
 
 	approve    approvals  // tool calls waiting for someone's OK
 	approvalMu sync.Mutex // guards "always allow" lists
@@ -144,6 +146,13 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
 	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))
 	m.HandleFunc("GET /api/search", s.user(s.handleSearch))
+	// Backups and importing
+	m.HandleFunc("GET /api/backup", s.user(s.handleBackups))
+	m.HandleFunc("POST /api/backup", s.user(s.handleMakeBackup))
+	m.HandleFunc("GET /api/backup/download/{id}", s.user(s.handleDownloadBackup))
+	m.HandleFunc("POST /api/backup/files/{name}/restore", s.user(s.handleRestoreBackup))
+	m.HandleFunc("DELETE /api/backup/files/{name}", s.user(s.handleDeleteBackup))
+	m.HandleFunc("POST /api/import", s.user(s.handleImport))
 	// Assistants
 	m.HandleFunc("GET /api/assistants", s.user(s.handleListAssistants))
 	m.HandleFunc("POST /api/assistants", s.user(s.handleSaveAssistant))
@@ -166,6 +175,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/downloads/{id}", s.admin(s.handleCancelDownload))
 	m.HandleFunc("PATCH /api/models/{id}", s.admin(s.handleUpdateModel))
 	m.HandleFunc("DELETE /api/models/{id}", s.admin(s.handleDeleteModel))
+	m.HandleFunc("GET /api/models/{id}/fit", s.user(s.handleModelFit))
 	m.HandleFunc("POST /api/models/{id}/load", s.user(s.handleLoadModel))
 	m.HandleFunc("POST /api/models/{id}/unload", s.admin(s.handleUnloadModel))
 	m.HandleFunc("GET /api/models/{id}/logs", s.admin(s.handleModelLogs))
@@ -270,7 +280,11 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
 			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<20)
+		limit := int64(64 << 20)
+		if r.URL.Path == "/api/import" {
+			limit = maxImport // goes to a file, not into memory
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		if s.cors(w, r) {
 			return // a browser asking first; answered
 		}

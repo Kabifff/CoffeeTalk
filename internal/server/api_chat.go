@@ -303,19 +303,19 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, u *store.U
 	if c == nil {
 		return
 	}
-	msgs, err := s.St.Messages(c.ID)
+	saved, err := s.savedChat(c, u.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "couldn't read the chat: "+err.Error())
 		return
 	}
 	if r.URL.Query().Get("format") == "json" {
 		w.Header().Set("Content-Disposition", `attachment; filename="`+safeName(c.Title)+`.json"`)
-		writeJSON(w, http.StatusOK, map[string]any{"chat": c, "messages": msgs})
+		writeJSON(w, http.StatusOK, saved)
 		return
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", c.Title)
-	for _, m := range msgs {
+	for _, m := range saved.Messages {
 		who := "You"
 		if m.Role == "assistant" {
 			who = "Assistant"
@@ -352,6 +352,7 @@ type sendInput struct {
 	Content    string   `json:"content"`
 	Images     []string `json:"images"`
 	Regenerate bool     `json:"regenerate"`
+	Continue   bool     `json:"continue"` // go on with the last reply, which was cut off
 	Model      string   `json:"model"`
 	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
 	Tools      *bool    `json:"tools"` // let the model use MCP tools (default: yes, if there are any)
@@ -402,13 +403,24 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		c.Model = mod.ID
 		_ = s.St.UpdateChat(c)
 	}
-	if !in.Regenerate && strings.TrimSpace(in.Content) == "" && len(in.Images) == 0 {
+	if !in.Regenerate && !in.Continue && strings.TrimSpace(in.Content) == "" && len(in.Images) == 0 {
 		writeErr(w, http.StatusBadRequest, "type a message first")
 		return
 	}
 	for _, img := range in.Images {
 		if !strings.HasPrefix(img, "data:image/") {
 			writeErr(w, http.StatusBadRequest, "attachments must be pictures")
+			return
+		}
+	}
+
+	if in.Continue {
+		if s.jobs.running(c.ID) {
+			writeErr(w, http.StatusConflict, "a reply is still being written in this chat")
+			return
+		}
+		if _, err := s.cutReply(c.ID); err != nil {
+			writeErr(w, http.StatusConflict, err.Error())
 			return
 		}
 	}
@@ -432,7 +444,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 		_ = rc.SetWriteDeadline(time.Time{})
 	}
 
-	if !in.Regenerate {
+	if !in.Regenerate && !in.Continue {
 		um := &store.Message{ChatID: c.ID, UserID: u.ID, Author: u.DisplayName, Role: "user", Content: in.Content, Images: in.Images}
 		if err := s.St.AddMessage(um); err != nil {
 			send(event{Type: "error", Text: err.Error()})
@@ -445,7 +457,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 	s.replying.Add(1)
 	s.lastChat.Store(time.Now().Unix())
 	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, User: u, Origin: originOf(r)}, send); err != nil {
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -454,10 +466,12 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 // replyOpts says how to answer: Voice asks for short, plain answers that sound natural read aloud,
 // and Tools lets the model use the MCP tools User may use.
 type replyOpts struct {
-	Voice  bool
-	Tools  bool
-	User   *store.User
-	Origin string // the page that asked, which shows the reply itself (other devices see it live)
+	Voice bool
+	Tools bool
+	User  *store.User
+	// Continue goes on with the chat's last reply, which was cut off, instead of writing a new one.
+	Continue bool
+	Origin   string // the page that asked, which shows the reply itself (other devices see it live)
 }
 
 // maxToolRounds is how many times in a row a model may call tools before it has to answer.
@@ -470,7 +484,11 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o
 	ctx, done := s.jobs.start(c.ID, ctx)
 	defer done()
 	lw := s.startLive(c, o.Origin)
-	am, err := s.writeReply(ctx, c, mod, o, func(e event) { emit(e); lw.add(e) })
+	write := s.writeReply
+	if o.Continue {
+		write = s.continueReply
+	}
+	am, err := write(ctx, c, mod, o, func(e event) { emit(e); lw.add(e) })
 	lw.finish(err)
 	return am, err
 }
@@ -636,6 +654,7 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		})
 		endRound()
 		tokens += res.tokens
+		measure(am, res, runner)
 		if res.tps > 0 {
 			tps = res.tps
 		}
@@ -653,11 +672,21 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 				finalAttempt = true
 				continue
 			}
-			if empty {
+			var full *tooLongError
+			if errors.As(err, &full) {
+				am.CtxUsed, am.CtxSize = full.used, full.size
+				err = errors.New(full.plain())
+			}
+			if empty && full != nil {
+				writeText(full.plain())
+			} else if empty {
 				writeText("\n\nThe model stopped before writing an answer. Please try again.")
 			}
 			s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
 			return am, err
+		}
+		if !empty && len(res.calls) == 0 {
+			am.Cut = cutReason(res, body)
 		}
 		if finalAttempt {
 			if empty {
@@ -913,6 +942,8 @@ type toolCall struct {
 // streamResult is what a streamed answer ended with besides its text.
 type streamResult struct {
 	tokens int
+	prompt int  // tokens the model read: the conversation so far, instructions, tools
+	cut    bool // it had to stop part-way: at the reply limit, or because its memory was full
 	tps    float64
 	calls  []toolCall
 }
@@ -932,9 +963,15 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 		var e struct {
 			Error struct {
 				Message string `json:"message"`
+				Type    string `json:"type"`
+				Prompt  int    `json:"n_prompt_tokens"`
+				Context int    `json:"n_ctx"`
 			} `json:"error"`
 		}
-		if json.Unmarshal(msg, &e) == nil && e.Error.Message != "" {
+		if json.Unmarshal(msg, &e) == nil && e.Error.Type == "exceed_context_size_error" {
+			return res, &tooLongError{message: e.Error.Message, used: e.Error.Prompt, size: e.Error.Context}
+		}
+		if e.Error.Message != "" {
 			return res, errors.New(e.Error.Message)
 		}
 		return res, fmt.Errorf("the engine answered %s: %s", resp.Status, strings.TrimSpace(string(msg)))
@@ -974,6 +1011,8 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 				} `json:"delta"`
 			} `json:"choices"`
 			Timings *struct {
+				CacheN       int     `json:"cache_n"` // read before, and still remembered
+				PromptN      int     `json:"prompt_n"`
 				PredictedN   int     `json:"predicted_n"`
 				PredictedPer float64 `json:"predicted_per_second"`
 			} `json:"timings"`
@@ -992,6 +1031,7 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 		}
 		for _, ch := range chunk.Choices {
 			complete = complete || ch.FinishReason != ""
+			res.cut = res.cut || ch.FinishReason == "length"
 			if ch.Delta.ReasoningContent != "" {
 				emit("reasoning", ch.Delta.ReasoningContent)
 			}
@@ -1014,6 +1054,7 @@ func streamChat(ctx context.Context, base string, body map[string]any, emit func
 		}
 		if chunk.Timings != nil {
 			res.tokens, res.tps = chunk.Timings.PredictedN, chunk.Timings.PredictedPer
+			res.prompt = chunk.Timings.CacheN + chunk.Timings.PromptN
 		}
 		if chunk.Usage != nil && res.tokens == 0 {
 			res.tokens = chunk.Usage.CompletionTokens
@@ -1125,7 +1166,8 @@ func (s *Server) handleBranch(w http.ResponseWriter, r *http.Request, u *store.U
 			break
 		}
 		cp := store.Message{ChatID: nc.ID, UserID: m.UserID, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning,
-			Model: m.Model, Tokens: m.Tokens, TPS: m.TPS, Images: m.Images, Parts: m.Parts, Sources: m.Sources}
+			Model: m.Model, Tokens: m.Tokens, TPS: m.TPS, Images: m.Images, Parts: m.Parts, Sources: m.Sources,
+			CtxUsed: m.CtxUsed, CtxSize: m.CtxSize, Cut: m.Cut}
 		if err := s.St.AddMessage(&cp); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return

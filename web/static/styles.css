@@ -493,9 +493,22 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .model-bar { max-width: 860px; margin: 0 auto; }
 .model-bar:empty { display: none; }
 .model-note { display: flex; align-items: center; gap: .7em; flex-wrap: wrap; padding: .6em .9em; margin-bottom: .5rem; font-size: .9rem; }
-.model-note .grow, .model-loaded .grow { flex: 1; min-width: 12em; }
+.model-note .grow { flex: 1; min-width: 12em; }
+.model-loaded .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .model-loaded { display: flex; align-items: center; gap: .6em; margin-bottom: .35rem; padding: 0 .4em; font-size: .8rem; color: var(--muted); }
 .model-loaded .btn.small { font-size: .75rem; padding: .2em .7em; }
+/* How full the chat is, and a reply that was cut off */
+.chat-full { display: inline-flex; align-items: center; gap: .5em; border: 0; background: none; padding: .3em .4em; border-radius: 8px; font: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.chat-full:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.chat-full .progress { width: 56px; height: 6px; }
+@media (max-width: 480px) { .chat-full .progress { width: 28px; } }
+.chat-full .progress > i { background: var(--accent); }
+.chat-full.some .progress > i { background: var(--orange); }
+.chat-full.high .progress > i { background: var(--danger); }
+.chat-full.high { color: var(--ink); font-weight: 700; }
+.cut-note { display: flex; align-items: center; gap: .6em; flex-wrap: wrap; margin-top: .8em; padding-top: .7em; border-top: 1px dashed var(--line); font-size: .85rem; color: var(--muted); }
+.cut-note .grow { flex: 1; min-width: 12em; }
+.msg:not(:last-child) .cut-note .btn { display: none; }
 .spinner { width: 1em; height: 1em; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: kp-spin .8s linear infinite; flex: none; }
 @keyframes kp-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 3s; } }

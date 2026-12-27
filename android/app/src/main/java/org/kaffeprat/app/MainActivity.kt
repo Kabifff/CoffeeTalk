@@ -6,15 +6,18 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.URLUtil
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -69,7 +72,7 @@ class MainActivity : ComponentActivity() {
         if (granted) web.evaluateJavascript("window.kaffepratMicGranted && kaffepratMicGranted()", null)
     }
 
-    private val pickImages = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
         fileCallback?.onReceiveValue(uris.toTypedArray())
         fileCallback = null
     }
@@ -110,10 +113,13 @@ class MainActivity : ComponentActivity() {
             override fun onShowFileChooser(view: WebView?, callback: ValueCallback<Array<Uri>>?, params: FileChooserParams?): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
-                pickImages.launch("image/*")
+                // Android can't filter by ".ctbackup" and the like, so those show every file.
+                val pictures = params?.acceptTypes.orEmpty().all { it.isEmpty() || it.startsWith("image/") }
+                pickFiles.launch(if (pictures) "image/*" else "*/*")
                 return true
             }
         }
+        web.setDownloadListener { url, userAgent, disposition, type, _ -> saveDownload(url, userAgent, disposition, type) }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -173,6 +179,30 @@ class MainActivity : ComponentActivity() {
         web.evaluateJavascript("window.kaffepratPaused && kaffepratPaused()", null)
         // A quiet update would kill the process in the middle of a reply.
         if (!replying) Updater.onAppHidden(this)
+    }
+
+    /** Saves a file the page offers (a backup, an exported chat) in Downloads, signed in like the page. */
+    private fun saveDownload(url: String, userAgent: String?, disposition: String?, type: String?) {
+        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        val name = URLUtil.guessFileName(url, disposition, type)
+        runCatching {
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setTitle(name)
+                .setMimeType(type)
+                .addRequestHeader("User-Agent", userAgent ?: "")
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            if (Build.VERSION.SDK_INT >= 29) {
+                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            } else { // Android 9 wants a permission for the shared folder
+                request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name)
+            }
+            getSystemService(DownloadManager::class.java).enqueue(request)
+        }.onSuccess {
+            Toast.makeText(this, "Saving $name", Toast.LENGTH_LONG).show()
+        }.onFailure {
+            Toast.makeText(this, "Couldn't save $name", Toast.LENGTH_LONG).show()
+        }
     }
 
     private var updateAfterPermission = false

@@ -57,6 +57,13 @@ func (j *replyJobs) start(chatID string, parent context.Context) (context.Contex
 	}
 }
 
+// running reports whether a reply is being written in a chat.
+func (j *replyJobs) running(chatID string) bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return len(j.jobs[chatID]) > 0
+}
+
 // stop ends the replies being written in a chat. It reports whether there were any.
 func (j *replyJobs) stop(chatID string) bool {
 	j.mu.Lock()
