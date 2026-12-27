@@ -362,6 +362,7 @@
     if (!state.user) return renderLogin();
     await loadBasics();
     renderShell();
+    changeCards(true);
     route();
     window.KaffepratApp?.shareReady?.();
     startSync();
@@ -371,10 +372,11 @@
   }
 
   async function loadBasics() {
-    const [chats, models, assistants, engine, projects, knowledge] = await Promise.all([
+    const [chats, models, assistants, engine, projects, knowledge, cards] = await Promise.all([
       api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'), api('GET', '/api/projects').catch(() => []),
-      api('GET', '/api/knowledge').catch(() => []),
+      api('GET', '/api/knowledge').catch(() => []), api('GET', '/api/me/cards').catch(() => null),
     ]);
+    state.cards = cards;
     state.chats = chats;
     state.projects = projects;
     state.knowledge = knowledge;
@@ -710,6 +712,7 @@
     if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
     if (hash.startsWith('#/help')) { history.replaceState(null, '', '#/'); showHome(); openHelp(hash.slice(7)); return; }
+    changeCards();
     return showHome();
   }
   window.addEventListener('hashchange', () => { if (state.user) route(); });
@@ -1064,14 +1067,184 @@
   }
   setInterval(() => { if (state.user) pollModels(false).catch(() => {}); }, 2000);
 
-  const SUGGESTIONS = [
-    { c: 'var(--accent)', t: 'Plan a weekend', p: 'Plan a relaxed fall weekend in Saint Paul with parks, coffee shops and something for kids.' },
-    { c: 'var(--river)', t: 'Explain it simply', p: 'Explain how LoRa mesh radios like Meshtastic pass messages along, in plain words.' },
-    { c: 'var(--orange)', t: 'Help me cook', p: 'Give me a cast iron skillet recipe for a weeknight dinner, with tips for keeping the seasoning happy.' },
-    { c: 'var(--lilac)', t: 'Write something', p: 'Write a friendly invitation for a neighborhood radio meetup at a local pizza place.' },
-    { c: 'var(--magenta)', t: 'Practice a language', p: 'Let’s practice Norwegian. Ask me simple questions and gently correct my answers.' },
-    { c: 'var(--brick)', t: 'Brew better', p: 'How do I dial in a light roast for pour-over? Walk me through grind, ratio and time.' },
-  ];
+  // ---------- opening cards ----------
+  // Ideas on the New chat page. cards.js has the ones that come with CoffeeTalk and picks which to
+  // show; what a person changed is kept with their account, and which ones are on screen in the browser.
+  const cardSettings = () => KPCards.settings(state.cards);
+  const cardsKey = () => 'kp_cards_' + state.user.id;
+  function cardsShown() {
+    try { return JSON.parse(localStorage.getItem(cardsKey())) || {}; } catch (_) { return {}; }
+  }
+  // The cards for the page: the ones already picked, or others when fresh.
+  function pickCards(fresh) {
+    const was = cardsShown();
+    const cards = KPCards.deal(cardSettings(), fresh ? { avoid: was.ids || [] } : { keep: was.ids || [] });
+    localStorage.setItem(cardsKey(), JSON.stringify({ day: fresh ? new Date().toDateString() : was.day, ids: cards.map((c) => c.id) }));
+    return cards;
+  }
+  // Picks others if it's time to. opened says CoffeeTalk was just opened, rather than a new chat.
+  function changeCards(opened) {
+    const was = cardsShown(), { change } = cardSettings();
+    if (!was.ids?.length || change === 'chat' || (change === 'open' && opened) || (change === 'day' && was.day !== new Date().toDateString())) pickCards(true);
+    drawCards();
+  }
+  // The Windows app says when its window is opened again from the tray, where the page stays loaded.
+  window.kaffepratOpened = () => { if (state.user) changeCards(true); };
+  async function refreshCards() { state.cards = await api('GET', '/api/me/cards'); drawCards(); }
+
+  function drawCards(fresh) {
+    const box = $('#opening-cards');
+    if (!box) return;
+    const cards = pickCards(fresh);
+    if (!cardSettings().count) { box.replaceChildren(); return; }
+    box.replaceChildren(h('div', { class: 'chips' }, cards.map((c) => h('button', { class: 'chip', style: { '--c': 'var(--' + cardColor(c) + ')' }, translate: c.mine ? 'no' : null, onclick: safe(() => useCard(c)) },
+      c.title ? h('b', {}, c.title) : null, h('span', {}, c.text)))),
+    h('div', { class: 'chips-tools' },
+      h('button', { class: 'btn ghost small', onclick: () => drawCards(true) }, icon('refresh'), 'Other cards'),
+      h('button', { class: 'btn ghost small', onclick: () => cardsDialog() }, icon('edit'), 'Customize')));
+  }
+  const cardColor = (c) => (KPCards.COLORS.some(([id]) => id === c.color) ? c.color : 'accent');
+  async function useCard(c) {
+    const text = c.mine ? c.text : tr(c.text);
+    if (cardSettings().tap === 'send') { if (await okToSend()) startChat(text, []); return; }
+    const ta = $('.composer textarea');
+    ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/, '\n') : '') + text;
+    ta.dispatchEvent(new Event('input'));
+    ta.focus();
+  }
+
+  // Every change is saved as it's made, one after the other.
+  let savingCards = Promise.resolve();
+  function saveCards(s) {
+    state.cards = s;
+    drawCards();
+    savingCards = savingCards.then(() => api('PUT', '/api/me/cards', s)).catch(async (e) => {
+      toast(e.message, 'err');
+      await refreshCards().catch(() => {});
+      $('.cards-dlg')?._draw();
+    });
+  }
+  function cardsDialog() {
+    if (state.cards?.locked) { toast('Your cards are locked: sign in with your password once so CoffeeTalk can open them.', 'err'); return; }
+    const body = h('div', { class: 'cards-dlg' });
+    const open = new Set();
+    const change = (more) => { saveCards({ ...cardSettings(), ...more }); draw(); };
+    const choice = (key, options) => {
+      const sel = h('select', { class: 'input', 'data-k': key }, options.map(([v, name]) => h('option', { value: v }, name)));
+      sel.value = String(cardSettings()[key]);
+      sel.addEventListener('change', () => change({ [key]: key === 'count' ? Number(sel.value) : sel.value }));
+      return sel;
+    };
+    // Turns cards on or off. One that's off can't be always shown.
+    const turn = (cards, on) => {
+      const s = cardSettings();
+      const ids = new Set(cards.map((c) => c.id));
+      const ideas = cards.filter((c) => c.topic !== 'own').map((c) => c.id);
+      change({ own: s.own.map((c) => (ids.has(c.id) ? { ...c, off: !on } : c)), off: [...s.off.filter((id) => !ids.has(id)), ...(on ? [] : ideas)],
+        pins: on ? s.pins : s.pins.filter((id) => !ids.has(id)) });
+    };
+    const pin = (c) => {
+      const s = cardSettings();
+      if (s.pins.includes(c.id)) { change({ pins: s.pins.filter((id) => id !== c.id) }); return; }
+      if (s.pins.length >= 12) { toast('Up to 12 cards can always be shown.', 'err'); return; }
+      change({ pins: [...s.pins, c.id], off: s.off.filter((id) => id !== c.id), own: s.own.map((x) => (x.id === c.id ? { ...x, off: false } : x)) });
+    };
+    const move = (i, by) => {
+      const pins = cardSettings().pins.slice();
+      [pins[i], pins[i + by]] = [pins[i + by], pins[i]];
+      change({ pins });
+    };
+    const nameOf = (c) => { const t = c.title || c.text.slice(0, 40); return c.mine ? t : tr(t); };
+    const row = (c, ...actions) => h('div', { class: 'card-row' + (c.off ? ' off' : ''), style: { '--c': 'var(--' + cardColor(c) + ')' } },
+      h('div', { class: 'grow', translate: c.mine ? 'no' : null }, c.title ? h('b', {}, c.title) : null, h('div', { class: 'sub' }, c.text)), h('div', { class: 'card-actions' }, actions));
+    const editBtn = (c) => h('button', { class: 'btn ghost icon', 'data-k': 'edit-' + c.id, 'aria-label': tr('Edit {0}', nameOf(c)), title: tr('Edit'), onclick: () => cardEditor(c, change) }, icon('edit'));
+    const cardRow = (c, pins) => {
+      const on = h('input', { type: 'checkbox', checked: !c.off, 'data-k': 'on-' + c.id, 'aria-label': tr('Show “{0}”', nameOf(c)) });
+      on.addEventListener('change', () => turn([c], on.checked));
+      const pinned = pins.includes(c.id);
+      return row(c, h('button', { class: 'btn ghost icon pin-btn' + (pinned ? ' on' : ''), 'data-k': 'pin-' + c.id, 'aria-pressed': String(pinned), 'aria-label': tr('Always show “{0}”', nameOf(c)), title: tr('Always show this card'), onclick: () => pin(c) }, icon('pin')),
+        editBtn(c), h('label', { class: 'switch' }, on));
+    };
+    const draw = () => {
+      const focused = body.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+      const s = cardSettings();
+      const all = KPCards.all(s), byId = new Map(all.map((c) => [c.id, c]));
+      const pins = s.pins.filter((id) => byId.has(id) && !byId.get(id).off);
+      const own = all.filter((c) => c.topic === 'own'), ideas = all.filter((c) => c.topic !== 'own');
+      body.replaceChildren(...[
+        field('Show different cards', choice('change', [['open', 'Every time CoffeeTalk opens'], ['chat', 'For every new chat'], ['day', 'Once a day'], ['never', 'Only when I press Other cards']])),
+        field('How many', choice('count', [['0', 'None, hide the cards'], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), String(i + 1)])])),
+        field('Pressing a card', choice('tap', [['send', 'Sends it straight away'], ['box', 'Puts it in the message box, so I can change it first']])),
+        pins.length ? [h('h3', {}, 'Always shown'), h('p', { class: 'hint' }, 'These come first, in this order. The rest change.'),
+          pins.map((id, i) => {
+            const c = byId.get(id);
+            return row(c, h('button', { class: 'btn ghost icon', disabled: i === 0, 'data-k': 'up-' + id, 'aria-label': tr('Move “{0}” up', nameOf(c)), onclick: () => move(s.pins.indexOf(id), s.pins.indexOf(pins[i - 1]) - s.pins.indexOf(id)) }, '↑'),
+              h('button', { class: 'btn ghost icon', disabled: i === pins.length - 1, 'data-k': 'down-' + id, 'aria-label': tr('Move “{0}” down', nameOf(c)), onclick: () => move(s.pins.indexOf(id), s.pins.indexOf(pins[i + 1]) - s.pins.indexOf(id)) }, '↓'),
+              h('button', { class: 'btn ghost icon pin-btn on', 'data-k': 'unpin-' + id, 'aria-pressed': 'true', 'aria-label': tr('Always show “{0}”', nameOf(c)), title: tr('Always show this card'), onclick: () => pin(c) }, icon('pin')));
+          })] : null,
+        h('div', { class: 'row card-head' }, h('h3', {}, 'Your cards'), h('span', { class: 'spacer' }), h('button', { class: 'btn small primary', 'data-k': 'new', onclick: () => cardEditor(null, change) }, icon('plus'), 'New card')),
+        own.length ? own.map((c) => cardRow(c, pins)) : h('p', { class: 'hint' }, 'Write a card for something you ask often.'),
+        h('div', { class: 'row card-head' }, h('h3', {}, 'Included ideas'), h('span', { class: 'spacer' }),
+          h('button', { class: 'btn small', 'data-k': 'all-on', onclick: () => turn(ideas, true) }, 'All on'), h('button', { class: 'btn small', 'data-k': 'all-off', onclick: () => turn(ideas, false) }, 'All off')),
+        KPCards.TOPICS.map((t) => {
+          const cards = ideas.filter((c) => c.topic === t.id), on = cards.filter((c) => !c.off).length;
+          const all = h('input', { type: 'checkbox', checked: on > 0, 'data-k': 'topic-' + t.id, 'aria-label': tr('Show “{0}”', tr(t.title)) });
+          all.addEventListener('change', () => turn(cards, all.checked));
+          const d = h('details', { class: 'card-topic', open: open.has(t.id) }, h('summary', { 'data-k': 'open-' + t.id }, h('b', {}, t.title), h('small', {}, on + '/' + cards.length), h('span', { class: 'spacer' }), h('label', { class: 'switch' }, all)),
+            cards.map((c) => cardRow(c, pins)));
+          d.addEventListener('toggle', () => { if (d.open) open.add(t.id); else open.delete(t.id); });
+          return d;
+        }),
+      ].flat(Infinity).filter(Boolean));
+      if (focused) body.querySelector('[data-k="' + CSS.escape(focused) + '"]')?.focus();
+    };
+    body._draw = draw;
+    draw();
+    const d = dialog(h('h2', {}, 'Opening cards'), body, h('div', { class: 'row', style: { marginTop: '1rem' } },
+      h('button', { class: 'btn', onclick: safe(async () => {
+        if (!(await confirmDialog('Start over with the usual cards?', 'This deletes the cards you wrote and undoes your changes.', 'Start over', true))) return;
+        await savingCards;
+        await api('DELETE', '/api/me/cards');
+        state.cards = null; drawCards(); draw();
+      }) }, 'Start over'),
+      h('span', { class: 'spacer' }),
+      h('button', { class: 'btn primary', onclick: () => d.close() }, 'Done')));
+  }
+  // Writes a card, or rewords one. An included idea that ends up as it came goes back to being one.
+  function cardEditor(c, change) {
+    const own = !c || c.topic === 'own';
+    const idea = own ? null : KPCards.TOPICS.flatMap((t) => t.cards).find((x) => x.id === c.id);
+    const words = (x) => (c && c.mine ? x : tr(x));
+    const title = h('input', { class: 'input', maxlength: 80 });
+    title.value = c ? words(c.title) : '';
+    const text = h('textarea', { class: 'input', rows: 5, maxlength: 4000, placeholder: 'For example: Summarize this week’s notes as a short list.' });
+    text.value = c ? words(c.text) : '';
+    let color = c ? cardColor(c) : 'accent';
+    const colors = h('div', { class: 'accent-dots' });
+    const drawColors = () => colors.replaceChildren(...KPCards.COLORS.map(([id, name]) => h('button', { type: 'button', class: id === color ? 'on' : '', style: { background: 'var(--' + id + ')' }, title: name, 'aria-label': name, 'aria-pressed': String(id === color), onclick: () => { color = id; drawColors(); } })));
+    drawColors();
+    const without = (list) => list.filter((x) => x.id !== c.id);
+    const save = () => {
+      const s = cardSettings();
+      const next = { id: c ? c.id : 'own-' + Math.random().toString(36).slice(2, 12), title: title.value.trim(), text: text.value.trim(), color };
+      if (!next.text) { toast('Write what the card asks.', 'err'); text.focus(); return; }
+      if (!c) change({ own: [...s.own, next] });
+      else if (own) change({ own: s.own.map((x) => (x.id === c.id ? { ...next, off: c.off } : x)) });
+      else {
+        const same = next.title === tr(idea.title) && next.text === tr(idea.text) && color === idea.color;
+        change({ edited: same ? without(s.edited) : [...without(s.edited), next] });
+      }
+      d.close();
+    };
+    const d = dialog(h('h2', {}, c ? 'Edit card' : 'New card'), field('Title (optional)', title), field('What it asks', text), field('Color', colors),
+      h('div', { class: 'row' },
+        c && own ? h('button', { class: 'btn danger', onclick: () => { const s = cardSettings(); change({ own: without(s.own), pins: s.pins.filter((id) => id !== c.id) }); d.close(); } }, icon('trash'), 'Delete') : null,
+        idea && c.mine ? h('button', { class: 'btn', onclick: () => { change({ edited: without(cardSettings().edited) }); d.close(); } }, 'Put back the original') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'),
+        h('button', { class: 'btn primary', onclick: save }, 'Save')));
+    (c ? text : title).focus();
+  }
 
   function showHome() {
     state.chat = null;
@@ -1094,10 +1267,11 @@
         : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
         : proj ? 'A new chat in this project. It uses the project’s instructions and files.'
         : asst ? tr('This chat starts with your “{0}” instructions.', asst.name) : kbNames ? tr('This chat looks things up in {0}.', kbNames) : 'What are we brewing up today?'),
-      firstRun ? setupSteps() : h('div', { class: 'chips' }, SUGGESTIONS.map((s) => h('button', { class: 'chip', style: { '--c': s.c }, onclick: safe(async () => { if (await okToSend()) startChat(tr(s.p), []); }) }, h('b', {}, s.t), s.p))),
+      firstRun ? setupSteps() : h('div', { id: 'opening-cards' }),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
     main.replaceChildren(topbar(tr('New chat'), pick, tempBtn), body, composer(false));
+    drawCards();
   }
   function greeting() { const hr = new Date().getHours(); return hr < 5 ? 'God natt' : hr < 12 ? 'God morgen' : hr < 18 ? 'God ettermiddag' : 'God kveld'; }
   function setupSteps() {
@@ -2172,10 +2346,11 @@
       case 'hello':
         setLiveState('on');
         // Back after a gap: catch up on anything missed.
-        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); }
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); }
         return;
       case 'chats': chatsChanged(); return;
       case 'models': pollModels(true).catch(() => {}); return;
+      case 'cards': if (ev.origin !== clientId) refreshCards().then(() => $('.cards-dlg')?._draw()).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
       case 'linked':
         toast('📱 ' + (ev.text || 'A phone') + ' is now linked to your account', 'good');
@@ -2282,6 +2457,8 @@
   // a reply that went on being written on the computer.
   function catchUp() {
     if (!state.user) return;
+    // Coming back after a while is opening CoffeeTalk again; a quick look at another app isn't.
+    if (hiddenAt && Date.now() - hiddenAt > 5 * 60000) changeCards(true);
     if (!events || events.readyState !== EventSource.OPEN || Date.now() - hiddenAt > 5000) startSync();
     pollModels(true).catch(() => {});
     chatsChanged();
@@ -3812,6 +3989,9 @@
       h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
         state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, matchMedia('(max-width: 820px)').matches ? 'Tap the ? at the top of any page for Help.' : 'Press F1 any time for Help.')),
     ];
+    kids.push(sectionTitle('Opening cards'), h('div', { class: 'card' },
+      h('p', { class: 'hint', style: { marginTop: 0 } }, 'Ideas on the New chat page. Pick what they say, how many there are, and when they change. Your choices follow you to your other devices.'),
+      h('button', { class: 'btn', onclick: () => cardsDialog() }, icon('edit'), 'Customize the cards')));
     kids.push(sectionTitle('Backup and import'), h('div', { id: 'backup-box' }));
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
@@ -4070,7 +4250,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants and knowledge bases in one file. Downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases and opening cards in one file. Downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
@@ -4119,16 +4299,16 @@
         if (password === null) return;
         try { r = await send(password); } catch (e) { if (!locked || e.status !== 423) throw e; }
       }
-      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
+      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), refreshCards().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
       if (r.chatId) {
         toast(r.chats.added ? 'Chat imported' : 'You already have that chat', 'good');
         location.hash = '#/c/' + r.chatId;
         return;
       }
-      const all = [r.chats, r.projects, r.assistants, r.knowledge];
+      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.cards];
       const failed = all.reduce((n, x) => n + x.failed, 0);
       const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
-      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases')].filter(Boolean);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.cards, 'Opening cards')].filter(Boolean);
       const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
         lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
         h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));
@@ -4766,7 +4946,8 @@
     const help = $('dialog.help[open]');
     if (help) { help._back(); return true; }
     if (document.querySelector('.voice-close')) { document.querySelector('.voice-close').click(); return true; }
-    if (document.querySelector('dialog[open]')) { document.querySelector('dialog[open]').close(); return true; }
+    const top = [...document.querySelectorAll('dialog[open]')].pop(); // the one over the others
+    if (top) { top.close(); return true; }
     if ($('#shell')?.classList.contains('nav-open')) { closeNav(); return true; }
     if (location.hash && location.hash !== '#/') { history.back(); return true; }
     return false;

@@ -127,6 +127,9 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/people", s.user(s.handlePeople))
 	m.HandleFunc("GET /api/me/history-sharing", s.user(s.handleHistorySharing))
 	m.HandleFunc("PUT /api/me/history-sharing", s.user(s.handleSetHistorySharing))
+	m.HandleFunc("GET /api/me/cards", s.user(s.handleCards))
+	m.HandleFunc("PUT /api/me/cards", s.user(s.handleSaveCards))
+	m.HandleFunc("DELETE /api/me/cards", s.user(s.handleResetCards))
 	// Chats
 	m.HandleFunc("GET /api/chats", s.user(s.handleListChats))
 	m.HandleFunc("POST /api/chats", s.user(s.handleCreateChat))
