@@ -299,6 +299,25 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   accepted. If an answer doesn't arrive, the buttons work again.
 - Test: `TestToolAnswerStraightAway`.
 
+### 5.5d Backups and importing chats
+- `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
+  app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants and
+  knowledge bases: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
+- Not in it: models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
+- Admins save to a folder on the computer (`backup.folder`), where only their own backups are
+  listed. The suggested folder is on the data's drive, and there's none when that's the drive Windows
+  is on: backups shouldn't fill that drive up without someone choosing it. Others, and phones running
+  their own models, download. The password waits in memory (`downloadTickets`), never in a link.
+- `POST /api/import` takes a backup, or a chat as JSON or Markdown, by looking at the file. It only
+  adds: things keep their IDs, and what's already there is left alone. A single chat that has changed
+  since comes in as a copy. An ID that belongs to someone else here gets another, always the same one.
+- Import files are untrusted: `importMessages()` drops roles, pictures and authors that don't fit.
+  A new column on chats or messages must be added to `ImportChat()` too, or backups lose it.
+- Moving folders and installing updates wait for a backup, and the other way round (`backups`).
+- The Android app saves downloads with `saveDownload()`; before, "Save as JSON" did nothing there.
+- Tests: `backup_test.go`.
+
 ### 5.5e Share to CoffeeTalk on Android
 - CoffeeTalk is in Android's Share menu for web pages, pictures, documents and text (the
   `SEND`/`SEND_MULTIPLE` filter in `AndroidManifest.xml`; up to 10 files). It opens the last computer
@@ -376,9 +395,8 @@ Roughly in order of value. File pointers are where the work would go.
    warn instead of thrashing.
 8. **`keep_alive` durations** on the Ollama API (only `0` is handled now): map "10m", "-1" etc. to
    the runner's `idle` (`compat.go`, `engine.Runner.idle`).
-9. **Import chats** (LM Studio conversation JSON, Open WebUI exports, CoffeeTalk's own
-   `export?format=json`): add `POST /api/chats/import`; chats are encrypted per person (see
-   `store/vault.go`), so go through the normal message-saving path.
+9. **Import chats from other apps** (LM Studio conversation JSON, Open WebUI exports): CoffeeTalk's own
+   work (see 5.5d). Turn theirs into a `savedChat` in `importFile()`.
 10. **Port and network settings in the UI** (LM Studio's server port, "serve on local network"):
     today the port is `--listen`; remote access has the network switches.
 11. **Draft model suggestions** for speculative decoding: list installed models of the same
