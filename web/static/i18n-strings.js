@@ -1108,6 +1108,19 @@ Object.assign(window.KP_STRINGS, {
   'Continue': ['Continuar', 'Continuer', 'Fortsett', 'Weiter'],
   'Model settings': ['Ajustes del modelo', 'Réglages du modèle', 'Modellinnstillinger', 'Modelleinstellungen'],
   'Make room': ['Hacer sitio', 'Faire de la place', 'Frigjør plass', 'Platz schaffen'],
+  // Research reports
+  'Research': ['Investigar', 'Recherche', 'Undersøk', 'Recherche'],
+  'Research: search the web, read many pages and write a report': ['Investigar: buscar en la web, leer muchas páginas y escribir un informe', 'Recherche : chercher sur le web, lire de nombreuses pages et rédiger un rapport', 'Undersøk: søk på nettet, les mange sider og skriv en rapport', 'Recherche: im Web suchen, viele Seiten lesen und einen Bericht schreiben'],
+  'What should CoffeeTalk research?': ['¿Qué debe investigar CoffeeTalk?', 'Que doit rechercher CoffeeTalk ?', 'Hva skal CoffeeTalk undersøke?', 'Was soll CoffeeTalk recherchieren?'],
+  'Searches the web, reads up to 16 pages and writes a report with sources. It takes several minutes.': ['Busca en la web, lee hasta 16 páginas y escribe un informe con fuentes. Tarda varios minutos.', 'Cherche sur le web, lit jusqu’à 16 pages et rédige un rapport avec ses sources. Cela prend plusieurs minutes.', 'Søker på nettet, leser opptil 16 sider og skriver en rapport med kilder. Det tar flere minutter.', 'Sucht im Web, liest bis zu 16 Seiten und schreibt einen Bericht mit Quellen. Das dauert mehrere Minuten.'],
+  'Turn research off': ['Desactivar la investigación', 'Désactiver la recherche', 'Slå av undersøkelsen', 'Recherche ausschalten'],
+  '🔎 Researching…': ['🔎 Investigando…', '🔎 Recherche en cours…', '🔎 Undersøker…', '🔎 Recherchiert…'],
+  '🔎 How it was researched': ['🔎 Cómo se investigó', '🔎 Déroulement de la recherche', '🔎 Slik ble det undersøkt', '🔎 So wurde recherchiert'],
+  'Read 1 web page': ['Leyó 1 página web', '1 page web lue', 'Leste 1 nettside', '1 Webseite gelesen'],
+  'Read {0} web pages': ['Leyó {0} páginas web', '{0} pages web lues', 'Leste {0} nettsider', '{0} Webseiten gelesen'],
+  'Also read, not cited': ['También leídas, sin citar', 'Également lues, non citées', 'Også lest, ikke sitert', 'Auch gelesen, nicht zitiert'],
+  'What the model noted from this page:': ['Lo que el modelo anotó de esta página:', 'Ce que le modèle a noté de cette page :', 'Dette noterte modellen fra siden:', 'Was das Modell zu dieser Seite notiert hat:'],
+  'Open the page': ['Abrir la página', 'Ouvrir la page', 'Åpne siden', 'Seite öffnen'],
 });
 Object.assign(window.KP_STRINGS, {
   // The opening cards (cards.js)

@@ -25,8 +25,10 @@ full user-facing description.
 Goals the owner has set (keep to them):
 - Free forever: no paid tier, ads, tip jar, telemetry or usage limits; nothing that could be
   monetised.
-- Bright, saturated look in the colours of stpaulmesh.com; accent colours named after Saint Paul
-  places.
+- Atomic-age, retro-futuristic look: colourful, but in faded print colours, as if everything had
+  gone nuclear powered (see 5.5j). It replaced the bright stpaulmesh.com colours in December 2026.
+  Accent colours are still named after Saint Paul places. All artwork is our own: nothing copied
+  from the Fallout games or any other brand.
 - Everything runs on the desktop (its models, tools, internet); phone and watch are clients.
 - Plain, friendly language in the interface (no jargon where a plain phrase works).
 - No AI attribution anywhere: no "Co-Authored-By"/session links in commit messages, no AI
@@ -42,6 +44,7 @@ Goals the owner has set (keep to them):
 | `internal/engine` | Installs and runs llama.cpp (`llama-server`), one process per loaded model. `ModelSettings` → command-line flags in `start()` |
 | `internal/models` | Free model catalog (`catalog.json`), Hugging Face search/files/downloads, Ollama import |
 | `internal/mcp` | MCP client (stdio, Streamable HTTP, SSE), built-in tools (weather, calculator), one-click presets (`presets.go`), Bun/uv runtime downloads (`runtimes.go`) |
+| `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
 | `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `voice.js` |
@@ -378,7 +381,45 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
 
-### 5.5j Opening cards
+### 5.5h Research reports
+- The Research button by the message box sends `{"research": true}` to `POST /api/chats/{id}/messages`, and
+  `researchReply()` (`internal/server/research.go`) answers: the model plans 3 to 5 searches, takes notes on
+  one page at a time, names what's missing (up to 3 more searches), then writes the report from the notes.
+  The Go code runs the steps, not the model through tool calls, so small models and ones without tools work.
+- Limits are constants at the top of the file: 16 pages, 3 per website, 40 opened. After `researchTime`
+  (12 minutes) it stops reading and writes with what it has. Everything is cut to fit `Runner.Context`.
+- `internal/research`: `Search()` reads DuckDuckGo's pages without scripts (no key; ads left out) and falls back to
+  Wikipedia. When someone has the Brave, Exa, Tavily or SearXNG tool and it may run without asking, that is used
+  first. `Read()` fetches a page and picks out its words; PDF files are skipped.
+- `Read()` must only reach the public internet: `publicOnly()` checks every connection after the name lookup, so
+  search results and redirects can't lead into the home network, Tailscale or this computer. It uses no proxy for the
+  same reason, so it doesn't work on networks where a proxy is the only way out.
+- Pages are kept as the reply's `sources` with a `url`; `text` is the model's notes and `where` the page's date. The list
+  of cited pages at the end is part of the reply's words, added by `sourceList()` when the report is finished, also
+  after Continue. What it did is the reply's `reasoning`. A report doesn't set `ctxUsed`, because its notes
+  aren't sent again.
+- Any account can use it, also without tools shared with it. Voice and the watch don't offer it.
+- Tests: `research_test.go` in `internal/research` and `internal/server`.
+
+### 5.5j The atomic-age look
+- `web/static/styles.css` starts with every color, font and pattern as a variable, for light (old
+  paper) and dark. Use those rather than new color values. `--stripes`, `--bands`, `--formica` and
+  `--star` are the printed trim, the menu's countertop pattern and the starburst by section titles.
+  Writing on an accent color uses `--on-accent` (dark writing in the dark theme), not white.
+- Text keeps at least 4.5:1 contrast in both themes and with every accent color in `ACCENTS`
+  (`app.js`). Check that when changing a color.
+- Colors people picked before are stored in their old bright form. `faded()` in `app.js` shows
+  their faded match; `COLORS` is what can be picked now.
+- Fonts are in the app, so nothing is fetched: Jost (headings, buttons) and Oleo Script (the
+  name and greetings), in `web/static/vendor/fonts`. Reading text stays in the system font.
+- `web/static/atomic-pot.svg` is the picture on the welcome and new chat pages. The phone's start
+  screen can't use the computer's files, so `android/app/src/main/assets` has its own copies of it,
+  `icon.svg` and the fonts, and `start.css` repeats the colors.
+- The icon is `web/static/icon.svg`. The PNGs in `assets/icons`, `web/static`, `fastlane` and both
+  Android apps' `mipmap-*`, and the two `coffeetalk.ico` files, are drawn from it and from
+  `assets/icons/icon-foreground.svg` and `icon-monochrome.svg`; redraw them all when it changes.
+
+### 5.5k Opening cards
 - The cards on the New chat page. `web/static/cards.js` has the 32 included ideas in 8 topics and
   `deal()`, which picks what to show: pinned ones first, then others by chance, none that were there
   last time while there are enough. An idea's id must never change; choices are saved by it. New

@@ -1,4 +1,4 @@
-<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug whose steam is radio waves"></p>
+<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug with an atom rising from it"></p>
 
 <h1 align="center">CoffeeTalk</h1>
 
@@ -36,7 +36,7 @@
 
 **A chat over coffee.** CoffeeTalk runs free AI models entirely on hardware you own: a Windows app (installer or portable), an Android app, a Galaxy Watch app, and a server for Linux and macOS you open in a browser. It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
 
-The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
+The look is atomic-age retro-futurism in faded print colors, the logo is a coffee mug with an atom rising from it, and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
 
 > [!NOTE]
 > **Free forever.** CoffeeTalk has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. See [Free forever](#free-forever).
@@ -201,6 +201,7 @@ Tap a group to open it.
 
 - **Chat about documents:** attach or drop in PDF, text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them. Scanned PDF pages go to models that can see as pictures.
 - **Share from other Android apps:** open a web page, photo or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question.
+- **Research reports:** press **Research** by the message box and ask. CoffeeTalk searches the web, reads up to 16 pages, and your own model writes a report that cites them like [1]. It takes several minutes, needs no account or key, and works with any chat model.
 - **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
 
 </details>

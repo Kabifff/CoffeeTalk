@@ -65,6 +65,7 @@
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    research: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l6 6M7 8.5h6M7 11.5h4',
     book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
   };
   function icon(name, cls) {
@@ -88,14 +89,13 @@
     svg.setAttribute('preserveAspectRatio', 'none');
     svg.setAttribute('class', 'wave');
     svg.setAttribute('aria-hidden', 'true');
-    const cols = ['rgba(255,255,255,.95)', 'var(--gold)', '#FF9A3C'];
+    const cols = ['#F4E8C8', '#DDA63F', '#D9694A'];
     cols.forEach((c, i) => {
       const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-      p.setAttribute('d', `M0 ${9 + i * 2} Q 37.5 ${1 + i * 3} 75 ${9 + i * 2} T 150 ${9 + i * 2} T 225 ${9 + i * 2} T 300 ${9 + i * 2}`);
+      p.setAttribute('d', `M0 ${2.5 + i * 4} H${204 - i * 2} L${210 - i * 2} ${7.5 + i * 4} H300`);
       p.setAttribute('fill', 'none');
       p.setAttribute('stroke', c);
-      p.setAttribute('stroke-width', '2.2');
-      p.setAttribute('opacity', String(1 - i * 0.22));
+      p.setAttribute('stroke-width', '3');
       svg.append(p);
     });
     return svg;
@@ -286,7 +286,10 @@
       const m = await loadMermaid();
       const dark = document.documentElement.dataset.theme === 'dark';
       // Labels as SVG text (not HTML inside the picture), so the drawing can be cleaned like any picture.
-      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default', htmlLabels: false, flowchart: { htmlLabels: false } });
+      m.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'base', themeVariables: dark
+        ? { darkMode: true, background: '#2F352F', primaryColor: '#2C5553', primaryTextColor: '#EFE4C6', primaryBorderColor: '#7FBFB5', secondaryColor: '#5C4524', tertiaryColor: '#3A3F37', lineColor: '#B8AF94', textColor: '#EFE4C6' }
+        : { background: '#F5ECD4', primaryColor: '#CFE0D6', primaryTextColor: '#2B2823', primaryBorderColor: '#2F7470', secondaryColor: '#F0D9B8', tertiaryColor: '#FAF4E2', lineColor: '#625A48', textColor: '#2B2823' },
+        htmlLabels: false, flowchart: { htmlLabels: false } });
       const { svg } = await m.render('kp-diagram-' + (++mermaidN), src);
       box.innerHTML = DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } });
     } catch (e) {
@@ -313,14 +316,22 @@
 
   // ---------- theme ----------
   const ACCENTS = [
-    { id: 'como', name: 'Como green', light: '#10A250', deep: '#0A7A3B', soft: '#D9F5E3', dark: '#2FD975' },
-    { id: 'river', name: 'Mississippi blue', light: '#0091D5', deep: '#006699', soft: '#D6EEFA', dark: '#3CC4FF' },
-    { id: 'carnival', name: 'Winter Carnival red', light: '#E23B2E', deep: '#A8241A', soft: '#FCE0DC', dark: '#FF6F61' },
-    { id: 'mears', name: 'Mears Park magenta', light: '#D6246E', deep: '#9E1450', soft: '#FADCE8', dark: '#FF5C9E' },
-    { id: 'lilac', name: 'Lilac Way purple', light: '#7B4DFF', deep: '#5530C9', soft: '#E8E0FF', dark: '#A98BFF' },
-    { id: 'harriet', name: 'Harriet Island teal', light: '#00A39A', deep: '#007168', soft: '#D2F4F1', dark: '#2BE0D2' },
-    { id: 'cathedral', name: 'Cathedral copper', light: '#D9731A', deep: '#9C4F0C', soft: '#FBE6D2', dark: '#FFA24D' },
+    { id: 'como', name: 'Como green', light: '#3F7350', deep: '#2C5439', soft: '#D8E0C4', dark: '#8FBF8A' },
+    { id: 'river', name: 'Mississippi blue', light: '#35708A', deep: '#25526A', soft: '#D0DFDD', dark: '#86B9C9' },
+    { id: 'carnival', name: 'Winter Carnival red', light: '#B0442F', deep: '#86301F', soft: '#F0D3C2', dark: '#E58A6E' },
+    { id: 'mears', name: 'Mears Park magenta', light: '#A4476A', deep: '#7C2F4D', soft: '#EDD0D2', dark: '#DB8FA8' },
+    { id: 'lilac', name: 'Lilac Way purple', light: '#6F5B8E', deep: '#524170', soft: '#DFD4DC', dark: '#B6A3D0' },
+    { id: 'harriet', name: 'Harriet Island teal', light: '#2F7470', deep: '#1F5654', soft: '#CFE0D6', dark: '#7FBFB5' },
+    { id: 'cathedral', name: 'Cathedral copper', light: '#A0561C', deep: '#7A4012', soft: '#F0D9B8', dark: '#E2A05E' },
   ];
+  // Colors for people and projects. Ones picked before the colors were faded are saved in their
+  // old bright form, so they're shown as their faded match.
+  const COLORS = ['#3F7350', '#35708A', '#B0602A', '#A4476A', '#6F5B8E', '#2F7470', '#B0442F', '#8A6A1C'];
+  const FADED = {
+    '#10A250': '#3F7350', '#0091D5': '#35708A', '#FF7A00': '#B0602A', '#E5337E': '#A4476A', '#7B4DFF': '#6F5B8E', '#00A39A': '#2F7470', '#E8462E': '#B0442F', '#D9A400': '#8A6A1C',
+    '#00A86B': '#3F7350', '#FF8A00': '#B0602A', '#1E88E5': '#35708A', '#E91E63': '#A4476A', '#8E24AA': '#7A4F7E', '#00ACC1': '#2F7470', '#F4511E': '#B0442F', '#7CB342': '#66742F', '#FDD835': '#8A6A1C', '#5E35B1': '#6F5B8E',
+  };
+  const faded = (c) => FADED[(c || '').toUpperCase()] || c;
   function applyTheme() {
     const t = localStorage.getItem('kp_theme') || 'auto';
     const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
@@ -331,7 +342,7 @@
     r.setProperty('--accent-deep', dark ? a.dark : a.deep);
     r.setProperty('--accent-soft', dark ? 'color-mix(in srgb, ' + a.dark + ' 18%, transparent)' : a.soft);
     const meta = $('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? '#0D1610' : a.light;
+    if (meta) meta.content = dark ? '#1C201D' : '#2F6B69';
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   applyTheme();
@@ -341,7 +352,7 @@
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
     chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
     attachments: [], docs: [], timers: [], search: '', engine: null,
-    projects: [], pendingProject: '', pendingTemporary: false, queue: loadQueue(),
+    projects: [], pendingProject: '', pendingTemporary: false, research: false, queue: loadQueue(),
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
@@ -418,7 +429,7 @@
   // ---------- setup & sign in ----------
   function welcome(...kids) {
     return h('div', { class: 'welcome' }, h('div', { class: 'panel' },
-      h('img', { class: 'logo-big', src: 'icon.svg', alt: '' }),
+      h('img', { class: 'logo-big', src: 'atomic-pot.svg', alt: '' }),
       h('h1', {}, 'CoffeeTalk'),
       h('p', { class: 'tag' }, 'Free, private AI chat. Your computer, your models, your conversations.'),
       h('div', { class: 'card' }, ...kids),
@@ -629,7 +640,7 @@
           h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
           h('div', { class: 'search' }, icon('search'), searchInput)),
         h('nav', { class: 'chat-list', id: 'chat-list' }),
-        h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: u.color || 'var(--accent)' } }, initials(u.displayName)),
+        h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: faded(u.color) || 'var(--accent)' } }, initials(u.displayName)),
           h('span', { style: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, u.displayName),
           h('span', { class: 'live-dot ' + liveState, id: 'live-dot', title: LIVE_TITLES[liveState], role: 'status', 'aria-label': LIVE_TITLES[liveState] }),
           u.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null),
@@ -665,7 +676,7 @@
       if (state.projects.length) {
         kids.push(h('h4', { class: 'h4-row' }, h('span', {}, 'Projects'), h('button', { class: 'btn ghost icon tiny', 'aria-label': 'New project', title: 'New project', onclick: (e) => { e.preventDefault(); projectDialog(); } }, icon('plus'))));
         state.projects.forEach((p) => kids.push(h('a', { class: 'chat-item project-item' + (p.id === activeProject ? ' active' : ''), href: '#/p/' + p.id, onclick: closeNav },
-          h('span', { class: 'folder', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('span', { class: 't' }, p.name), p.chats ? h('small', { class: 'count' }, p.chats) : null)));
+          h('span', { class: 'folder', style: { color: faded(p.color) || 'var(--accent)' } }, icon('folder')), h('span', { class: 't' }, p.name), p.chats ? h('small', { class: 'count' }, p.chats) : null)));
       } else {
         kids.push(h('a', { class: 'chat-item project-item new-project', href: '#', onclick: (e) => { e.preventDefault(); closeNav(); projectDialog(); } }, h('span', { class: 'folder' }, icon('folder')), h('span', {}, 'New project')));
       }
@@ -1261,7 +1272,7 @@
     const asst = state.assistants.find((a) => a.id === state.pendingAssistant);
     const kbNames = state.knowledge.filter((k) => chatKBs().includes(k.id)).map((k) => k.name).join(', ');
     inner.append(h('div', { class: 'hero' },
-      h('img', { src: 'icon.svg', alt: '' }),
+      h('img', { src: 'atomic-pot.svg', alt: '' }),
       h('h1', {}, state.pendingTemporary ? tr('Temporary chat') : proj ? h('span', { translate: 'no' }, proj.name) : asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
       h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
         : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
@@ -1306,8 +1317,10 @@
       const imgs = state.attachments.slice();
       ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
       // While a reply is being written, the message waits its turn.
-      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs); setSendButton(); return; }
-      if (state.chat) sendMessage(text, imgs, false); else startChat(text, imgs);
+      const research = state.research && !!text;
+      if (research) setResearch(false); // for one question at a time: the next is usually an ordinary one
+      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs, research); setSendButton(); return; }
+      if (state.chat) sendMessage(text, imgs, false, { research }); else startChat(text, imgs, { research });
     };
     ta.addEventListener('input', () => { grow(); setSendButton(); });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
@@ -1354,14 +1367,16 @@
       toast(toolsOn() ? 'Tools on: the model can search, look things up and more' : 'Tools off for your messages', 'good');
     } }, icon('tool'), h('span', { class: 'count' }));
     const kbBtn = h('button', { class: 'btn ghost icon tools-btn kb-btn', hidden: true, 'aria-label': 'Knowledge bases', onclick: knowledgeDialog }, icon('book'), h('span', { class: 'count' }));
+    const researchBtn = h('button', { class: 'btn ghost icon tools-btn research-btn', 'aria-label': 'Research', title: 'Research: search the web, read many pages and write a report', onclick: () => { setResearch(!state.research); ta.focus(); } }, icon('research'));
     setTimeout(drawToolsButton, 0);
     setTimeout(drawKnowledgeButton, 0);
+    setTimeout(drawResearch, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), h('div', { class: 'research-row', id: 'research-row' }), attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
+        fileIn, ta, researchBtn, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
     wrap._drawAttach = drawAttach;
@@ -1537,11 +1552,14 @@
   // show the passage, and the passages are listed under the reply.
   const whereText = (w) => { const m = /^(page|slide) (\d+)$/.exec(w || ''); return m ? tr(m[1] === 'page' ? 'page {0}' : 'slide {0}', m[2]) : (w || ''); };
   const sourceLabel = (src) => src.doc + (src.where ? ' · ' + whereText(src.where) : '');
+  const webAddress = (u) => /^https?:\/\//i.test(u || '');
+  const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
   function showSource(src) {
     const d = dialog(h('h2', { translate: 'no' }, '[' + src.n + '] ' + src.doc),
-      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.url ? siteOf(src.url) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      src.url ? h('p', { class: 'hint' }, 'What the model noted from this page:') : null,
       h('blockquote', { class: 'source-text', translate: 'no' }, src.text),
-      h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+      h('div', { class: 'row end' }, webAddress(src.url) ? h('a', { class: 'btn', href: src.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the page') : null, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
   }
   // Turns [1], [2, 3] and [1][2] in a rendered reply into buttons, outside code. Returns the
   // numbers cited.
@@ -1579,12 +1597,12 @@
   function sourcesList(sources, cited) {
     if (!sources || !sources.length) return null;
     const item = (src) => h('li', {}, h('button', { class: 'source-item', type: 'button', onclick: () => showSource(src) },
-      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb ? h('small', { translate: 'no' }, src.kb) : null));
+      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb || src.url ? h('small', { translate: 'no' }, src.kb || siteOf(src.url)) : null));
     const used = sources.filter((x) => cited.has(x.n)), other = sources.filter((x) => !cited.has(x.n));
     return h('details', { class: 'sources' },
-      h('summary', {}, icon('book'), used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
+      h('summary', {}, icon(sources[0].url ? 'research' : 'book'), sources[0].url ? plural(sources.length, 'Read 1 web page', 'Read {0} web pages') : used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
       used.length ? h('ol', {}, used.map(item)) : null,
-      used.length && other.length ? h('div', { class: 'tool-label' }, 'Also given to the model, not cited') : null,
+      used.length && other.length ? h('div', { class: 'tool-label' }, sources[0].url ? 'Also read, not cited' : 'Also given to the model, not cited') : null,
       other.length ? h('ol', {}, other.map(item)) : null);
   }
 
@@ -1717,6 +1735,19 @@
     b.setAttribute('aria-label', label);
     b.setAttribute('aria-pressed', toolsOn() ? 'true' : 'false');
   }
+  // Research: the next message is answered with a report from many web pages instead of a quick reply.
+  function setResearch(on) { state.research = on; drawResearch(); }
+  function drawResearch() {
+    const b = $('.research-btn'), row = $('#research-row'), ta = $('.composer textarea');
+    if (!b || !row || !ta) return;
+    b.classList.toggle('on', state.research);
+    b.setAttribute('aria-pressed', String(state.research));
+    ta.placeholder = tr(state.research ? 'What should CoffeeTalk research?' : 'Message CoffeeTalk…');
+    row.replaceChildren(...(state.research ? [icon('research'),
+      h('span', { class: 'grow' }, h('b', {}, 'Research'), ' · ', h('span', {}, 'Searches the web, reads up to 16 pages and writes a report with sources. It takes several minutes.')),
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Turn research off', title: tr('Turn research off'), onclick: () => setResearch(false) }, icon('x'))] : []));
+  }
+  const isReport = (m) => (m.sources || []).some((x) => x.url);
   // A reply is being written in the open chat: by this page, or one it's following live.
   const replyBusy = () => state.streaming || !!(watching && state.chat && watching.chatId === state.chat.id);
   function setSendButton() {
@@ -1741,24 +1772,25 @@
   }
   function saveQueue() {
     const words = {};
-    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [] }));
+    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [], research: x.research }));
     try { localStorage.setItem('kp_queue', JSON.stringify(words)); } catch (_) { /* full or private: memory only */ }
   }
-  function enqueue(chatId, text, images) {
-    (state.queue[chatId] ||= []).push({ text, images: images || [] });
+  function enqueue(chatId, text, images, research) {
+    (state.queue[chatId] ||= []).push({ text, images: images || [], research: !!research });
     saveQueue(); drawQueue();
   }
   function drawQueue() {
     const row = $('#queue-row');
     if (!row) return;
     const list = (state.chat && state.queue[state.chat.id]) || [];
-    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon('clock'),
+    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon(q.research ? 'research' : 'clock'),
       h('span', { class: 'q-text', translate: 'no' }, q.text.replace(DOC_RE, '📄 $1 ').slice(0, 160) || '🖼'), q.images.length ? h('small', {}, '🖼 ' + q.images.length) : null,
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Edit', title: tr('Edit'), onclick: () => {
         const ta = $('.composer textarea');
         list.splice(i, 1); saveQueue(); drawQueue();
         if (ta) { ta.value = q.text; ta.dispatchEvent(new Event('input')); ta.focus(); }
         if (q.images.length) { state.attachments.push(...q.images); }
+        if (q.research) setResearch(true);
       } }, icon('edit')),
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Remove', title: tr('Remove'), onclick: () => { list.splice(i, 1); saveQueue(); drawQueue(); } }, icon('x')))),
       list.length ? h('div', { class: 'hint q-hint' }, tr(list.length === 1 ? 'Sends when this answer is done.' : 'Each sends when the answer before it is done.')) : '');
@@ -1775,7 +1807,7 @@
       if (state.chat?.id !== id || replyBusy() || !list.length) { if (list.length) sendQueued(); return; }
       const next = list.shift();
       saveQueue(); drawQueue();
-      sendMessage(next.text, next.images, false);
+      sendMessage(next.text, next.images, false, { research: next.research });
     }, 600);
   }
 
@@ -1799,9 +1831,8 @@
   function projectPill(c) {
     const p = c.projectId && state.projects.find((x) => x.id === c.projectId);
     if (!p) return null;
-    return h('div', { class: 'project-pill-row' }, h('a', { class: 'pill project-pill', href: '#/p/' + p.id, style: { '--c': p.color || 'var(--accent)' } }, icon('folder'), h('span', { translate: 'no' }, p.name)));
+    return h('div', { class: 'project-pill-row' }, h('a', { class: 'pill project-pill', href: '#/p/' + p.id, style: { '--c': faded(p.color) || 'var(--accent)' } }, icon('folder'), h('span', { translate: 'no' }, p.name)));
   }
-  const PROJECT_COLORS = ['#10A250', '#0091D5', '#FF7A00', '#E5337E', '#7B4DFF', '#00A39A', '#E8462E', '#D9A400'];
   async function showProject(id) {
     state.chat = null;
     let p;
@@ -1817,7 +1848,7 @@
       h('div', { class: 'page' }, h('div', { class: 'page-inner' },
         p.locked ? h('div', { class: 'callout' }, 'This project is locked: sign in with your password once so CoffeeTalk can open it.') : [
           h('div', { class: 'card' },
-            h('div', { class: 'row' }, h('span', { class: 'folder big', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('b', { style: { flex: 1 }, translate: 'no' }, p.name),
+            h('div', { class: 'row' }, h('span', { class: 'folder big', style: { color: faded(p.color) || 'var(--accent)' } }, icon('folder')), h('b', { style: { flex: 1 }, translate: 'no' }, p.name),
               model ? h('span', { class: 'pill', translate: 'no' }, model.name) : null),
             h('h3', {}, 'Instructions'),
             p.instructions ? h('p', { class: 'pre-wrap', translate: 'no' }, p.instructions) : h('p', { class: 'hint' }, 'No instructions yet. Add some so every chat here starts with them.'),
@@ -1832,11 +1863,11 @@
   }
   async function projectDialog(p) {
     const editing = !!p;
-    p = p ? { ...p, files: (p.files || []).map((f) => ({ ...f })) } : { name: '', color: PROJECT_COLORS[state.projects.length % PROJECT_COLORS.length], instructions: '', model: '', files: [] };
+    p = p ? { ...p, files: (p.files || []).map((f) => ({ ...f })) } : { name: '', color: COLORS[state.projects.length % COLORS.length], instructions: '', model: '', files: [] };
     const name = h('input', { class: 'input', value: p.name, required: true, maxlength: 80, placeholder: tr('For example: Mesh radio') });
-    let color = p.color;
+    let color = faded(p.color);
     const colorRow = h('div', { class: 'accent-dots' });
-    const drawColors = () => colorRow.replaceChildren(...PROJECT_COLORS.map((c) => h('button', { type: 'button', class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
+    const drawColors = () => colorRow.replaceChildren(...COLORS.map((c) => h('button', { type: 'button', class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
     drawColors();
     const model = h('select', { class: 'input' }, h('option', { value: '' }, 'The usual model'), chatModels().map((m) => h('option', { value: m.id, translate: 'no' }, m.name)));
     model.value = p.model || '';
@@ -1923,7 +1954,7 @@
       drawChat();
       renderChatList();
       if (opts.noSend) return c;
-      sendMessage(text, images, false);
+      sendMessage(text, images, false, opts);
     } catch (e) { phoneReply(false); toast(e.message, 'err'); } finally { startingChat = false; }
   }
 
@@ -2062,7 +2093,7 @@
     const cited = citeSources(body, m.sources);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
-    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
+    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, isReport(m) ? tr('🔎 How it was researched') : '💭 Thought it through'), h('div', {}, m.reasoning)));
     bubble.append(body);
     const srcList = sourcesList(m.sources, cited);
     if (srcList) bubble.append(srcList);
@@ -2109,12 +2140,14 @@
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
     if (text === null || !(await okToSend())) return;
+    const answer = state.messages[state.messages.findIndex((x) => x.id === m.id) + 1];
+    const research = !!answer && isReport(answer);
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage(text, m.images || [], false);
+    sendMessage(text, m.images || [], false, { research });
   }
   // A copy of the chat up to this message, to try another direction without losing this one.
   async function branchFrom(m) {
@@ -2132,7 +2165,7 @@
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage('', [], true);
+    sendMessage('', [], true, { research: isReport(m) });
   }
 
   let resumeStream = null;
@@ -2152,7 +2185,7 @@
     const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
     const thinkBox = h('div');
-    const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
+    const think = h('details', { class: 'thinking', open: !!opts.research, style: { display: 'none' } }, h('summary', {}, opts.research ? tr('🔎 Researching…') : '💭 Thinking…'), thinkBox);
     const body = h('div', { class: 'md' });
     const details = h('div');
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
@@ -2177,7 +2210,7 @@
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         // A chat whose model was deleted goes on with the one shown instead.
-        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
+        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -2217,7 +2250,8 @@
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
             case 'aside': if (content.endsWith(ev.text)) content = content.slice(0, -ev.text.length); draw(); break;
             case 'delta': {
-              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through';
+              if (opts.research && !content) think.open = false; // the report itself, from here on
+              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = opts.research ? tr('🔎 How it was researched') : '💭 Thought it through';
               draw(); break;
             }
             case 'tool': {
@@ -2404,7 +2438,12 @@
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
-      if (w.reasoning) { w.think.style.display = ''; w.thinkBox.textContent = w.reasoning; if (w.content) w.think.firstChild.textContent = '💭 Thought it through'; }
+      if (w.reasoning) {
+        const research = w.reasoning.startsWith('🔎 '); // a report being made: its first step is a search
+        w.think.style.display = ''; w.thinkBox.textContent = w.reasoning;
+        if (w.content) w.think.firstChild.textContent = research ? tr('🔎 How it was researched') : '💭 Thought it through';
+        else if (research) w.think.firstChild.textContent = tr('🔎 Researching…');
+      }
       scrollDown();
     });
   }
@@ -2954,7 +2993,7 @@
       const sel = h('select', { class: 'input', style: { width: 'auto' } }, h('option', { value: 'none' }, 'Not shared'), h('option', { value: 'read' }, 'Can read'), h('option', { value: 'write' }, 'Can read and add messages'));
       const s = current.get(p.id);
       sel.value = s ? (s.canWrite ? 'write' : 'read') : 'none';
-      return { p, sel, el: h('div', { class: 'list-row' }, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username)), sel) };
+      return { p, sel, el: h('div', { class: 'list-row' }, h('span', { class: 'avatar', style: { background: faded(p.color) || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username)), sel) };
     });
     const d = dialog(h('h2', {}, tr('Share “{0}”', c.title)),
       h('p', { class: 'hint' }, 'Chats are private. Only the people you pick here can see this one.'),
@@ -4714,7 +4753,7 @@
     box.replaceChildren(h('div', { class: 'card' },
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Each account has its own private chats and assistants. Admins can’t read anyone’s chats either; people choose what to share.'),
       h('div', { class: 'list' }, users.map((x) => h('div', { class: 'list-row' },
-        h('span', { class: 'avatar', style: { background: x.color || 'var(--accent)' } }, initials(x.displayName)),
+        h('span', { class: 'avatar', style: { background: faded(x.color) || 'var(--accent)' } }, initials(x.displayName)),
         h('div', { class: 'grow' }, h('b', {}, x.displayName), ' ', x.isAdmin ? h('span', { class: 'pill gold' }, 'admin') : null, ' ', x.disabled ? h('span', { class: 'pill brick' }, 'turned off') : null, ' ', x.twoStep ? h('span', { class: 'pill' }, 'two-step') : null, h('div', { class: 'sub' }, '@' + x.username)),
         x.id !== state.user.id ? [
           x.twoStep ? h('button', { class: 'btn small', title: tr('Turn off two-step sign-in (for a lost phone)'), onclick: safe(async () => { if (!await confirmDialog(tr('Turn off two-step sign-in for {0}?', x.displayName), 'For a lost phone. They can sign in with just their password and turn it on again under Account (or set it up as they sign in, if it’s required).', 'Turn off', true)) return; await api('PATCH', '/api/admin/users/' + x.id, { twoStep: false }); toast(tr('Two-step sign-in is off for {0}', x.displayName), 'good'); drawUsers(); }) }, icon('lock'), 'Reset two-step') : null,
@@ -4880,10 +4919,9 @@
     const u = state.user;
     const [sessions, keys, sharing, people] = await Promise.all([api('GET', '/api/me/sessions'), api('GET', '/api/me/keys'), api('GET', '/api/me/history-sharing'), api('GET', '/api/people')]);
     const name = h('input', { class: 'input', value: u.displayName });
-    const colors = ['#10A250', '#0091D5', '#FF7A00', '#E5337E', '#7B4DFF', '#00A39A', '#E8462E', '#D9A400'];
-    let color = u.color;
+    let color = faded(u.color);
     const colorRow = h('div', { class: 'accent-dots' });
-    const drawColors = () => colorRow.replaceChildren(...colors.map((c) => h('button', { class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
+    const drawColors = () => colorRow.replaceChildren(...COLORS.map((c) => h('button', { class: c === color ? 'on' : '', style: { background: c }, 'aria-label': 'Color ' + c, onclick: () => { color = c; drawColors(); } })));
     drawColors();
     const oldPw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password' });
     const newPw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password' });
@@ -4900,7 +4938,7 @@
       await twoStepCard(),
       sectionTitle('Share all my chats'),
       h('div', { class: 'card' }, h('p', { class: 'hint', style: { marginTop: 0 } }, 'People you tick here can read every chat you have, now and later (they can’t add to them or delete them). To share just one chat, use the share button inside it.'),
-        people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: p.color || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
+        people.length ? h('div', { class: 'list' }, people.map((p) => { const cb = h('input', { type: 'checkbox', checked: viewers.has(p.id) }); cb.addEventListener('change', () => { cb.checked ? viewers.add(p.id) : viewers.delete(p.id); }); return h('label', { class: 'list-row', style: { cursor: 'pointer' } }, cb, h('span', { class: 'avatar', style: { background: faded(p.color) || 'var(--lilac)' } }, initials(p.displayName)), h('div', { class: 'grow' }, h('b', {}, p.displayName), h('div', { class: 'sub' }, '@' + p.username))); })) : h('p', {}, 'No other accounts yet.'),
         sharing.sharedWithMe.length ? h('p', { class: 'hint' }, 'Sharing all their chats with you: ' + sharing.sharedWithMe.map((x) => x.displayName).join(', ')) : null,
         people.length ? h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn primary', onclick: safe(async () => { await api('PUT', '/api/me/history-sharing', { viewers: [...viewers] }); toast('Sharing saved', 'good'); }) }, 'Save sharing')) : null),
       sectionTitle('Your phone and watch'),
