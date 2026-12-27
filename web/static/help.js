@@ -75,7 +75,7 @@
             'Scanned PDF pages have no text in them, so they go to models that can see as pictures.',
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
             pc && 'If the button in the Android app offers only pictures, update the app.'),
-          '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos or documents in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
+          '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos, documents or a [recording](help:recordings) in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
           'To ask about the same documents often, use a [knowledge base](help:knowledge).'], 'attach upload file image photo pdf share web page'),
         s('Finding, naming and deleting chats', [
           ul('Search with the box at the top of the menu. It looks inside messages as well as titles.',
@@ -153,6 +153,22 @@
           'Scanned pages can’t be searched, because CoffeeTalk can’t read text in pictures there.'], 'add files sources citations'),
         s('Better searching', ['By default it finds passages that use the words in your question. To also find ones that mean the same thing in other words, choose an embedding model under **Search by meaning with** in the knowledge base. EmbeddingGemma, in [Free models](#/models/free), is made for this.'], 'embedding semantic meaning'),
         s('Who can see them', ['Only you. Knowledge bases are encrypted like your chats.'], 'private'),
+      ] },
+
+      { id: 'recordings', icon: 'wave', title: 'Recordings and meeting notes', sections: [
+        s('Turning a recording into notes', ['CoffeeTalk can write down a meeting, a lecture or a voice note, then add a summary, the main points and a to-do list. There’s no limit on minutes.',
+          ol('Drop the recording onto the message box, or press the picture button and choose it. On an Android phone you can also tap Share in your recorder app and choose CoffeeTalk.',
+            'Press **Write notes**, or **Only the transcript** for just the words.',
+            'Keep CoffeeTalk open until it says the whole recording is sent. After that you can close it, and the work goes on.'),
+          'You get a new chat with the transcript at the top. Press the recording’s name to open and copy it, or in a web browser or the Windows app to save it as text. Then ask anything about it in the same chat, such as “What did we decide about the budget?”',
+          'It needs a speech model, which an admin downloads once in [Settings → Voice](#/settings/voice).'], 'meeting transcript transcribe summary to-do minutes lecture interview audio video voice memo mp3 m4a otter'),
+        s('Better transcripts', [
+          ul('A larger speech model hears names and quiet voices better, and takes longer.',
+            'For other languages than English, choose a speech model that isn’t English only.',
+            'Put the phone or microphone near the people talking.'),
+          'The transcript doesn’t say who is speaking. Small models can miss a task or get one wrong, so check the to-do list against the transcript. **Try again** writes the notes again, with another model if you pick one first.'], 'accuracy wrong words speaker names'),
+        s('Which files work', ['Sound and video files that a web browser can play: MP3, M4A, WAV, AAC, OGG, Opus, FLAC, WebM, MP4 and MOV. MP3, M4A, MP4, MOV, AAC and WAV can be hours long. The other kinds have to be under 45 minutes.',
+          'The sound is written down by CoffeeTalk itself, on ' + (pc ? 'the computer that runs it' : 'this phone') + ', and then deleted. Only the text is kept, in your chat.'], 'format length size private video'),
       ] },
 
       { id: 'voice', icon: 'mic', title: 'Talking to CoffeeTalk', sections: [

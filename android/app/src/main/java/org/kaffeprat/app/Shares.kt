@@ -23,7 +23,7 @@ import java.net.URL
 import java.util.UUID
 
 /**
- * Things sent here from other apps' Share menu: web pages, pictures, documents and text.
+ * Things sent here from other apps' Share menu: web pages, pictures, documents, recordings and text.
  *
  * Each is read and copied straight away (Android lets us read it only for a while), then waits here
  * until a CoffeeTalk page takes it into a chat. That can take some time: the computer may have to be
@@ -38,6 +38,7 @@ object Shares {
     const val PATH = "/kaffeprat-shared/"
     const val MAX_FILES = 10
     private const val MAX_BYTES = 50L * 1024 * 1024
+    private const val MAX_RECORDING = 500L * 1024 * 1024 // hours of sound, or a long video
     private const val MAX_PAGE = 5L * 1024 * 1024
     private const val MAX_SIDE = 1536 // as big as the chat keeps pictures
 
@@ -130,16 +131,17 @@ object Shares {
     private fun copy(ctx: Context, uri: Uri, sentType: String, to: File): Item {
         val cr = ctx.contentResolver
         val type = (runCatching { cr.getType(uri) }.getOrNull() ?: sentType.takeUnless { it.contains('*') } ?: "").lowercase()
+        val recording = type.startsWith("audio/") || type.startsWith("video/")
         var name = runCatching {
             cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull()?.trim()?.ifEmpty { null } ?: if (type.startsWith("image/")) "Picture" else "Document"
+        }.getOrNull()?.trim()?.ifEmpty { null } ?: if (type.startsWith("image/")) "Picture" else if (recording) "Recording" else "Document"
         if ('.' !in name) MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.let { name += ".$it" }
         // The chat keeps a smaller copy of a picture, so make it here: phone photos can be huge, and
         // the page can't open HEIC ones.
         if (type.startsWith("image/") && runCatching { shrink(ctx, uri, to) }.isSuccess) return Item("file", name, "image/jpeg", to)
         return try {
             val input = cr.openInputStream(uri) ?: throw IOException("It can't be opened")
-            input.use { save(it, to, MAX_BYTES) }
+            input.use { save(it, to, if (recording) MAX_RECORDING else MAX_BYTES) }
             Item("file", name, type, to)
         } catch (e: TooBig) {
             to.delete()

@@ -40,7 +40,7 @@ jobs:
         run: go test ./...
       - name: Check the interface scripts
         run: |
-          for f in web/static/app.js web/static/help.js web/static/share.js web/static/voice.js web/static/onnx-lite.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
+          for f in web/static/app.js web/static/help.js web/static/share.js web/static/recording.js web/static/voice.js web/static/onnx-lite.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
             node --check "$f"
           done
           python3 -c "import json; m = json.load(open('web/static/wake/hey_coffeetalk.json')); assert m['layers']"

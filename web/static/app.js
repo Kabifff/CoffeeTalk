@@ -1112,7 +1112,7 @@
   function composer(readOnly) {
     if (readOnly) return h('div', { class: 'composer-wrap' }, h('div', { class: 'composer-note' }, 'You can read this shared chat. The owner hasn’t let you add messages.'));
     const ta = h('textarea', { rows: 1, placeholder: 'Message CoffeeTalk…', 'aria-label': 'Message', enterkeyhint: 'send' });
-    const fileIn = h('input', { type: 'file', accept: 'image/*,' + DOC_TYPES, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
+    const fileIn = h('input', { type: 'file', accept: 'image/*,' + DOC_TYPES + ',' + KPRecording.types, multiple: true, class: 'sr', 'aria-hidden': 'true', tabindex: '-1' });
     const attachRow = h('div', { class: 'attach-row' });
     const sendBtn = h('button', { class: 'send' + (replyBusy() ? ' stop' : ''), 'aria-label': replyBusy() ? 'Stop' : 'Send', id: 'send-btn' }, icon(replyBusy() ? 'stop' : 'send'));
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; };
@@ -1186,7 +1186,7 @@
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
     const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), attachRow,
       h('div', { class: 'composer' },
-        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
+        h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture, document or recording', title: 'Attach pictures (for models that can see), documents (PDF, text, code, Word, OpenDocument and PowerPoint files) or a recording to write down', onclick: () => fileIn.click() }, icon('image')),
         fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
@@ -1203,11 +1203,13 @@
   const DOC_TYPES = TEXT_EXT.concat(ZIP_EXT, ['pdf']).map((x) => '.' + x).join(',') + ',text/*,application/pdf';
   const MAX_DOC = 400000; // characters per document
   const docBlock = (d) => '<document name="' + d.name.replace(/"/g, "'") + '">\n' + d.text + '\n</document>';
-  const DOC_RE = /<document name="([^"]*)">\n([\s\S]*?)\n<\/document>\n*/g;
+  const DOC_RE = /<document name="([^"]*)"( type="recording")?>\n([\s\S]*?)\n<\/document>\n*/g;
   function addFile(file, done) {
     if (!file) return;
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     if (file.type.startsWith('image/')) return addImage(file, done);
+    // (Windows takes TypeScript's .ts for a kind of video.)
+    if (!TEXT_EXT.includes(ext) && KPRecording.isRecording(file)) return addRecording(file);
     if (ext === 'pdf') return addPDF(file, done);
     readDocument(file, ext).then((text) => {
       text = (text || '').replace(/\r\n?/g, '\n').trim();
@@ -1457,11 +1459,120 @@
     let last = 0;
     for (const m of (text || '').matchAll(DOC_RE)) {
       if (m.index > last) kids.push(text.slice(last, m.index));
-      kids.push(h('details', { class: 'doc-card' }, h('summary', {}, icon('file'), m[1], h('small', {}, fmtBytes(m[2].length))), h('pre', {}, m[2])));
+      kids.push(m[2] ? transcriptCard(m[1], m[3])
+        : h('details', { class: 'doc-card' }, h('summary', {}, icon('file'), m[1], h('small', {}, fmtBytes(m[3].length))), h('pre', {}, m[3])));
       last = m.index + m[0].length;
     }
     kids.push(text.slice(last).replace(/^\n+/, ''));
     return kids;
+  }
+  // ---------- recordings ----------
+  // A meeting, a lecture or a voice note: this page opens the file and sends its sound (see
+  // recording.js), and the computer writes it down, then a summary and a to-do list, in a chat.
+  function transcriptCard(name, text) {
+    const save = () => {
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+      const link = h('a', { href: url, download: name.replace(/\.\w+$/, '') + '.txt' });
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    };
+    return h('details', { class: 'doc-card' }, h('summary', {}, icon('mic'), name, h('small', {}, tr('Transcript'))), h('pre', {}, text),
+      /^\[\d/.test(text) ? h('div', { class: 'row doc-tools' },
+        h('button', { class: 'btn small', onclick: () => copyText(text) }, icon('copy'), tr('Copy the transcript')),
+        window.KaffepratApp ? null : h('button', { class: 'btn small', onclick: save }, icon('down'), tr('Save as text'))) : null);
+  }
+  const lasts = (s) => (s < 90 ? tr('{0} s', Math.max(1, Math.round(s))) : s < 5400 ? tr('{0} min', Math.round(s / 60)) : tr('{0} h {1} min', Math.floor(s / 3600), Math.floor(s / 60) % 60));
+  let recordingTurn = Promise.resolve(); // several files are asked about one after another
+  function addRecording(file) {
+    recordingTurn = recordingTurn.then(() => askRecording(file)).catch((e) => { if (!e.offline) toast(e.message, 'err'); });
+  }
+  async function askRecording(file) {
+    const vs = await speechReady('🎙️ Recordings need one more step');
+    if (!vs) return;
+    const opening = dialog(h('h2', { translate: 'no' }, '🎙️ ' + file.name), h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Opening the recording…')));
+    let rec, closed = false; // closed: they changed their mind
+    opening.addEventListener('close', () => { closed = true; });
+    try { rec = await KPRecording.open(file); } catch (e) { opening.close(); if (closed) return; throw e; }
+    if (closed) return;
+    opening.close();
+    const model = (vs.models || []).find((m) => m.id === vs.model) || {};
+    const choice = await new Promise((resolve) => {
+      let pick = '';
+      const b = (label, cls, value) => h('button', { class: 'btn ' + cls, onclick: () => { pick = value; d.close(); } }, label);
+      const d = dialog(h('h2', { translate: 'no' }, '🎙️ ' + file.name),
+        h('p', {}, h('b', {}, lasts(rec.seconds)), ' · ', 'CoffeeTalk writes down what was said, then a summary and a to-do list, in a chat where you can ask more about it. It all happens on your own computer.'),
+        model.multilingual === false ? h('p', { class: 'hint' }, 'Your speech model understands English only.', ' ', state.user.isAdmin ? h('a', { href: '#/settings/voice', onclick: () => d.close() }, 'Change it') : null) : null,
+        h('div', { class: 'row end' }, b('Cancel', '', ''), b('Only the transcript', '', 'text'), b('Write notes', 'primary', 'notes')));
+      d.addEventListener('close', () => resolve(pick));
+      d.querySelector('.btn.primary').focus();
+    });
+    if (!choice || (choice === 'notes' && !(await okToSend()))) return;
+    const chat = await recordingChat();
+    if (chat) sendRecording(chat, file.name, rec, choice === 'notes').catch((e) => { if (!e.offline) toast(e.message, 'err'); });
+  }
+  // A new chat, in the same project and with the same model as the open one. An empty chat, or a
+  // temporary one (leaving it would delete it), takes the recording itself.
+  async function recordingChat() {
+    const c = state.chat;
+    if (c && c.access >= 2 && !replyBusy() && (c.temporary || !state.messages.length)) return c;
+    if (c) {
+      const model = currentModelId(), project = c.access === 3 ? c.projectId : '';
+      history.pushState(null, '', '#/');
+      state.pendingAssistant = ''; state.pendingTemporary = false; state.pendingKnowledge = [];
+      state.pendingProject = project; state.pendingModel = model;
+      route();
+    }
+    return startChat('', [], { noSend: true });
+  }
+  let sendingRecordings = 0;
+  addEventListener('beforeunload', (e) => { if (sendingRecordings) e.preventDefault(); });
+  async function sendRecording(chat, name, rec, notes) {
+    const bar = h('i', { style: { width: '0%' } });
+    const note = h('div', { class: 'toast sending' }, h('div', {}, 'Sending the recording. Keep CoffeeTalk open until it’s done.'), h('div', { class: 'progress' }, bar));
+    phoneReply(true);
+    let job;
+    try {
+      job = await api('POST', '/api/chats/' + chat.id + '/recording', { name, seconds: rec.seconds, notes });
+    } catch (e) { phoneReply(false); throw e; }
+    if (viewing(chat.id)) {
+      adopted = chat.id; // it's this page's own, not another device's
+      await showChat(chat.id);
+    }
+    $('#toasts').append(note);
+    sendingRecordings++;
+    let n = 0, problem = '', over = false;
+    // A dropped connection is tried again for a few minutes; anything the computer says counts.
+    const send = async (method, path, type, body) => {
+      for (let tries = 0; ; tries++) {
+        const res = await fetch(path, { method, body, credentials: 'same-origin', headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId, 'Content-Type': type } }).catch(() => null);
+        if (res?.ok) return true;
+        if (res?.status === 410) { over = true; return false; } // stopped, or the chat was deleted
+        if (tries >= 60 || (res && res.status < 500)) throw new Error(((await res?.json().catch(() => null)) || {}).error || tr('Couldn’t send the recording to CoffeeTalk.'));
+        await sleep(3000);
+      }
+    };
+    const pieces = rec.pieces();
+    try {
+      while (!over) {
+        let p;
+        try { p = await pieces.next(); } catch (_) { problem = 'the rest of the file couldn’t be read'; break; }
+        if (p.done) break;
+        const { start, sound } = p.value;
+        // Silence is left out: speech recognition tends to hear words in it.
+        if (KPRecording.loudest(sound) > 0.002 && await send('PUT', '/api/recordings/' + job.id + '/' + n + '?start=' + start.toFixed(2), 'audio/wav', KPVoice.toWav([sound]))) n++;
+        bar.style.width = Math.min(100, 100 * (start + sound.length / 16000) / rec.seconds) + '%';
+      }
+      if (!over) await send('POST', '/api/recordings/' + job.id + '/end', 'application/json', JSON.stringify({ pieces: n, problem }));
+      if (!over && !problem) toast('The whole recording is sent. You can close this page now, and the work goes on.', 'good');
+    } catch (e) {
+      // Let the computer finish with what it has, instead of waiting for the rest.
+      api('POST', '/api/recordings/' + job.id + '/end', { pieces: n, problem: 'the rest of the recording didn’t arrive' }).catch(() => {});
+      throw e;
+    } finally {
+      sendingRecordings--;
+      note.remove();
+      if (adopted !== chat.id) phoneReply(false);
+    }
   }
   function addImage(file, done) {
     if (!file) return;
@@ -2395,14 +2506,18 @@
         h('p', {}, 'Browsers only let pages use the microphone on https addresses or on the computer running CoffeeTalk. Use the CoffeeTalk app on Windows or Android, or connect through an https address (your Tailscale or Cloudflare one).'));
       return false;
     }
+    return !!(await speechReady('🎙️ Voice needs one more step'));
+  }
+  // The speech engine's status if it's ready to use; otherwise says what's missing.
+  async function speechReady(title) {
     const vs = await api('GET', '/api/voice').catch(() => ({ ready: false }));
     if (!vs.ready) {
-      dialog(h('h2', {}, '🎙️ Voice needs one more step'),
+      dialog(h('h2', {}, title),
         h('p', {}, 'CoffeeTalk turns speech into text right on your own computer, so nothing you say leaves your devices. It needs a speech model first.'),
-        state.user.isAdmin ? h('a', { class: 'btn primary', href: '#/settings', onclick: () => document.querySelector('dialog[open]')?.close() }, 'Set up voice') : h('p', { class: 'hint' }, 'Ask the admin to set it up in Settings → Voice.'));
-      return false;
+        state.user.isAdmin ? h('a', { class: 'btn primary', href: '#/settings/voice', onclick: () => document.querySelector('dialog[open]')?.close() }, 'Set up voice') : h('p', { class: 'hint' }, 'Ask the admin to set it up in Settings → Voice.'));
+      return null;
     }
-    return true;
+    return vs;
   }
 
   let voiceOpen = false;

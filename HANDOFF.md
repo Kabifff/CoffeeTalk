@@ -84,7 +84,7 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/share.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/share.js web/static/recording.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
@@ -333,9 +333,9 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Tests: `backup_test.go`.
 
 ### 5.5e Share to CoffeeTalk on Android
-- CoffeeTalk is in Android's Share menu for web pages, pictures, documents and text (the
-  `SEND`/`SEND_MULTIPLE` filter in `AndroidManifest.xml`; up to 10 files). It opens the last computer
-  used and puts what was shared in a new chat, or in the message box when something is already
+- CoffeeTalk is in Android's Share menu for web pages, pictures, documents, recordings and
+  text (the `SEND`/`SEND_MULTIPLE` filter in `AndroidManifest.xml`; up to 10 files). It opens the
+  last computer used and puts what was shared in a new chat, or in the message box when something is already
   waiting there. The person still writes and sends the message.
 - `Shares.kt` copies and reads it at once, then keeps it until a page takes it: `shareReady()` from
   the page → `kaffepratShared({id, items})` → the page fetches `/kaffeprat-shared/<id>/<n>` (answered
@@ -376,6 +376,29 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The Android start screen has its own short help in `start.html`. The back button asks
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
+
+### 5.5i Recordings and meeting notes
+- Dropping, attaching or sharing a sound or video file asks what to do (`askRecording()` in app.js):
+  **Write notes** or **Only the transcript**. The transcript becomes a message in a new chat, as
+  `<document name="…" type="recording">` with `[4:05]` times, and the notes are the reply.
+- The page opens the file (`web/static/recording.js`), so no ffmpeg is needed. WAV, MP3, AAC and
+  MP4/M4A/MOV are cut up without decoding the whole file, so hours fit in a phone's memory; the rest
+  is opened whole, up to 45 minutes. It sends 16 kHz WAV pieces of about two minutes, cut at quiet
+  spots.
+- Server: `POST /api/chats/{id}/recording` starts, `PUT /api/recordings/{id}/{n}?start=` adds a
+  piece, `POST /api/recordings/{id}/end` says how many there were (`api_recording.go`). Pieces wait
+  in the temporary folder, encrypted with a key kept in memory, and are deleted once written down.
+  After the last one the page can close: it's a job like a reply, with Stop and live progress on
+  every device. Quitting CoffeeTalk ends it, keeping the text so far.
+- Notes (`notes.go`): a transcript that doesn't fit the model's memory is read a part at a time
+  first. `notesRequest`, the sentence under the transcript, is what makes a reply notes, so Try again
+  works; don't change it without keeping the old one. The headings are asked for in English.
+- Later questions about a transcript that doesn't fit get only its best-matching passages
+  (`fitTranscripts`).
+- Not done: recording inside the app, and telling speakers apart (needs another model).
+- Tests: `recording_test.go`, `SharesTest`. Also tried with whisper.cpp and a small Qwen model on a
+  Linux processor, with 15 kinds of sound and video file and a real two-hour meeting. Not tried in the Windows app,
+  with a graphics card, or on a real phone.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

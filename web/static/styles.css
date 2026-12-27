@@ -661,3 +661,10 @@ dialog.help .help-head h2 { margin: 0; }
   .topbar { gap: .2em; padding-left: .5rem; padding-right: .5rem; }
   .topbar .model-picker { max-width: 38vw; }
 }
+
+/* ---------- recordings ---------- */
+.doc-card .doc-tools { padding: 0 .7em .7em; }
+.msg.user .doc-card .doc-tools .btn { color: var(--ink); }
+.toast.sending { background: var(--accent-deep); color: #fff; display: grid; gap: .5em; }
+.toast.sending .progress { height: 6px; background: rgba(255, 255, 255, .3); }
+.toast.sending .progress > i { background: #fff; }

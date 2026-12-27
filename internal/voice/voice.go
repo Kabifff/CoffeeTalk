@@ -99,8 +99,10 @@ func New(dir, fixed string, mobile bool, st *store.Store) *Manager {
 	go func() {
 		for range time.Tick(time.Minute) {
 			m.mu.Lock()
-			if m.cmd != nil && time.Since(m.lastUsed) > 10*time.Minute {
+			// Not in the middle of something: a slow phone can take that long over one piece.
+			if m.cmd != nil && time.Since(m.lastUsed) > 10*time.Minute && m.busy.TryLock() {
 				m.stopLocked()
+				m.busy.Unlock()
 			}
 			m.mu.Unlock()
 		}
@@ -441,14 +443,65 @@ func (m *Manager) ensure(ctx context.Context) (string, error) {
 
 // Transcribe turns audio (WAV, ideally 16 kHz mono) into text.
 func (m *Manager) Transcribe(ctx context.Context, audio []byte, lang string) (string, error) {
+	out, err := m.infer(ctx, audio, lang, 3*time.Minute, map[string]string{
+		"response_format": "json",
+		// A hint helps Whisper spell names it wouldn't otherwise know.
+		"prompt": "CoffeeTalk, Saint Paul, Meshtastic, MeshCore.",
+	})
+	if err != nil {
+		return "", err
+	}
+	return CleanText(out.Text), nil
+}
+
+// Segment is a few seconds of speech, timed from the start of the audio it's in.
+type Segment struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+
+// TranscribeTimed turns a piece of a longer recording into text with times. It also returns the
+// language Whisper took it to be in, for the pieces that follow.
+func (m *Manager) TranscribeTimed(ctx context.Context, audio []byte, lang string) ([]Segment, string, error) {
+	out, err := m.infer(ctx, audio, lang, 15*time.Minute, map[string]string{
+		"response_format": "verbose_json",
+		"no_timestamps":   "false", // the engine is started with them off
+		// Working these out takes a while, and nothing here uses them.
+		"token_timestamps":          "false",
+		"no_language_probabilities": "true",
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	if len(out.Segments) == 0 && strings.TrimSpace(out.Text) != "" {
+		out.Segments = []Segment{{Text: out.Text}}
+	}
+	for i := range out.Segments {
+		out.Segments[i].Text = CleanText(out.Segments[i].Text)
+	}
+	return out.Segments, out.Language, nil
+}
+
+type inference struct {
+	Text     string    `json:"text"`
+	Error    string    `json:"error"`
+	Language string    `json:"language"`
+	Segments []Segment `json:"segments"`
+}
+
+func (m *Manager) infer(ctx context.Context, audio []byte, lang string, limit time.Duration, fields map[string]string) (*inference, error) {
 	if len(audio) < 1000 {
-		return "", errors.New("that recording was empty")
+		return nil, errors.New("that recording was empty")
 	}
 	m.busy.Lock()
 	defer m.busy.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err // given up on while waiting for its turn
+	}
 	base, err := m.ensure(ctx)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if lang == "" {
 		lang = m.Language()
@@ -461,37 +514,34 @@ func (m *Manager) Transcribe(ctx context.Context, audio []byte, lang string) (st
 	w := multipart.NewWriter(&body)
 	fw, _ := w.CreateFormFile("file", "speech.wav")
 	_, _ = fw.Write(audio)
-	_ = w.WriteField("response_format", "json")
 	_ = w.WriteField("temperature", "0.0")
 	_ = w.WriteField("language", lang)
-	// A hint helps Whisper spell names it wouldn't otherwise know.
-	_ = w.WriteField("prompt", "CoffeeTalk, Saint Paul, Meshtastic, MeshCore.")
+	for k, v := range fields {
+		_ = w.WriteField(k, v)
+	}
 	_ = w.Close()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/inference", &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())
-	resp, err := (&http.Client{Timeout: 3 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Timeout: limit}).Do(req)
 	if err != nil {
-		return "", fmt.Errorf("the speech engine didn't answer: %w", err)
+		return nil, fmt.Errorf("the speech engine didn't answer: %w", err)
 	}
 	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	m.mu.Lock()
 	m.lastUsed = time.Now()
 	m.mu.Unlock()
-	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("the speech engine answered %s: %s", resp.Status, strings.TrimSpace(string(data)))
+		return nil, fmt.Errorf("the speech engine answered %s: %s", resp.Status, strings.TrimSpace(string(data)))
 	}
-	var out struct {
-		Text  string `json:"text"`
-		Error string `json:"error"`
-	}
+	var out inference
 	if err := json.Unmarshal(data, &out); err != nil {
-		return "", errors.New("couldn't read the speech engine's answer")
+		return nil, errors.New("couldn't read the speech engine's answer")
 	}
 	if out.Error != "" {
-		return "", errors.New(out.Error)
+		return nil, errors.New(out.Error)
 	}
-	return CleanText(out.Text), nil
+	return &out, nil
 }
 
 var bracketed = regexp.MustCompile(`\[[^\]]*\]|\([^)]*\)`)

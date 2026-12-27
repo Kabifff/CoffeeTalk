@@ -57,15 +57,15 @@ window.KPShare = (() => {
   const get = async (src) => {
     const r = await fetch(src);
     if (!r.ok) throw new Error('gone');
-    return r.arrayBuffer();
+    return r;
   };
   // A shared file, as if it had been picked with the attach button.
-  const file = async (item) => new File([await get(item.src)], item.name, { type: item.type });
+  const file = async (item) => new File([await (await get(item.src)).blob()], item.name, { type: item.type });
   // A shared web page as { title, text }, or null when there's little to read, as on pages that
   // need signing in or are drawn by scripts.
   async function page(item) {
     if (!item.src) return null;
-    const p = readPage(decode(await get(item.src), item.type));
+    const p = readPage(decode(await (await get(item.src)).arrayBuffer(), item.type));
     return p.text.length < 200 ? null : { title: p.title || item.name, text: p.text };
   }
   return { file, page, readPage, decode };

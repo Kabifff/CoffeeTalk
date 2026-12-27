@@ -61,6 +61,7 @@ type Server struct {
 	links       linkCodes
 	jobs        replyJobs
 	asks        askResults
+	recordings  recordings // being turned into text
 	kbs         knowledgeCache
 	downloads   downloadTickets // backups about to be downloaded
 
@@ -206,6 +207,9 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/voice", s.admin(s.voiceOn(s.handleVoiceSettings)))
 	m.HandleFunc("POST /api/voice/engine", s.admin(s.voiceOn(s.handleVoiceEngine)))
 	m.HandleFunc("POST /api/voice/transcribe", s.apiUser(s.voiceOn(s.handleTranscribe)))
+	m.HandleFunc("POST /api/chats/{id}/recording", s.user(s.voiceOn(s.handleNewRecording)))
+	m.HandleFunc("PUT /api/recordings/{id}/{piece}", s.user(s.handleRecordingPiece))
+	m.HandleFunc("POST /api/recordings/{id}/end", s.user(s.handleRecordingEnd))
 	m.HandleFunc("POST /api/voice/ask", s.apiUser(s.handleVoiceAsk)) // typed questions work without voice
 	m.HandleFunc("GET /api/voice/speech", s.apiUser(s.handleSpeechStatus))
 	m.HandleFunc("PUT /api/voice/speech", s.admin(s.handleSpeechSettings))
