@@ -65,6 +65,7 @@
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    research: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l6 6M7 8.5h6M7 11.5h4',
     book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
   };
   function icon(name, cls) {
@@ -351,7 +352,7 @@
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
     chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
     attachments: [], docs: [], timers: [], search: '', engine: null,
-    projects: [], pendingProject: '', pendingTemporary: false, queue: loadQueue(),
+    projects: [], pendingProject: '', pendingTemporary: false, research: false, queue: loadQueue(),
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
@@ -1142,8 +1143,10 @@
       const imgs = state.attachments.slice();
       ta.value = ''; grow(); state.attachments = []; state.docs = []; drawAttach();
       // While a reply is being written, the message waits its turn.
-      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs); setSendButton(); return; }
-      if (state.chat) sendMessage(text, imgs, false); else startChat(text, imgs);
+      const research = state.research && !!text;
+      if (research) setResearch(false); // for one question at a time: the next is usually an ordinary one
+      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs, research); setSendButton(); return; }
+      if (state.chat) sendMessage(text, imgs, false, { research }); else startChat(text, imgs, { research });
     };
     ta.addEventListener('input', () => { grow(); setSendButton(); });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
@@ -1190,14 +1193,16 @@
       toast(toolsOn() ? 'Tools on: the model can search, look things up and more' : 'Tools off for your messages', 'good');
     } }, icon('tool'), h('span', { class: 'count' }));
     const kbBtn = h('button', { class: 'btn ghost icon tools-btn kb-btn', hidden: true, 'aria-label': 'Knowledge bases', onclick: knowledgeDialog }, icon('book'), h('span', { class: 'count' }));
+    const researchBtn = h('button', { class: 'btn ghost icon tools-btn research-btn', 'aria-label': 'Research', title: 'Research: search the web, read many pages and write a report', onclick: () => { setResearch(!state.research); ta.focus(); } }, icon('research'));
     setTimeout(drawToolsButton, 0);
     setTimeout(drawKnowledgeButton, 0);
+    setTimeout(drawResearch, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), h('div', { class: 'research-row', id: 'research-row' }), attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
+        fileIn, ta, researchBtn, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
     wrap._drawAttach = drawAttach;
@@ -1373,11 +1378,14 @@
   // show the passage, and the passages are listed under the reply.
   const whereText = (w) => { const m = /^(page|slide) (\d+)$/.exec(w || ''); return m ? tr(m[1] === 'page' ? 'page {0}' : 'slide {0}', m[2]) : (w || ''); };
   const sourceLabel = (src) => src.doc + (src.where ? ' · ' + whereText(src.where) : '');
+  const webAddress = (u) => /^https?:\/\//i.test(u || '');
+  const siteOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (_) { return ''; } };
   function showSource(src) {
     const d = dialog(h('h2', { translate: 'no' }, '[' + src.n + '] ' + src.doc),
-      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      h('p', { class: 'hint' }, [src.where ? whereText(src.where) : null, src.url ? siteOf(src.url) : null, src.kb ? tr('from {0}', src.kb) : null].filter(Boolean).join(' · ')),
+      src.url ? h('p', { class: 'hint' }, 'What the model noted from this page:') : null,
       h('blockquote', { class: 'source-text', translate: 'no' }, src.text),
-      h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
+      h('div', { class: 'row end' }, webAddress(src.url) ? h('a', { class: 'btn', href: src.url, target: '_blank', rel: 'noopener noreferrer' }, 'Open the page') : null, h('button', { class: 'btn primary', onclick: () => d.close() }, 'Close')));
   }
   // Turns [1], [2, 3] and [1][2] in a rendered reply into buttons, outside code. Returns the
   // numbers cited.
@@ -1415,12 +1423,12 @@
   function sourcesList(sources, cited) {
     if (!sources || !sources.length) return null;
     const item = (src) => h('li', {}, h('button', { class: 'source-item', type: 'button', onclick: () => showSource(src) },
-      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb ? h('small', { translate: 'no' }, src.kb) : null));
+      h('span', { class: 'n' }, src.n), h('span', { class: 'grow', translate: 'no' }, sourceLabel(src)), src.kb || src.url ? h('small', { translate: 'no' }, src.kb || siteOf(src.url)) : null));
     const used = sources.filter((x) => cited.has(x.n)), other = sources.filter((x) => !cited.has(x.n));
     return h('details', { class: 'sources' },
-      h('summary', {}, icon('book'), used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
+      h('summary', {}, icon(sources[0].url ? 'research' : 'book'), sources[0].url ? plural(sources.length, 'Read 1 web page', 'Read {0} web pages') : used.length ? tr('Sources ({0})', used.length) : tr('Looked in your knowledge ({0} passages)', sources.length)),
       used.length ? h('ol', {}, used.map(item)) : null,
-      used.length && other.length ? h('div', { class: 'tool-label' }, 'Also given to the model, not cited') : null,
+      used.length && other.length ? h('div', { class: 'tool-label' }, sources[0].url ? 'Also read, not cited' : 'Also given to the model, not cited') : null,
       other.length ? h('ol', {}, other.map(item)) : null);
   }
 
@@ -1553,6 +1561,19 @@
     b.setAttribute('aria-label', label);
     b.setAttribute('aria-pressed', toolsOn() ? 'true' : 'false');
   }
+  // Research: the next message is answered with a report from many web pages instead of a quick reply.
+  function setResearch(on) { state.research = on; drawResearch(); }
+  function drawResearch() {
+    const b = $('.research-btn'), row = $('#research-row'), ta = $('.composer textarea');
+    if (!b || !row || !ta) return;
+    b.classList.toggle('on', state.research);
+    b.setAttribute('aria-pressed', String(state.research));
+    ta.placeholder = tr(state.research ? 'What should CoffeeTalk research?' : 'Message CoffeeTalk…');
+    row.replaceChildren(...(state.research ? [icon('research'),
+      h('span', { class: 'grow' }, h('b', {}, 'Research'), ' · ', h('span', {}, 'Searches the web, reads up to 16 pages and writes a report with sources. It takes several minutes.')),
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Turn research off', title: tr('Turn research off'), onclick: () => setResearch(false) }, icon('x'))] : []));
+  }
+  const isReport = (m) => (m.sources || []).some((x) => x.url);
   // A reply is being written in the open chat: by this page, or one it's following live.
   const replyBusy = () => state.streaming || !!(watching && state.chat && watching.chatId === state.chat.id);
   function setSendButton() {
@@ -1577,24 +1598,25 @@
   }
   function saveQueue() {
     const words = {};
-    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [] }));
+    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [], research: x.research }));
     try { localStorage.setItem('kp_queue', JSON.stringify(words)); } catch (_) { /* full or private: memory only */ }
   }
-  function enqueue(chatId, text, images) {
-    (state.queue[chatId] ||= []).push({ text, images: images || [] });
+  function enqueue(chatId, text, images, research) {
+    (state.queue[chatId] ||= []).push({ text, images: images || [], research: !!research });
     saveQueue(); drawQueue();
   }
   function drawQueue() {
     const row = $('#queue-row');
     if (!row) return;
     const list = (state.chat && state.queue[state.chat.id]) || [];
-    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon('clock'),
+    row.replaceChildren(...list.map((q, i) => h('div', { class: 'queue-item' }, icon(q.research ? 'research' : 'clock'),
       h('span', { class: 'q-text', translate: 'no' }, q.text.replace(DOC_RE, '📄 $1 ').slice(0, 160) || '🖼'), q.images.length ? h('small', {}, '🖼 ' + q.images.length) : null,
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Edit', title: tr('Edit'), onclick: () => {
         const ta = $('.composer textarea');
         list.splice(i, 1); saveQueue(); drawQueue();
         if (ta) { ta.value = q.text; ta.dispatchEvent(new Event('input')); ta.focus(); }
         if (q.images.length) { state.attachments.push(...q.images); }
+        if (q.research) setResearch(true);
       } }, icon('edit')),
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Remove', title: tr('Remove'), onclick: () => { list.splice(i, 1); saveQueue(); drawQueue(); } }, icon('x')))),
       list.length ? h('div', { class: 'hint q-hint' }, tr(list.length === 1 ? 'Sends when this answer is done.' : 'Each sends when the answer before it is done.')) : '');
@@ -1611,7 +1633,7 @@
       if (state.chat?.id !== id || replyBusy() || !list.length) { if (list.length) sendQueued(); return; }
       const next = list.shift();
       saveQueue(); drawQueue();
-      sendMessage(next.text, next.images, false);
+      sendMessage(next.text, next.images, false, { research: next.research });
     }, 600);
   }
 
@@ -1758,7 +1780,7 @@
       drawChat();
       renderChatList();
       if (opts.noSend) return c;
-      sendMessage(text, images, false);
+      sendMessage(text, images, false, opts);
     } catch (e) { phoneReply(false); toast(e.message, 'err'); } finally { startingChat = false; }
   }
 
@@ -1897,7 +1919,7 @@
     const cited = citeSources(body, m.sources);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
-    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, '💭 Thought it through'), h('div', {}, m.reasoning)));
+    if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, isReport(m) ? tr('🔎 How it was researched') : '💭 Thought it through'), h('div', {}, m.reasoning)));
     bubble.append(body);
     const srcList = sourcesList(m.sources, cited);
     if (srcList) bubble.append(srcList);
@@ -1944,12 +1966,14 @@
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
     if (text === null || !(await okToSend())) return;
+    const answer = state.messages[state.messages.findIndex((x) => x.id === m.id) + 1];
+    const research = !!answer && isReport(answer);
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage(text, m.images || [], false);
+    sendMessage(text, m.images || [], false, { research });
   }
   // A copy of the chat up to this message, to try another direction without losing this one.
   async function branchFrom(m) {
@@ -1967,7 +1991,7 @@
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage('', [], true);
+    sendMessage('', [], true, { research: isReport(m) });
   }
 
   let resumeStream = null;
@@ -1987,7 +2011,7 @@
     const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
     const thinkBox = h('div');
-    const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
+    const think = h('details', { class: 'thinking', open: !!opts.research, style: { display: 'none' } }, h('summary', {}, opts.research ? tr('🔎 Researching…') : '💭 Thinking…'), thinkBox);
     const body = h('div', { class: 'md' });
     const details = h('div');
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
@@ -2012,7 +2036,7 @@
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         // A chat whose model was deleted goes on with the one shown instead.
-        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
+        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -2052,7 +2076,8 @@
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
             case 'aside': if (content.endsWith(ev.text)) content = content.slice(0, -ev.text.length); draw(); break;
             case 'delta': {
-              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = '💭 Thought it through';
+              if (opts.research && !content) think.open = false; // the report itself, from here on
+              content += ev.text; statusLine.style.display = 'none'; think.firstChild.textContent = opts.research ? tr('🔎 How it was researched') : '💭 Thought it through';
               draw(); break;
             }
             case 'tool': {
@@ -2238,7 +2263,12 @@
       const last = w.tools.at(-1)?.tool;
       w.statusLine.style.display = w.status || (!w.content && !w.reasoning && !last) ? '' : 'none';
       w.statusLine.lastChild.textContent = w.status || 'Thinking…';
-      if (w.reasoning) { w.think.style.display = ''; w.thinkBox.textContent = w.reasoning; if (w.content) w.think.firstChild.textContent = '💭 Thought it through'; }
+      if (w.reasoning) {
+        const research = w.reasoning.startsWith('🔎 '); // a report being made: its first step is a search
+        w.think.style.display = ''; w.thinkBox.textContent = w.reasoning;
+        if (w.content) w.think.firstChild.textContent = research ? tr('🔎 How it was researched') : '💭 Thought it through';
+        else if (research) w.think.firstChild.textContent = tr('🔎 Researching…');
+      }
       scrollDown();
     });
   }

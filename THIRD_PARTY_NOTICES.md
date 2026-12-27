@@ -16,6 +16,7 @@ It builds on these open-source projects, each under its own license:
 | Tool servers in the Tools page's ready-made list ([MCP reference servers](https://github.com/modelcontextprotocol/servers), [DuckDuckGo MCP server](https://github.com/nickclyde/duckduckgo-mcp-server)) | Downloaded from npm or PyPI when an admin adds them; not shipped with CoffeeTalk | MIT |
 | [modernc.org/sqlite](https://gitlab.com/cznic/sqlite) | The database for accounts and chats | BSD-3-Clause |
 | [golang.org/x/crypto](https://pkg.go.dev/golang.org/x/crypto) | Argon2id password hashing | BSD-3-Clause |
+| [golang.org/x/net](https://pkg.go.dev/golang.org/x/net) (`html`) | Reading web pages for research reports | BSD-3-Clause |
 | [Tailscale](https://github.com/tailscale/tailscale) (`tsnet`) | Private remote access | BSD-3-Clause |
 | [go-webview2](https://github.com/jchv/go-webview2) and [go-winloader](https://github.com/jchv/go-winloader) | The Windows app window | MIT / ISC |
 | [fyne.io/systray](https://github.com/fyne-io/systray) | The Windows tray icon | Apache-2.0 |

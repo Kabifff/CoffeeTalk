@@ -550,7 +550,7 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .kb-btn .count:empty { display: none; }
 .md .cite { display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; padding: 0 .3em; margin: 0 .1em; vertical-align: .15em;
   border: 0; border-radius: 99px; background: var(--accent-soft); color: var(--accent-deep); font: 800 .68rem/1 inherit; cursor: pointer; }
-:root[data-theme="dark"] .md .cite { color: color-mix(in srgb, var(--accent) 55%, #FFF6DC); }
+:root[data-theme="dark"] .md .cite, :root[data-theme="dark"] .source-item .n { color: color-mix(in srgb, var(--accent) 55%, #FFF6DC); }
 .md .cite:hover, .md .cite:focus-visible { background: var(--accent); color: var(--on-accent); }
 .sources { margin-top: .7em; border-top: 1px solid var(--line); padding-top: .5em; font-size: .88rem; }
 .sources summary { cursor: pointer; display: flex; align-items: center; gap: .4em; font-weight: 700; color: var(--muted); }
@@ -595,6 +595,17 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
   background: color-mix(in srgb, var(--ink) 8%, var(--card)); border: 1px dashed color-mix(in srgb, var(--ink) 35%, transparent); }
 .temp-banner > svg { flex: none; }
 .temp-banner .grow { flex: 1; }
+/* Research */
+.research-row { max-width: 860px; margin: 0 auto .4rem; display: flex; align-items: center; gap: .6em; padding: .5em .7em; border: 1.5px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 10px; background: var(--accent-soft); font-size: .86rem; }
+.research-row:empty { display: none; }
+.research-row > svg { flex: none; width: 1.3em; height: 1.3em; }
+.research-row .grow { flex: 1; min-width: 0; }
+/* On a phone the buttons go under the message box, which would otherwise be a few letters wide. */
+@media (max-width: 480px) {
+  .composer { flex-wrap: wrap; }
+  .composer textarea { order: -1; flex: 1 0 100%; padding: .55em .5em .2em 0; }
+  .composer .send { margin-left: auto; }
+}
 /* Message queue */
 .queue-row { display: grid; gap: .3rem; max-width: 860px; margin: 0 auto .4rem; }
 .queue-row:empty { display: none; }
