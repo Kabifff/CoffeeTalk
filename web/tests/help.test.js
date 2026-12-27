@@ -47,7 +47,7 @@ for (const c of readers) {
     }
   }
   // F1 always lands on a topic this reader has (openHelp falls back to the first one).
-  for (const hash of ['', '#/', '#/c/1', '#/p/1', '#/models/free', '#/assistants', '#/assistants/knowledge', '#/tools', '#/settings', '#/account']) {
+  for (const hash of ['', '#/', '#/c/1', '#/p/1', '#/models/free', '#/assistants', '#/assistants/knowledge', '#/tools', '#/settings', '#/account', ...(c.mobile ? [] : ['#/tasks'])]) {
     assert(ids.has(topicFor(hash, true)), 'no topic for ' + hash);
   }
   assert(ids.has(topicFor('', false)));
@@ -65,6 +65,7 @@ assert.strictEqual(first('microphone'), 'voice');
 assert.strictEqual(first('zzzz'), undefined);
 assert(!search(pc, 'backup').some((x) => x.section.title === 'Importing one chat'), 'a topic’s name alone isn’t a match');
 assert.strictEqual(first('cut off'), 'chat');
+assert.strictEqual(first('every morning'), 'tasks');
 assert.strictEqual(first('restore'), 'backup');
 assert.strictEqual(first('not enough free memory'), 'models');
 assert.strictEqual(topicFor('#/settings/backup', true), 'backup');

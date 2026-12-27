@@ -29,8 +29,10 @@ type Chat struct {
 	SystemPrompt string `json:"systemPrompt"`
 	Params       string `json:"params"`
 	Pinned       bool   `json:"pinned"`
-	ProjectID    string `json:"projectId"` // the owner's project it's in, or ""
-	Temporary    bool   `json:"temporary"` // not listed or searched; deleted once left
+	ProjectID    string `json:"projectId"`        // the owner's project it's in, or ""
+	Temporary    bool   `json:"temporary"`        // not listed or searched; deleted once left
+	TaskID       string `json:"taskId,omitempty"` // the owner's scheduled task that made it, or ""
+	Unread       bool   `json:"unread,omitempty"` // a task's answer its owner hasn't opened yet
 	CreatedAt    int64  `json:"createdAt"`
 	UpdatedAt    int64  `json:"updatedAt"`
 	Access       int    `json:"access"`
@@ -90,14 +92,14 @@ const accessExpr = `CASE WHEN c.owner_id=:uid THEN 3
   WHEN cs.can_write=1 THEN 2
   WHEN cs.user_id IS NOT NULL OR hs.viewer_id IS NOT NULL THEN 1 ELSE 0 END`
 
-const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.project_id,c.temporary,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
+const chatSelect = `SELECT c.id,c.owner_id,u.display_name,c.title,c.model,c.assistant_id,c.system_prompt,c.params,c.pinned,c.project_id,c.temporary,c.task_id,c.unread,c.created_at,c.updated_at,` + accessExpr + ` AS lvl
 FROM chats c JOIN users u ON u.id=c.owner_id
 LEFT JOIN chat_shares cs ON cs.chat_id=c.id AND cs.user_id=:uid
 LEFT JOIN history_shares hs ON hs.owner_id=c.owner_id AND hs.viewer_id=:uid `
 
 func scanChat(r interface{ Scan(...any) error }) (*Chat, error) {
 	c := &Chat{}
-	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.ProjectID, &c.Temporary, &c.CreatedAt, &c.UpdatedAt, &c.Access)
+	err := r.Scan(&c.ID, &c.OwnerID, &c.OwnerName, &c.Title, &c.Model, &c.AssistantID, &c.SystemPrompt, &c.Params, &c.Pinned, &c.ProjectID, &c.Temporary, &c.TaskID, &c.Unread, &c.CreatedAt, &c.UpdatedAt, &c.Access)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

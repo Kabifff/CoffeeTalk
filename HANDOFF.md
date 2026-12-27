@@ -318,7 +318,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants and
   knowledge bases: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
-- Not in it: models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
+- Not in it: scheduled tasks, models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
   listed. The suggested folder is on the data's drive, and there's none when that's the drive Windows
   is on: backups shouldn't fill that drive up without someone choosing it. Others, and phones running
@@ -376,6 +376,27 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The Android start screen has its own short help in `start.html`. The back button asks
   `kaffepratBack()` there too, and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
+
+### 5.5i Scheduled tasks
+- A prompt that runs by itself at set times: `internal/schedule` (when), `internal/store/tasks.go`
+  (names and prompts are encrypted with the owner's key), `internal/server/api_tasks.go` (running them,
+  `/api/tasks`), and `showTasks()` / `editTask()` in app.js (`#/tasks`, above the chats in the menu).
+- `RunTasks()` looks every 10 seconds. Runs go one at a time, and wait for replies being written,
+  backups, a folder move, and up to 10 minutes for a conversation that's going on (the task may need
+  another model). `next_at` moves on before a run starts, so a run that crashes isn't repeated.
+- The computer isn't woken from sleep. Missed times become one late run, or none if the task says so.
+- A task can't be read until its owner's keys are open. The Windows app's window opens them, hidden in
+  the tray too, as long as someone is signed in there; otherwise the first contact from any device does.
+- Each run is a new chat (`chats.task_id`, and `chats.unread` until its owner opens it). A task keeps
+  its newest `keep` chats; pinned, shared and continued ones are never deleted. A run that wrote
+  nothing leaves no chat, and its error shows on the task.
+- `replyOpts.Unattended`: only tools that run without asking, up to a minute's wait for tool servers
+  that are starting, and `unattendedPrompt` with the date and time.
+- `/api/events` sends `{"type":"tasks"}` when the list changes and `{"type":"task"}` when a run ends;
+  `taskFinished()` shows it with the web page's `Notification` when the window isn't in front.
+- Not on phones running their own models: Android stops CoffeeTalk in the background.
+- Tests: `schedule_test.go`, `tasks_test.go`. Not tried on Windows: the hidden window, notifications
+  there, sleep, and a real graphics card.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

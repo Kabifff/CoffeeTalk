@@ -34,6 +34,7 @@
           ul('**The menu** on the left has New chat, your chats and projects, and a search box. On a phone, open it with ☰.',
             '**[Models](#/models)**: download models and change their settings.',
             '**[Assistants](#/assistants)**: saved instructions, and your knowledge bases.',
+            pc && '**[Scheduled tasks](#/tasks)**, above your chats: things CoffeeTalk does by itself at set times.',
             '**[Tools](#/tools)**: let models search the web, read pages and more.',
             '**[Settings](#/settings)**: looks, language, voice, and for admins the engine, phone access, accounts, updates and folders.',
             '**[Account](#/account)**: your password, sharing, linked phones and API keys.')], 'menu sidebar navigation'),
@@ -213,6 +214,23 @@
         s('Lost a phone?', ['Open [Account → Signed-in devices](#/account/signed-in) on another device and sign the phone out.'], 'stolen sign out device'),
       ] },
 
+      pc && { id: 'tasks', icon: 'clock', title: 'Scheduled tasks', sections: [
+        s('Making one', [
+          'A scheduled task is something CoffeeTalk does by itself at a set time, like a summary of the weather and news every morning at 7. Each answer is a new chat.',
+          ol('Open [Scheduled tasks](#/tasks), above your chats, and press **New task**.',
+            'Write what it should do, as you would in a chat. It can’t ask you anything back, so say everything it needs, like the name of your town.',
+            'Choose when it runs, and press **Save**.',
+            'Press **Run now** to see whether you like the answer.'),
+          'New answers are marked in your chats until you open them. You can carry on the chat like any other.'], 'schedule automatic every day morning reminder timer recurring'),
+        s('What it needs', [
+          ul('**The computer on and awake**, with CoffeeTalk open or in the tray. CoffeeTalk doesn’t wake the computer up.',
+            c.admin && 'After a restart, CoffeeTalk has to be started. **Start CoffeeTalk when I sign in to Windows** in [Settings → General](#/settings/general) does that by itself.',
+            'You have to stay signed in on the computer, or open CoffeeTalk on any device once after it starts. Your tasks are encrypted, so it can’t read them before that.')], 'sleep off tray restart wake locked'),
+        s('When a time is missed', ['It runs once, as soon as it can, however many times were missed. To skip missed times instead, turn that off under **More options**. A task also waits for a chat that’s going on.'], 'late catch up skipped off'),
+        s('Tools in scheduled tasks', ['Looking up the weather or the news needs [tools](help:tools). A task only uses tools that run without asking, because you may not be there to allow one. **New task** shows which those are. Pressing **Always allow** on a tool in a chat lets your tasks use it too.'], 'web search weather news permission allow'),
+        s('Keeping old answers', ['A task keeps its newest 30 answers and deletes older ones, unless you choose another number under **More options**. Answers you pinned, shared or wrote more in are always kept. Deleting a task keeps its answers.'], 'delete history'),
+      ] },
+
       { id: 'privacy', icon: 'user', title: 'Accounts, sharing and privacy', sections: [
         s('Who can see your chats', [
           'Only you. Chats are encrypted with a key that your password opens, and not even an admin can read them.',
@@ -242,7 +260,7 @@
           c.admin && pc ? 'Press **Bring back** beside a saved backup, or **Choose a file…** to pick one. This works on another computer too.' : 'Press **Choose a file…** and pick the backup. This works on another device with CoffeeTalk too.',
           'It only adds what’s missing. The chats you have now aren’t changed or removed.'], 'restore recover move new computer'),
         s('Importing one chat', ['**Choose a file…** also takes a chat saved as JSON or Markdown from **⋯ Chat options**. If you still have that chat but it has changed since, the saved one comes in beside it. Markdown holds only the text, so use JSON to keep pictures.'], 'json markdown restore'),
-        s('What isn’t in a backup', ['Downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
+        s('What isn’t in a backup', ['Scheduled tasks, downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
       ] },
 
       c.admin && pc && { id: 'updates', icon: 'refresh', title: 'Updates and folders', sections: [
@@ -319,7 +337,7 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
       ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));

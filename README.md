@@ -167,12 +167,13 @@ On Android, the app shows a temporary notification while receiving a reply from 
 Tap a group to open it.
 
 <details>
-<summary>💬&nbsp; <b>Chat</b> · streaming replies, thinking, pictures, branches, queues, temporary chats</summary>
+<summary>💬&nbsp; <b>Chat</b> · streaming replies, thinking, pictures, branches, queues, temporary chats, scheduled tasks</summary>
 
 - **Chat with free AI models** that run entirely on your hardware, with streaming replies, “thinking” view for reasoning models, picture input for models that can see, editing, retrying, search and export.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
 - **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
+- **Scheduled tasks:** have CoffeeTalk do something by itself at a set time, like a summary of the weather and news every morning at 7. Each answer is a new chat, marked until you open it. Runs on your computer while it's on and awake, with CoffeeTalk open or in the tray, and uses only tools that don't ask first. If the computer was off, it runs once when it's back, or skips it if you prefer.
 - **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
 - **Answers that look finished:** math drawn properly, colored code with a copy button, Mermaid diagrams drawn as pictures, SVG shown as a picture, and a **Preview** button that runs a web page the model wrote in a sandbox, away from your chats and sign-in.
 - **Branch a chat** from any message to try a different direction without losing the original.
@@ -420,7 +421,7 @@ Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 - Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.
-- Not in a backup: downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
+- Not in a backup: scheduled tasks (their answers are, as chats), downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
 
 </details>
 

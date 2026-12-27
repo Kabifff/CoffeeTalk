@@ -121,11 +121,12 @@
   function toast(msg, kind) {
     // The same message already on screen (a page that checks every few seconds) isn't shown twice.
     const same = [...$('#toasts').children].find((t) => t.dataset.msg === String(msg) && !t.dataset.gone);
-    if (same) return;
+    if (same) return same;
     const el = h('div', { class: 'toast ' + (kind || '') }, msg);
     el.dataset.msg = String(msg);
     $('#toasts').append(el);
     setTimeout(() => { el.dataset.gone = '1'; el.remove(); }, kind === 'err' ? 6000 : 3200);
+    return el;
   }
 
   // When CoffeeTalk can't be reached (it's restarting, updating, or was stopped), one notice says
@@ -649,8 +650,9 @@
     if (state.search.trim()) {
       try { hits = await api('GET', '/api/search?q=' + encodeURIComponent(state.search)); } catch (_) { hits = []; }
     }
-    const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : ''), href: '#/c/' + c.id, onclick: closeNav },
-      c.pinned ? icon('pin') : null,
+    const fresh = (c) => c.unread && c.access === 3 && c.id !== activeId; // a scheduled task's answer nobody has read
+    const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : '') + (fresh(c) ? ' unread' : ''), href: '#/c/' + c.id, onclick: closeNav },
+      c.pinned ? icon('pin') : c.taskId && c.access === 3 ? icon('clock') : null,
       h('span', { class: 't' }, c.title, snippet ? h('div', { class: 'hint', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, snippet) : null),
       c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: tr('Shared by {0}', c.ownerName) }, initials(c.ownerName)) : null);
     const kids = [];
@@ -666,6 +668,11 @@
           h('span', { class: 'folder', style: { color: p.color || 'var(--accent)' } }, icon('folder')), h('span', { class: 't' }, p.name), p.chats ? h('small', { class: 'count' }, p.chats) : null)));
       } else {
         kids.push(h('a', { class: 'chat-item project-item new-project', href: '#', onclick: (e) => { e.preventDefault(); closeNav(); projectDialog(); } }, h('span', { class: 'folder' }, icon('folder')), h('span', {}, 'New project')));
+      }
+      if (!state.status.mobile) {
+        const n = chats.filter(fresh).length;
+        kids.push(h('a', { class: 'chat-item project-item' + ((location.hash || '').startsWith('#/tasks') ? ' active' : ''), href: '#/tasks', onclick: closeNav },
+          h('span', { class: 'folder' }, icon('clock')), h('span', { class: 'grow' }, 'Scheduled tasks'), n ? h('small', { class: 'count new', title: tr('{0} new', n) }, n) : null));
       }
       const mine = chats.filter((c) => c.access === 3 && !(c.projectId && projectIds.has(c.projectId)));
       const shared = chats.filter((c) => c.access < 3);
@@ -706,6 +713,7 @@
     if (hash.startsWith('#/assistants/knowledge')) return showKnowledge(decodeURIComponent(hash.split('/')[3] || ''));
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
+    if (hash.startsWith('#/tasks')) return showTasks();
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
@@ -752,6 +760,13 @@
     };
     b._draw();
     return b;
+  }
+  // A box for choosing a model in a form. any is what choosing none is called.
+  function modelSelect(value, any) {
+    const sel = h('select', { class: 'input' }, h('option', { value: '' }, any), chatModels().map((m) => h('option', { value: m.id, translate: 'no' }, m.name)));
+    if (value && !chatModels().some((m) => m.id === value)) sel.append(h('option', { value }, tr('A model that isn’t installed anymore')));
+    sel.value = value || '';
+    return sel;
   }
   const dotOf = (m) => (m.loaded ? 'on' : m.loading ? 'warn' : '');
   // Everything that shows the chosen model or how loading is going.
@@ -2175,6 +2190,8 @@
         if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); }
         return;
       case 'chats': chatsChanged(); return;
+      case 'tasks': drawTasks().catch(() => {}); return;
+      case 'task': taskFinished(ev); return;
       case 'models': pollModels(true).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
       case 'linked':
@@ -2201,7 +2218,7 @@
   function watchReply(chatId, model) {
     if (watching && watching.chatId === chatId) return watching;
     const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === model || x.id === state.chat?.model) || {}).name || 'Assistant'),
-      adopted === chatId ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, 'from another device'));
+      adopted === chatId ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, state.chat?.taskId && state.messages.length < 2 ? 'scheduled task' : 'from another device'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
@@ -3159,10 +3176,7 @@
       const ins = h('textarea', { class: 'input', rows: 7, placeholder: 'You are a friendly ham radio mentor. Explain things simply and suggest safe, legal practices.' });
       ins.value = a.instructions || '';
       if (a.locked) { ins.disabled = true; ins.placeholder = 'Locked until you sign in with your password. Other changes are saved; the instructions are kept as they are.'; }
-      const model = modelPicker(a.model, () => {});
-      model.classList.add('input');
-      model.prepend(h('option', { value: '' }, 'Whatever is picked'));
-      if (!a.model) model.value = '';
+      const model = modelSelect(a.model, 'Whatever is picked');
       const sampling = samplingFields(p, false);
       const d = dialog(h('h2', {}, a.id ? 'Edit assistant' : 'New assistant'),
         h('div', { class: 'row', style: { alignItems: 'flex-start' } }, field('Emoji', emoji), h('div', { style: { flex: 1 } }, field('Name', name))),
@@ -3188,6 +3202,194 @@
         h('div', { class: 'row' }, h('button', { class: 'btn primary small', onclick: () => { state.pendingAssistant = a.id; location.hash = '#/'; } }, icon('chat'), 'Chat'), h('button', { class: 'btn small', onclick: () => edit(a) }, icon('edit'), 'Edit'),
           a.locked ? null : h('button', { class: 'btn small ghost', title: tr('Save as a preset file (opens in LM Studio too)'), onclick: () => exportAssistant(a) }, icon('down'), 'Export')))))
         : h('div', { class: 'empty' }, h('p', {}, 'No assistants yet.'), h('button', { class: 'btn warm', onclick: () => edit({ name: 'Roast Coach', emoji: '☕', instructions: 'You are an experienced home coffee roaster. Give practical, step-by-step advice on roasting, brewing and tasting. Ask about my equipment when it matters.', params: '{}' }) }, 'Try a Roast Coach')));
+  }
+
+  // ---------- scheduled tasks ----------
+  // Prompts that run by themselves on the CoffeeTalk computer (internal/server/api_tasks.go). Each
+  // run's answer is a new chat. Times are that computer's.
+  const TOWN = '[your town]';
+  const TASK_IDEAS = [
+    { emoji: '🌤️', name: 'Morning weather and news', about: 'Every day at 7:00 AM', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '07:00' },
+      prompt: 'Look up today’s weather for ' + TOWN + ' and today’s top news. Write a short morning summary: the weather in two sentences, then the five most important news stories, each in one or two sentences with a link.' },
+    { emoji: '📖', name: 'Word of the day', about: 'Every day at 8:00 AM', schedule: { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '08:00' },
+      prompt: 'Teach me one useful but less common English word. Give its meaning, how to say it, where it comes from, and two example sentences.' },
+    { emoji: '🍲', name: 'Dinner ideas for the week', about: 'Sundays at 10:00 AM', schedule: { kind: 'weekly', days: [0], time: '10:00' },
+      prompt: 'Plan five easy weeknight dinners for this week. Use foods that are in season now, keep each under 45 minutes, and finish with one shopping list sorted by store section.' },
+  ];
+  const locale = () => (window.KPI18N ? KPI18N.locale : undefined);
+  const clockText = (hhmm) => { const [a, b] = hhmm.split(':'); return new Date(2026, 0, 1, a, b).toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' }); };
+  const dayName = (d, style) => new Date(2026, 1, 1 + d).toLocaleDateString(locale(), { weekday: style }); // February 1, 2026 is a Sunday
+  function scheduleText(s) {
+    const at = clockText(s.time);
+    if (s.kind === 'once') return tr('Once, on {0} at {1}', new Date(s.date + 'T12:00').toLocaleDateString(locale(), { weekday: 'long', month: 'long', day: 'numeric' }), at);
+    if (s.kind === 'monthly') return tr('Every month on day {0} at {1}', s.day, at);
+    if (s.kind === 'hourly') return s.every === 1 ? tr('Every hour, counted from {0}', at) : tr('Every {0} hours, counted from {1}', s.every, at);
+    const days = [...s.days].sort();
+    if (days.length === 7) return tr('Every day at {0}', at);
+    if (days.join() === '1,2,3,4,5') return tr('Weekdays at {0}', at);
+    return tr('{0} at {1}', days.map((d) => dayName(d, days.length > 2 ? 'short' : 'long')).join(', '), at);
+  }
+  function whenText(t) {
+    const d = new Date(t * 1000), at = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
+    const days = Math.round((new Date(d).setHours(12, 0, 0, 0) - new Date().setHours(12, 0, 0, 0)) / 86400000);
+    if (days === 0) return tr('today at {0}', at);
+    if (days === 1) return tr('tomorrow at {0}', at);
+    if (days === -1) return tr('yesterday at {0}', at);
+    return tr('{0} at {1}', d.toLocaleDateString(locale(), { weekday: 'short', month: 'short', day: 'numeric' }), at);
+  }
+
+  function showTasks() {
+    if (state.status.mobile) { location.hash = '#/'; return; }
+    page('Scheduled tasks',
+      sectionTitle('Your scheduled tasks', h('button', { class: 'btn primary', onclick: () => editTask() }, icon('plus'), 'New task')),
+      h('p', { class: 'hint' }, 'CoffeeTalk does these by itself, and each answer is a new chat. The computer has to be on and awake, with CoffeeTalk open or in the tray.'),
+      h('div', { id: 'tasks-box' }));
+    return safe(drawTasks)();
+  }
+  async function drawTasks() {
+    if (!$('#tasks-box')) return;
+    const list = await api('GET', '/api/tasks');
+    const box = $('#tasks-box');
+    if (!box) return;
+    const ideas = h('div', { class: 'grid task-ideas' }, TASK_IDEAS.map((x) => h('button', { class: 'card', type: 'button', onclick: () => editTask({ name: tr(x.name), prompt: tr(x.prompt), schedule: x.schedule }) },
+      h('span', { class: 'emoji' }, x.emoji), h('b', {}, x.name), h('span', { class: 'hint' }, x.about))));
+    box.replaceChildren(...(list.length ? list.map(taskCard) : [h('p', {}, 'No scheduled tasks yet. Start with one of these, or make your own.'), ideas]));
+  }
+  function taskCard(t) {
+    const act = (fn) => safe(async (e) => { e.target.disabled = true; try { await fn(); } finally { e.target.disabled = false; } await drawTasks(); });
+    const on = h('input', { type: 'checkbox', checked: t.enabled, disabled: t.locked, 'aria-label': tr('Run “{0}” by itself', t.name),
+      onchange: safe(async () => { try { await api('PATCH', '/api/tasks/' + t.id, { enabled: on.checked }); } finally { await drawTasks(); } }) });
+    const results = state.chats.filter((c) => c.taskId === t.id && c.access === 3);
+    let last = null;
+    if (t.running) last = h('p', { class: 'task-line' }, h('span', { class: 'spinner' }), h('span', {}, 'Working on it now…'));
+    else if (t.lastState === 'failed') last = h('p', { class: 'task-line error-text' }, h('span', {}, tr('Didn’t work {0}: {1}', whenText(t.lastAt), t.lastError)));
+    else if (t.lastState === 'missed') last = h('p', { class: 'task-line hint' }, 'Skipped last time, because CoffeeTalk wasn’t running.');
+    else if (t.lastState) last = h('p', { class: 'task-line hint' }, h('span', {}, tr('Last ran {0}', whenText(t.lastAt))));
+    return h('div', { class: 'card task-card' + (t.enabled ? '' : ' off') },
+      h('div', { class: 'row head' }, h('div', { class: 'grow' }, h('h3', { translate: 'no' }, t.name), h('div', {}, scheduleText(t.schedule))),
+        h('label', { class: 'switch' }, on)),
+      t.locked ? h('p', { class: 'hint' }, '🔒 Locked until you sign in with your password.') : null,
+      t.enabled && t.nextAt ? h('p', { class: 'task-line' }, icon('clock'), h('span', {}, tr(t.nextAt * 1000 > Date.now() ? 'Next: {0}' : 'Due {0}, starting soon', whenText(t.nextAt)))) : t.running ? null : h('p', { class: 'task-line hint' }, t.schedule.kind === 'once' && t.lastState ? 'Finished' : 'Turned off'),
+      last,
+      h('div', { class: 'row' },
+        t.lastChat && results.some((c) => c.id === t.lastChat) ? h('a', { class: 'btn small primary', href: '#/c/' + t.lastChat }, icon('chat'), 'Newest answer') : null,
+        results.length > 1 ? h('button', { class: 'btn small', onclick: () => taskResults(t, results) }, tr('All answers ({0})', results.length)) : null,
+        h('button', { class: 'btn small', disabled: t.running || t.locked, onclick: act(() => api('POST', '/api/tasks/' + t.id + '/run')) }, icon('play'), 'Run now'),
+        h('button', { class: 'btn small', disabled: t.locked, onclick: () => editTask(t) }, icon('edit'), 'Edit')));
+  }
+  function taskResults(t, chats) {
+    const d = dialog(h('h2', { translate: 'no' }, t.name),
+      h('div', { class: 'list task-results' }, [...chats].sort((a, b) => b.createdAt - a.createdAt).map((c) => h('a', { class: 'list-row', href: '#/c/' + c.id, onclick: () => d.close() },
+        c.unread ? h('span', { class: 'dot on', title: tr('New') }) : icon('chat'), h('span', { class: 'grow', translate: 'no' }, c.title), h('small', { class: 'hint' }, whenText(c.createdAt))))),
+      h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+  }
+
+  // What a task can look things up with: nobody is there to press Allow.
+  function taskToolsNote() {
+    const tools = (state.tools && state.tools.tools) || [];
+    const names = (list) => [...new Set(list.map((t) => t.server))].join(', ');
+    const free = names(tools.filter((t) => !t.asks)), asks = names(tools.filter((t) => t.asks));
+    return h('div', { class: 'hint task-tools' },
+      h('p', {}, free ? tr('It can use: {0}.', free) : tr('There are no tools it can use by itself, so it can’t look up anything new, like the weather or the news.'),
+        free ? null : state.user.isAdmin ? [' ', h('a', { href: '#/tools', onclick: (e) => e.target.closest('dialog').close() }, 'Add some under Tools')] : null),
+      asks ? h('p', {}, tr('It can’t use tools that ask you first, because you may not be there: {0}.', asks)) : null);
+  }
+  function editTask(t) {
+    t = { name: '', prompt: '', model: '', projectId: '', tools: true, catchUp: true, keep: 30, ...t };
+    const s = t.schedule || { kind: 'weekly', days: [0, 1, 2, 3, 4, 5, 6], time: '07:00' };
+    const select = (options, value) => { const el = h('select', { class: 'input' }, options.map(([v, l]) => h('option', { value: v }, l))); el.value = String(value); return el; };
+    const name = h('input', { class: 'input', value: t.name, maxlength: '80', placeholder: tr('Morning weather and news') });
+    const prompt = h('textarea', { class: 'input', rows: 6, placeholder: tr('For example: Look up today’s weather for Saint Paul and the top five news stories, and write a short summary.') });
+    prompt.value = t.prompt;
+    const allDays = s.kind === 'weekly' && s.days.length === 7;
+    const how = select([['daily', 'Every day'], ['weekly', 'On certain days of the week'], ['monthly', 'Every month'], ['hourly', 'Every few hours'], ['once', 'Once']], s.kind === 'weekly' && allDays ? 'daily' : s.kind);
+    const time = h('input', { class: 'input', type: 'time', value: s.time, required: true });
+    const picked = new Set(s.kind === 'weekly' && !allDays ? s.days : [1, 2, 3, 4, 5]);
+    const days = h('div', { class: 'day-picks', role: 'group', 'aria-label': tr('Days') }, [1, 2, 3, 4, 5, 6, 0].map((d) => {
+      const b = h('button', { class: 'btn small', type: 'button', 'aria-label': dayName(d, 'long'), translate: 'no', onclick: () => { if (picked.has(d)) picked.delete(d); else picked.add(d); draw(); } }, dayName(d, 'short'));
+      const draw = () => { b.classList.toggle('primary', picked.has(d)); b.setAttribute('aria-pressed', String(picked.has(d))); };
+      draw();
+      return b;
+    }));
+    const pad = (n) => String(n).padStart(2, '0');
+    const soon = new Date(Date.now() + 86400000);
+    const date = h('input', { class: 'input', type: 'date', value: s.date || soon.getFullYear() + '-' + pad(soon.getMonth() + 1) + '-' + pad(soon.getDate()) });
+    const day = h('input', { class: 'input', type: 'number', min: '1', max: '31', value: s.day || 1 });
+    const every = select([1, 2, 3, 4, 6, 8, 12].map((n) => [n, n === 1 ? tr('Every hour') : tr('Every {0} hours', n)]), s.every || 6);
+    const only = { weekly: h('div', { class: 'field' }, h('span', {}, 'Days'), days), monthly: field('Day of the month', day, 'In shorter months, 31 means the last day.'), hourly: field('How often', every), once: field('Date', date) };
+    const timeLabel = h('span');
+    const draw = () => {
+      for (const [k, el] of Object.entries(only)) el.hidden = how.value !== k;
+      timeLabel.textContent = tr(how.value === 'hourly' ? 'Counted from' : 'Time');
+    };
+    how.addEventListener('change', draw); draw();
+    const model = modelSelect(t.model, 'The model new chats use');
+    const project = h('select', { class: 'input' }, h('option', { value: '' }, 'No project'), state.projects.filter((p) => !p.locked).map((p) => h('option', { value: p.id, translate: 'no' }, p.name)));
+    project.value = t.projectId;
+    if (project.selectedIndex < 0) project.value = '';
+    const tools = h('input', { type: 'checkbox', checked: t.tools }), note = taskToolsNote();
+    const syncTools = () => { note.hidden = !tools.checked; };
+    tools.addEventListener('change', syncTools); syncTools();
+    const catchUp = h('input', { type: 'checkbox', checked: t.catchUp });
+    const keep = select([...new Set([7, 30, 100, 0, t.keep])].sort((a, b) => (a || Infinity) - (b || Infinity)).map((n) => [n, n ? tr('The newest {0}', n) : tr('All of them')]), t.keep);
+    const read = () => {
+      const kind = how.value === 'daily' ? 'weekly' : how.value;
+      return { kind, time: time.value, ...(kind === 'weekly' ? { days: how.value === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : [...picked].sort() } : {}),
+        ...(kind === 'monthly' ? { day: Number(day.value) } : {}), ...(kind === 'hourly' ? { every: Number(every.value) } : {}), ...(kind === 'once' ? { date: date.value } : {}) };
+    };
+    const showTown = () => { const at = prompt.value.indexOf(TOWN); if (at >= 0) { prompt.focus(); prompt.setSelectionRange(at, at + TOWN.length); } return at >= 0; };
+    const save = h('button', { class: 'btn primary', onclick: safe(async () => {
+      if (showTown()) throw new Error(tr('Put your town where it says {0}.', TOWN));
+      save.disabled = true;
+      try {
+        const when = read();
+        // Saving an old one-time task with a new time turns it on again.
+        const again = t.id && !t.enabled && when.kind === 'once' && JSON.stringify(when) !== JSON.stringify({ kind: s.kind, time: s.time, date: s.date });
+        await api(t.id ? 'PATCH' : 'POST', '/api/tasks' + (t.id ? '/' + t.id : ''), { name: name.value, prompt: prompt.value, schedule: when, model: model.value,
+          projectId: project.value, tools: tools.checked, catchUp: catchUp.checked, keep: Number(keep.value), ...(again ? { enabled: true } : {}) });
+      } finally { save.disabled = false; }
+      d.close();
+      toast(t.id ? 'Saved' : 'Scheduled', 'good');
+      drawTasks().catch(() => {});
+      if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission().catch(() => {});
+    }) }, 'Save');
+    const d = dialog(h('h2', {}, t.id ? 'Edit scheduled task' : 'New scheduled task'),
+      field('What should it do?', prompt, 'Write it like a chat message. It can’t ask you anything back, so say everything it needs to know.'),
+      field('Name', name),
+      h('div', { class: 'row task-when' }, field('Runs', how), h('label', { class: 'field' }, timeLabel, time)),
+      Object.values(only),
+      h('p', { class: 'hint' }, 'Times are by the clock of the computer CoffeeTalk runs on.'),
+      h('label', { class: 'row' }, tools, 'Let it use tools, like web search'), note,
+      h('details', { class: 'more' }, h('summary', {}, 'More options'),
+        field('Model', model),
+        state.projects.length ? field('Project', project, 'The answers go in this project and use its instructions and files.') : null,
+        field('Answers to keep', keep, 'Older ones are deleted by themselves. Ones you pinned, shared or wrote more in are always kept.'),
+        h('label', { class: 'row' }, catchUp, 'If CoffeeTalk wasn’t running at the time, do it as soon as it is')),
+      h('div', { class: 'row', style: { marginTop: '1rem' } },
+        t.id ? h('button', { class: 'btn danger', onclick: safe(async () => {
+          if (!(await confirmDialog('Delete this scheduled task?', 'Its answers stay in your chats.', 'Delete', true))) return;
+          await api('DELETE', '/api/tasks/' + t.id); d.close(); await drawTasks();
+        }) }, icon('trash'), 'Delete') : null,
+        h('span', { class: 'spacer' }),
+        h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'), save));
+    if (!showTown()) prompt.focus();
+  }
+  // A task has run: say so, outside CoffeeTalk's window when that isn't in front.
+  function taskFinished(ev) {
+    const good = ev.kind === 'done';
+    if (ev.chatId && viewing(ev.chatId) && !document.hidden) { reloadChat(); if (good) return; } // opening it marks it as read
+    const title = tr(good ? '{0}: ready' : '{0}: didn’t work', ev.title);
+    const go = () => { location.hash = ev.chatId ? '#/c/' + ev.chatId : '#/tasks'; };
+    if ((document.hidden || !document.hasFocus()) && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        const n = new Notification(title, { body: (ev.text || '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[#*_`>|]+/g, '').trim(), icon: 'icon.svg', tag: 'task-' + (ev.chatId || ev.title) });
+        n.onclick = () => { if (inWindowsApp()) window.kaffepratShow(); window.focus(); go(); n.close(); };
+        return;
+      } catch (_) { /* phones' browsers only allow them another way: show it here */ }
+    }
+    const el = toast(title, good ? 'good' : 'err');
+    el.style.cursor = 'pointer';
+    el.addEventListener('click', go);
   }
 
   // Assistants as preset files, in LM Studio's preset format (so LM Studio can open them) with
@@ -4070,7 +4272,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants and knowledge bases in one file. Downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants and knowledge bases in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),

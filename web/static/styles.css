@@ -661,3 +661,26 @@ dialog.help .help-head h2 { margin: 0; }
   .topbar { gap: .2em; padding-left: .5rem; padding-right: .5rem; }
   .topbar .model-picker { max-width: 38vw; }
 }
+
+/* Scheduled tasks */
+.chat-item .grow { flex: 1; }
+.chat-item.unread .t { font-weight: 800; }
+.chat-item.unread::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); flex: none; }
+.chat-item > svg { width: 1em; height: 1em; flex: none; }
+.project-item .count.new { background: var(--gold); color: #2A1600; border-radius: 99px; padding: .1em .6em; }
+.task-card { display: grid; gap: .7em; }
+.task-card h3 { margin: 0 0 .15em; overflow-wrap: anywhere; }
+.task-card .head { flex-wrap: nowrap; align-items: flex-start; }
+.task-card .head .grow { min-width: 0; }
+.task-card.off h3 { color: var(--muted); }
+.task-line { display: flex; align-items: center; gap: .5em; margin: 0; overflow-wrap: anywhere; }
+.task-line svg { width: 1.1em; height: 1.1em; flex: none; color: var(--accent); }
+.task-ideas .card { margin: 0; display: grid; gap: .3em; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.task-ideas .card:hover { border-color: var(--accent); }
+.task-ideas .emoji { font-size: 1.8rem; }
+.task-when { align-items: flex-start; }
+.task-when .field { flex: 1; min-width: 9em; }
+.day-picks { display: flex; flex-wrap: wrap; gap: .4em; }
+.task-tools p { margin: .4em 0 .8em; }
+.task-results .list-row { text-decoration: none; color: inherit; }
+.task-results .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

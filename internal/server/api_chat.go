@@ -160,6 +160,12 @@ func (s *Server) handleGetChat(w http.ResponseWriter, r *http.Request, u *store.
 		writeJSON(w, http.StatusOK, s.briefConversation(r, u, c, msgs))
 		return
 	}
+	if c.Unread && c.Access == store.IsOwner {
+		c.Unread = false
+		if s.St.SetChatUnread(u.ID, c.ID, false) {
+			s.syncChats(u.ID)
+		}
+	}
 	out := map[string]any{"chat": c, "messages": msgs, "knowledge": s.St.ChatKnowledge(c.ID)}
 	if lr := s.hub.liveFor(c.ID, u.ID); lr != nil {
 		out["live"] = lr // a reply being written right now, on this or another device
@@ -469,6 +475,8 @@ type replyOpts struct {
 	Voice bool
 	Tools bool
 	User  *store.User
+	// Unattended is a scheduled task: nobody is there to answer the model or to allow a tool.
+	Unattended bool
 	// Continue goes on with the chat's last reply, which was cut off, instead of writing a new one.
 	Continue bool
 	Origin   string // the page that asked, which shows the reply itself (other devices see it live)
@@ -564,6 +572,9 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)
 	withSources(base, sources)
+	if o.Unattended {
+		base = addUnattended(base, time.Now())
+	}
 	am := &store.Message{ChatID: c.ID, Role: "assistant", Model: mod.ID, Sources: sources}
 	if err := s.St.AddMessage(am); err != nil {
 		return nil, err

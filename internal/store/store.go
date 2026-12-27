@@ -156,6 +156,25 @@ CREATE TABLE IF NOT EXISTS chat_keys(
   sealed TEXT NOT NULL,
   PRIMARY KEY(chat_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS scheduled_tasks(
+  id TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  schedule TEXT NOT NULL,
+  model TEXT NOT NULL DEFAULT '',
+  project_id TEXT NOT NULL DEFAULT '',
+  tools INTEGER NOT NULL DEFAULT 1,
+  catch_up INTEGER NOT NULL DEFAULT 1,
+  keep INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  next_at INTEGER NOT NULL DEFAULT 0,
+  last_at INTEGER NOT NULL DEFAULT 0,
+  last_state TEXT NOT NULL DEFAULT '',
+  last_error TEXT NOT NULL DEFAULT '',
+  last_chat TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
 `
 
 // Open opens (and if needed creates) the database.
@@ -205,6 +224,9 @@ func (s *Store) migrate() error {
 		// Projects and temporary chats (projects.go).
 		{"chats", "project_id", "TEXT NOT NULL DEFAULT ''"},
 		{"chats", "temporary", "INTEGER NOT NULL DEFAULT 0"},
+		// Chats that scheduled tasks made (tasks.go).
+		{"chats", "task_id", "TEXT NOT NULL DEFAULT ''"},
+		{"chats", "unread", "INTEGER NOT NULL DEFAULT 0"},
 		// How full the conversation is, and why a reply ends part-way (chats.go).
 		{"messages", "ctx_used", "INTEGER NOT NULL DEFAULT 0"},
 		{"messages", "ctx_size", "INTEGER NOT NULL DEFAULT 0"},

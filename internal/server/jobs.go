@@ -86,7 +86,11 @@ func (j *replyJobs) stopAll() {
 }
 
 // StopReplies ends every reply being written (CoffeeTalk is closing); what was written is saved.
-func (s *Server) StopReplies() { s.jobs.stopAll() }
+// No scheduled task starts after it.
+func (s *Server) StopReplies() {
+	s.tasks.close()
+	s.jobs.stopAll()
+}
 
 // handleStopReply is the Stop button, from whichever device: the reply ends and what was written
 // so far is saved.
