@@ -362,6 +362,7 @@
     await loadBasics();
     renderShell();
     route();
+    window.KaffepratApp?.shareReady?.();
     startSync();
     startWakeWord();
     setTimeout(() => updateNotice().catch(() => {}), 1500);
@@ -1087,6 +1088,7 @@
         fileIn, ta, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
+    wrap._drawAttach = drawAttach;
     setTimeout(() => { drawQueue(); setSendButton(); }, 0); // also sends what's queued, if the chat is free
     return wrap;
   }
@@ -1373,7 +1375,57 @@
       URL.revokeObjectURL(url);
       done();
     };
+    img.onerror = () => { URL.revokeObjectURL(url); toast(tr('Couldn’t open the picture {0}.', file.name), 'err'); };
     img.src = url;
+  }
+  // ---------- shared from other apps (the Android app's Share menu; see share.js) ----------
+  // It goes in a new chat, unless something is already waiting in the message box: then it joins it.
+  // Nothing is sent until the person sends it.
+  const sharesTaken = new Set();
+  window.kaffepratShared = (share) => {
+    if (!state.user || !$('#shell') || sharesTaken.has(share.id)) return;
+    sharesTaken.add(share.id);
+    addShared(share).catch((e) => toast(e.message, 'err')).finally(() => window.KaffepratApp.shareDone(share.id));
+  };
+  async function addShared(share) {
+    const box = () => $('.composer textarea');
+    const home = !location.hash || location.hash === '#/';
+    const busy = box() && (state.chat?.temporary || box().value.trim() || state.attachments.length || state.docs.length);
+    if (!busy && !(home && box())) {
+      state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false;
+      history.pushState(null, '', '#/');
+      route();
+    }
+    closeNav();
+    const type = (text) => {
+      const ta = box();
+      if (!ta) return;
+      ta.value = (ta.value.trim() ? ta.value.replace(/\s*$/, '\n') : '') + text;
+      ta.dispatchEvent(new Event('input'));
+    };
+    const attached = () => { $('.composer-wrap')?._drawAttach?.(); setSendButton(); };
+    let pictures = false;
+    for (const it of share.items) {
+      if (it.kind === 'text') { type(it.text); continue; }
+      if (it.kind === 'page') {
+        const page = await KPShare.page(it).catch(() => null);
+        if (page) {
+          const name = tr('{0} (web page)', (page.title || new URL(it.text).host).replace(/\s+/g, ' ').slice(0, 80));
+          addFile(new File([it.text + '\n\n' + page.text], name, { type: 'text/plain' }), attached);
+        } else {
+          // Its link is in the words shared with it, if there are any.
+          if (!share.items.some((x) => x.kind === 'text')) type(it.text);
+          toast('Couldn’t read that page, so only its link was added.', 'err');
+        }
+        continue;
+      }
+      if (it.error) { toast(tr(it.error === 'big' ? '{0} is too big to add.' : 'Couldn’t read {0}.', it.name), 'err'); continue; }
+      const file = await KPShare.file(it).catch(() => null);
+      if (!file) { toast(tr('Couldn’t read {0}.', it.name), 'err'); continue; }
+      pictures ||= file.type.startsWith('image/');
+      addFile(file, attached);
+    }
+    if (pictures && state.models.length && !modelSees()) toast('This model can’t see pictures. Pick one that can at the top.', 'err');
   }
   function drawToolsButton() {
     const b = $('#tools-btn');
@@ -3553,6 +3605,7 @@
           ['The first question after opening CoffeeTalk or switching models waits while the model loads. Big models on a slow disk can take a few minutes.'],
           [b('Chat options'), ' fine-tune replies: temperature, length, thinking mode and more.'],
           [link('#/assistants', 'Assistants'), ' are saved instructions, like a Norwegian tutor, that you can start a chat with.'],
+          ['On an Android phone, tap Share in another app and choose CoffeeTalk to put a web page, photo or document in a new chat.'],
           ['Attach PDFs like any document. Scanned pages go to the model as pictures when it can see (🖼).'],
           [link('#/assistants/knowledge', 'Knowledge bases'), ' hold your own documents. Choose one for a chat with the book button by the message box: answers cite the passages they used, like [1], and tapping a number shows the passage.'],
           ['Answers keep being written if you minimize or close the window. Only Stop ends them early.'])] },
