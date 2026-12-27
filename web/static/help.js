@@ -89,6 +89,14 @@
             '**Longest reply**, and more sampling settings for fine-tuning.',
             '**Reply format**: ordinary writing, or JSON for use in other programs. Tools are off while replies are held to JSON.'),
           'Leave a box empty to use the model’s own setting.'], 'temperature system prompt reasoning json schema top-p'),
+        s('Research reports', [
+          'For a question worth more than a quick answer, press the **Research** button (a magnifying glass with lines) by the message box, then ask. CoffeeTalk searches the web, reads up to 16 pages while the model takes notes, looks for what’s still missing, and writes a report.',
+          ul('Press a number such as [2] in the report to see what the model noted from that page, and to open it. The pages it cites are also listed at the end.',
+            'It takes several minutes, or longer when the model runs on the processor. After 12 minutes of reading, it writes with what it has.',
+            'You can close the app meanwhile. **Stop** ends it without a report.',
+            'The button is for one question at a time. You can ask about the report afterwards as in any chat, or press **Research** again to look further.'),
+          'It works with every chat model, but bigger ones write better reports. They can still misread a page, so check what matters at the source. PDF files and pages that need signing in are left out.',
+          'Your question goes to the search engine as a few short searches, and the pages are opened from ' + (pc ? 'the computer that runs CoffeeTalk' : 'this phone') + '. It uses DuckDuckGo, or Wikipedia when that’s busy. If you have the Brave, Exa, Tavily or SearXNG [tool](help:tools) and tools are on, it searches with that instead.'], 'deep research web search internet report sources citations'),
         s('How full a chat is', [
           'The model reads the whole chat again for every reply, so long chats and documents fill its memory. **Chat 34% full** above the message box shows how much is used, in orange from 75% and red from 90%. It shows while the model is loaded and has replied in the chat. Press it for details.',
           'To make room, start a new chat' + (c.admin ? ', or make **Memory for conversation** larger in the model’s settings.' : ', or ask an admin to give the model more memory for conversations.')], 'context window tokens memory limit percent'),

@@ -382,15 +382,15 @@ func fitTranscripts(ctx context.Context, r *engine.Runner, history []store.Messa
 				return doc
 			}
 			return `<document name="` + d[1] + `" type="recording">` + "\n(This transcript is long, so these are only the passages that best match the newest question. If the answer isn't in them, say so.)\n" +
-				bestPassages(d[2], q, chars) + "\n</document>"
+				transcriptPassages(d[2], q, chars) + "\n</document>"
 		})
 	}
 	return out
 }
 
-// bestPassages picks the parts of a text that best match some words, up to size characters, and
+// transcriptPassages picks the parts of a transcript that best match some words, up to size characters, and
 // puts them in their own order. Without a match it's the start of the text.
-func bestPassages(text string, q []string, size int) string {
+func transcriptPassages(text string, q []string, size int) string {
 	parts := splitLines(text, chunkTarget)
 	chunks := make([]store.Chunk, len(parts))
 	for i, p := range parts {

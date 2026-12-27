@@ -51,7 +51,7 @@ type Message struct {
 	TPS       float64  `json:"tps"`
 	Images    []string `json:"images"`            // data: URLs of attached pictures
 	Parts     []Part   `json:"parts"`             // a reply that used tools: its text and tool calls in order
-	Sources   []Source `json:"sources,omitempty"` // knowledge base passages the reply could cite as [N]
+	Sources   []Source `json:"sources,omitempty"` // knowledge base passages, or web pages read for a report, that it could cite as [N]
 	// A reply's use of the model's memory for the conversation (its context), in tokens, once it was
 	// written: everything the model read, plus what it wrote. 0 when it isn't known.
 	CtxUsed   int    `json:"ctxUsed,omitempty"`
