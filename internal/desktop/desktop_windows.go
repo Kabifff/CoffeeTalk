@@ -170,6 +170,8 @@ func (s *windowState) show() {
 		procShowWindow.Call(hwnd, swShow)
 		procShowWindow.Call(hwnd, swRestore)
 		procSetForeground.Call(hwnd)
+		// The page stays open in the tray, so tell it that it's being opened again.
+		w.Eval("window.kaffepratOpened && kaffepratOpened()")
 	})
 }
 

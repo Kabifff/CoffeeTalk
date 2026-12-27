@@ -4,8 +4,8 @@
   "description": "Free, private AI chat that runs on your own computer.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#FFF7EA",
-  "theme_color": "#10A250",
+  "background_color": "#EFE6CD",
+  "theme_color": "#2F6B69",
   "icons": [
     {
       "src": "icon.svg",

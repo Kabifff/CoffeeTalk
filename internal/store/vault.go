@@ -31,7 +31,7 @@ import (
 //     the people it's shared with, the people the owner shares their history with). Sharing a chat
 //     hands the reader a copy of its key; nothing is re-encrypted.
 //   - Titles, instructions, messages, thinking, pictures and tool calls are encrypted with the chat's
-//     key (assistants with the owner's account key). Names, times and models aren't.
+//     key (assistants and opening cards with the owner's account key). Names, times and models aren't.
 //
 // Keys are opened in memory when someone signs in with their password or a signed-in device makes
 // a request, and stay there until CoffeeTalk closes, so replies can still be saved when the device
@@ -416,6 +416,9 @@ func (s *Store) unlocked(userID int64, uk *userKeys) error {
 	if err := s.encryptAssistants(userID, uk.account); err != nil {
 		return err
 	}
+	if err := s.encryptCards(userID, uk.account); err != nil {
+		return err
+	}
 	ids := make([]string, 0, len(list))
 	for _, x := range list {
 		ids = append(ids, x.id)
@@ -686,6 +689,7 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 	for _, q := range []string{
 		`DELETE FROM chat_keys WHERE user_id=?`,
 		`DELETE FROM assistants WHERE owner_id=? AND instructions LIKE 'kpe1:%'`,
+		`DELETE FROM cards WHERE user_id=? AND data LIKE 'kpe1:%'`,
 		`DELETE FROM knowledge WHERE owner_id=? AND name LIKE 'kpe1:%'`,
 		`DELETE FROM projects WHERE owner_id=? AND name LIKE 'kpe1:%'`,
 		`DELETE FROM scheduled_tasks WHERE owner_id=?`,

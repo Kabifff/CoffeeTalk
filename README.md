@@ -1,4 +1,4 @@
-<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug whose steam is radio waves"></p>
+<p align="center"><img src="web/static/icon.svg" width="120" alt="CoffeeTalk logo: a coffee mug with an atom rising from it"></p>
 
 <h1 align="center">CoffeeTalk</h1>
 
@@ -36,7 +36,7 @@
 
 **A chat over coffee.** CoffeeTalk runs free AI models entirely on hardware you own: a Windows app (installer or portable), an Android app, a Galaxy Watch app, and a server for Linux and macOS you open in a browser. It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
 
-The logo is a coffee mug whose steam is radio waves, the colors come from [stpaulmesh.com](https://stpaulmesh.com), and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
+The look is atomic-age retro-futurism in faded print colors, the logo is a coffee mug with an atom rising from it, and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
 
 > [!NOTE]
 > **Free forever.** CoffeeTalk has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. See [Free forever](#free-forever).
@@ -172,6 +172,7 @@ Tap a group to open it.
 - **Chat with free AI models** that run entirely on your hardware, with streaming replies, “thinking” view for reasoning models, picture input for models that can see, editing, retrying, search and export.
 - **Assistants:** saved instructions, like a roast coach or a Norwegian tutor.
 - **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
+- **Opening cards** with ideas to start from, different every time CoffeeTalk opens. **Customize** them: write your own, reword or turn off the included ones, pin favorites, and choose how many there are and when they change.
 - **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
 - **Scheduled tasks:** have CoffeeTalk do something by itself at a set time, like a summary of the weather and news every morning at 7. Each answer is a new chat, marked until you open it. Runs on your computer while it's on and awake, with CoffeeTalk open or in the tray, and uses only tools that don't ask first. If the computer was off, it runs once when it's back, or skips it if you prefer.
 - **Type ahead while it answers:** messages you send while a reply is being written wait in a queue and go one at a time as each reply finishes. Edit or remove them before they go.
@@ -201,6 +202,7 @@ Tap a group to open it.
 
 - **Chat about documents:** attach or drop in PDF, text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them. Scanned PDF pages go to models that can see as pictures.
 - **Share from other Android apps:** open a web page, photo or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question.
+- **Research reports:** press **Research** by the message box and ask. CoffeeTalk searches the web, reads up to 16 pages, and your own model writes a report that cites them like [1]. It takes several minutes, needs no account or key, and works with any chat model.
 - **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
 
 </details>
@@ -417,7 +419,7 @@ Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/r
 <details>
 <summary><b>Backups and importing chats</b> · one file with everything you made</summary>
 
-- **Settings → Backup and import → Back up now** saves your chats, projects, assistants and knowledge bases in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
+- **Settings → Backup and import → Back up now** saves your chats, projects, assistants, knowledge bases and opening cards in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
 - Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.

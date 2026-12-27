@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#10A250"))
+            setBackgroundColor(Color.parseColor("#2F6B69"))
         }
         switchDevice = Button(this).apply {
             isAllCaps = false

@@ -69,6 +69,12 @@
             '**Copy** copies the message.',
             '**Branch from here** starts a new chat with everything up to that point, and leaves this one as it is.'),
           'With a mouse, the buttons show when you point at a message. The numbers under an answer show how long it took to start and how fast it was written.'], 'regenerate retry redo fork tokens speed'),
+        s('Opening cards', [
+          'The cards on the New chat page are ideas to start with, and different ones show every time CoffeeTalk opens. Press **Other cards** for more.',
+          ul('**Customize**, below the cards or in [Settings → Opening cards](#/settings/opening), sets when they change, how many there are, and whether pressing one sends it or puts it in the message box.',
+            '**New card** adds your own. You can also reword the included ones, turn any of them off, or a whole topic at once.',
+            'The pin keeps a card always in view.'),
+          'Your cards are the same on all your devices.'], 'suggestions ideas prompts welcome home screen shuffle'),
         s('Pictures and documents', [
           'Press the picture button by the message box to attach a file, paste one, or drop one onto the message box.',
           ul('**Pictures** need a model that can see. Those are marked 🖼 or “sees pictures”.',
@@ -90,6 +96,14 @@
             '**Longest reply**, and more sampling settings for fine-tuning.',
             '**Reply format**: ordinary writing, or JSON for use in other programs. Tools are off while replies are held to JSON.'),
           'Leave a box empty to use the model’s own setting.'], 'temperature system prompt reasoning json schema top-p'),
+        s('Research reports', [
+          'For a question worth more than a quick answer, press the **Research** button (a magnifying glass with lines) by the message box, then ask. CoffeeTalk searches the web, reads up to 16 pages while the model takes notes, looks for what’s still missing, and writes a report.',
+          ul('Press a number such as [2] in the report to see what the model noted from that page, and to open it. The pages it cites are also listed at the end.',
+            'It takes several minutes, or longer when the model runs on the processor. After 12 minutes of reading, it writes with what it has.',
+            'You can close the app meanwhile. **Stop** ends it without a report.',
+            'The button is for one question at a time. You can ask about the report afterwards as in any chat, or press **Research** again to look further.'),
+          'It works with every chat model, but bigger ones write better reports. They can still misread a page, so check what matters at the source. PDF files and pages that need signing in are left out.',
+          'Your question goes to the search engine as a few short searches, and the pages are opened from ' + (pc ? 'the computer that runs CoffeeTalk' : 'this phone') + '. It uses DuckDuckGo, or Wikipedia when that’s busy. If you have the Brave, Exa, Tavily or SearXNG [tool](help:tools) and tools are on, it searches with that instead.'], 'deep research web search internet report sources citations'),
         s('How full a chat is', [
           'The model reads the whole chat again for every reply, so long chats and documents fill its memory. **Chat 34% full** above the message box shows how much is used, in orange from 75% and red from 90%. It shows while the model is loaded and has replied in the chat. Press it for details.',
           'To make room, start a new chat' + (c.admin ? ', or make **Memory for conversation** larger in the model’s settings.' : ', or ask an admin to give the model more memory for conversations.')], 'context window tokens memory limit percent'),
@@ -251,7 +265,7 @@
 
       { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
         s('Making a backup', [
-          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants and knowledge bases.',
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases and opening cards.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
             '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
           'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
@@ -338,7 +352,7 @@
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
     const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/opening', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';

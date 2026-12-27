@@ -360,8 +360,9 @@ type sendInput struct {
 	Regenerate bool     `json:"regenerate"`
 	Continue   bool     `json:"continue"` // go on with the last reply, which was cut off
 	Model      string   `json:"model"`
-	Voice      bool     `json:"voice"` // spoken conversation: keep answers short and plain
-	Tools      *bool    `json:"tools"` // let the model use MCP tools (default: yes, if there are any)
+	Voice      bool     `json:"voice"`    // spoken conversation: keep answers short and plain
+	Research   bool     `json:"research"` // search the web, read pages and write a report (see research.go)
+	Tools      *bool    `json:"tools"`    // let the model use MCP tools (default: yes, if there are any)
 }
 
 // Every message and reply is also passed live to the person's other devices (see sync.go).
@@ -463,7 +464,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 	s.replying.Add(1)
 	s.lastChat.Store(time.Now().Unix())
 	defer func() { s.replying.Add(-1); s.lastChat.Store(time.Now().Unix()) }()
-	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, User: u, Origin: originOf(r)}, send); err != nil {
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, Research: in.Research, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -479,6 +480,8 @@ type replyOpts struct {
 	Unattended bool
 	// Continue goes on with the chat's last reply, which was cut off, instead of writing a new one.
 	Continue bool
+	// Research searches the web, reads pages and answers with a report.
+	Research bool
 	Origin   string // the page that asked, which shows the reply itself (other devices see it live)
 }
 
@@ -495,6 +498,8 @@ func (s *Server) replyTo(ctx context.Context, c *store.Chat, mod *store.Model, o
 	write := s.writeReply
 	if o.Continue {
 		write = s.continueReply
+	} else if o.Research {
+		write = s.researchReply
 	}
 	am, err := write(ctx, c, mod, o, func(e event) { emit(e); lw.add(e) })
 	lw.finish(err)
@@ -739,21 +744,29 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		}
 	}
 	s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
-	if c.Title == "New chat" {
-		// Read again: it may have been renamed, pinned or given other settings while the reply was
-		// being written, and saving the chat as it was at the start would undo that.
-		if cur, err := s.St.GetChat(c.OwnerID, c.ID); err == nil {
-			if cur.Title == "New chat" {
-				cur.Title = titleFrom(history)
-				if err := s.St.UpdateChat(cur); err != nil {
-					Logf("naming a chat: %v", err)
-				}
-			}
-			c.Title = cur.Title
-		}
-	}
+	s.nameChat(c, history)
 	emit(event{Type: "done", Message: am, Text: c.Title})
 	return am, nil
+}
+
+// nameChat gives a new chat a title after its first reply.
+func (s *Server) nameChat(c *store.Chat, history []store.Message) {
+	if c.Title != "New chat" {
+		return
+	}
+	// Read again: it may have been renamed, pinned or given other settings while the reply was
+	// being written, and saving the chat as it was at the start would undo that.
+	cur, err := s.St.GetChat(c.OwnerID, c.ID)
+	if err != nil {
+		return
+	}
+	if cur.Title == "New chat" {
+		cur.Title = titleFrom(history)
+		if err := s.St.UpdateChat(cur); err != nil {
+			Logf("naming a chat: %v", err)
+		}
+	}
+	c.Title = cur.Title
 }
 
 // finishReply saves the reply as it stands.
