@@ -92,7 +92,7 @@ func fill(t *testing.T, h *harness, c *client) string {
 	c.do("POST", "/api/chats", map[string]any{"title": "Ølsuppe & kaffe", "assistantId": a.ID, "projectId": p.ID, "knowledge": []string{k.ID}}, &chat)
 	for _, m := range []store.Message{
 		{UserID: me.ID, Role: "user", Content: "What's this?\n\n---\n\nTwo parts", Images: []string{picture}},
-		{Role: "assistant", Content: "A picture", Reasoning: "Hmm", Model: model, Tokens: 7, Sources: []store.Source{{N: 1, Doc: "manual.pdf"}},
+		{Role: "assistant", Content: "A picture", Reasoning: "Hmm", Model: model, Tokens: 7, CtxUsed: 90, CtxSize: 100, Cut: store.CutLimit, Sources: []store.Source{{N: 1, Doc: "manual.pdf"}},
 			Parts: []store.Part{{Type: "tool", Tool: &store.ToolUse{ID: "x", Name: "clock", Status: "asking"}}, {Type: "text", Text: "A picture"}}},
 	} {
 		m.ChatID = chat.ID
@@ -158,7 +158,7 @@ func TestBackupToAnotherComputer(t *testing.T) {
 			t.Fatalf("chat came back as %+v", v)
 		}
 		q, a := v.Messages[0], v.Messages[1]
-		if q.UserID != me.ID || q.CreatedAt != 1500 || len(q.Images) != 1 || a.Reasoning != "Hmm" || a.Tokens != 7 || len(a.Sources) != 1 || a.Parts[0].Tool.Status != "error" {
+		if q.UserID != me.ID || q.CreatedAt != 1500 || len(q.Images) != 1 || a.Reasoning != "Hmm" || a.Tokens != 7 || a.CtxUsed != 90 || a.CtxSize != 100 || a.Cut != store.CutLimit || len(a.Sources) != 1 || a.Parts[0].Tool.Status != "error" {
 			t.Fatalf("messages came back as %+v", v.Messages)
 		}
 		p, err := h2.st.GetProject(me.ID, v.Chat.ProjectID)

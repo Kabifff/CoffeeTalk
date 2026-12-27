@@ -767,6 +767,10 @@ func importMessages(sc *savedChat, userID int64) []store.Message {
 			}
 		}
 		m.Images = imgs
+		if m.Role != "assistant" || m.Cut != store.CutLimit && m.Cut != store.CutFull {
+			m.Cut = ""
+		}
+		m.CtxUsed, m.CtxSize = max(m.CtxUsed, 0), max(m.CtxSize, 0)
 		for i := range m.Parts {
 			// A tool that was still waiting or running when this was saved isn't any more.
 			if t := m.Parts[i].Tool; t != nil && (t.Status == "asking" || t.Status == "running") {

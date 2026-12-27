@@ -346,6 +346,24 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The computer has to have this version too; with an older one the app says to update it.
 - Test: `./gradlew :app:testDebugUnitTest` (`SharesTest`).
 
+### 5.5f How full a chat is, and Continue
+- Every reply keeps how much of the model's memory it used (`ctxUsed` of `ctxSize` tokens, from
+  llama-server's `timings`: `cache_n + prompt_n + predicted_n`) and why it ends part-way
+  (`cut`: `limit` or `full`, from `finish_reason: "length"`). New columns in `messages`.
+- `Runner.Context` is the size the engine really chose (`/props` → `n_ctx`), read once after loading,
+  and `ctxSize` in `/api/models` while the model is loaded.
+- The line above the message box shows "Chat 34% full" (`fullness()` in app.js; orange from 75%, red
+  from 90%). It's the newest reply by the chosen model, with its thinking and tool results, which
+  aren't sent again, so it can go down. A chat has no number until its next reply after this update.
+- **Continue** (`internal/server/continue.go`): `POST /api/chats/{id}/messages` with
+  `{"continue": true}` sends the chat ending with the unfinished reply, and llama-server writes on
+  from its last word into the same message. No tools, thinking or JSON format while continuing. Tool
+  results are sent again, unless the memory was full. Pages get the reply again from its first word,
+  so `dropMessage()` takes the old one away at `start`.
+- A chat that no longer fits gets a plain explanation (`tooLongError`) instead of the engine's words.
+- Tests: `continue_test.go`. Also tried with llama-server and small Qwen and Gemma models on a
+  processor, not on Windows with a graphics card.
+
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number
   order (often a virtual 172.x one no phone can reach) was the one in the Home Wi-Fi code. Now
@@ -388,12 +406,8 @@ Roughly in order of value. File pointers are where the work would go.
    Sentry, Slack's official server) need it. `internal/mcp/http.go` gets a 401 with
    `WWW-Authenticate: resource_metadata=…`; add a flow that opens the browser and stores tokens
    per server (encrypted like chats).
-2. **Context usage meter** in the chat (LM Studio shows how full the conversation memory is):
-   keep `usage.prompt_tokens` from the engine's final chunk (`api_chat.go`, where `tokens`/`tps`
-   are kept) on the message, and the loaded context size from the runner (`/props` on
-   llama-server gives `n_ctx`); draw it near `replyStats()`.
-3. **Continue** a cut-off reply (LM Studio "Continue"): send the history ending with the partial
-   assistant message and let llama-server continue it (assistant prefill), appending to it.
+2. *(Done: see 5.5f.)* Context usage meter.
+3. *(Done: see 5.5f.)* Continue a cut-off reply.
 4. **Developer logs** (LM Studio's Developer tab, `lms log stream`): a ring buffer of API
    requests (time, path, model, key name, status, duration, tokens) in a middleware around
    `/v1`, `/api/v0`, Ollama paths; an admin page and `coffeetalk log`.

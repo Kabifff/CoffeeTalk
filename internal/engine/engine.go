@@ -97,7 +97,9 @@ type Runner struct {
 	exited    chan struct{}
 	logs      *tail
 	idle      time.Duration // this model's own unload time (0: the engine's; negative: never)
-	users     int           // requests using it right now (see Use), so it isn't unloaded as idle
+	// Context is how many tokens a conversation can hold, as the engine set it up (0: not known).
+	Context int
+	users   int // requests using it right now (see Use), so it isn't unloaded as idle
 }
 
 // Base is the runner's local URL.
@@ -918,6 +920,7 @@ func (m *Manager) startOn(ctx context.Context, model *store.Model, lc *loadCall,
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			if resp.StatusCode == 200 {
+				r.Context = readContext(ctx, client, r.Base())
 				return r, nil
 			}
 		}
