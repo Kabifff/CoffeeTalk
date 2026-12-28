@@ -315,6 +315,7 @@ func (s *Server) setPaths(w http.ResponseWriter, in pathsRequest) {
 		s.MCP.StopAll()
 	}
 	s.mover.Begin()
+	s.audio.rest() // it carries on after CoffeeTalk starts again
 	go s.applyPaths(p)
 	writeJSON(w, http.StatusAccepted, map[string]any{"restart": true, "move": s.mover.Status()})
 }

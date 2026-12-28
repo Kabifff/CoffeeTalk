@@ -437,15 +437,36 @@ func (s *Speech) Speak(ctx context.Context, text, voiceID string, rate float64) 
 	if err != nil {
 		return nil, "", err
 	}
+	wav, err := s.say(ctx, v, text, rate)
+	return wav, v.ID, err
+}
+
+// SpeakAs reads text aloud with exactly the voice asked for, whatever language the text seems to be
+// in: in a long document, a sentence with a few foreign words shouldn't change the voice.
+func (s *Speech) SpeakAs(ctx context.Context, text, voiceID string) ([]byte, error) {
+	if !Supported() || s.Runtime == nil {
+		return nil, errors.New("natural voices aren't available on this device")
+	}
+	v, ok := FindSpeechVoice(voiceID)
+	if !ok || !s.Installed(v) {
+		return nil, ErrVoiceGone
+	}
+	return s.say(ctx, v, text, 1)
+}
+
+// ErrVoiceGone means the voice asked for isn't downloaded (any more).
+var ErrVoiceGone = errors.New("the voice it was being read with isn't downloaded any more")
+
+func (s *Speech) say(ctx context.Context, v SpeechVoice, text string, rate float64) ([]byte, error) {
 	base, err := s.ensure(ctx, v)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	select {
 	case s.busy <- struct{}{}:
 		defer func() { <-s.busy }()
 	case <-ctx.Done():
-		return nil, "", ctx.Err()
+		return nil, ctx.Err()
 	}
 	if rate < 0.5 || rate > 2 {
 		rate = 1
@@ -455,7 +476,7 @@ func (s *Speech) Speak(ctx context.Context, text, voiceID string, rate float64) 
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("Piper didn't answer: %w", err)
+		return nil, fmt.Errorf("Piper didn't answer: %w", err)
 	}
 	defer resp.Body.Close()
 	s.mu.Lock()
@@ -463,9 +484,9 @@ func (s *Speech) Speak(ctx context.Context, text, voiceID string, rate float64) 
 	s.mu.Unlock()
 	wav, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if resp.StatusCode != 200 || len(wav) < 44 || string(wav[:4]) != "RIFF" {
-		return nil, "", fmt.Errorf("Piper answered %s: %s", resp.Status, lastLines(string(wav), 2))
+		return nil, fmt.Errorf("Piper answered %s: %s", resp.Status, lastLines(string(wav), 2))
 	}
-	return wav, v.ID, nil
+	return wav, nil
 }
 
 // DetectLanguage guesses which of CoffeeTalk's languages text is in from its most common little

@@ -45,6 +45,8 @@
     globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18',
     pin: 'M9 4h6l-1 6 4 3H6l4-3zM12 13v7',
     x: 'M6 6l12 12M18 6L6 18',
+    headphones: 'M4 15v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z',
+    pause: 'M8 5v14M16 5v14',
     back: 'M15 5l-7 7 7 7',
     sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
     moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z',
@@ -414,7 +416,7 @@
   async function loadBasics() {
     const [chats, models, assistants, engine, projects, knowledge, cards] = await Promise.all([
       api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'), api('GET', '/api/projects').catch(() => []),
-      api('GET', '/api/knowledge').catch(() => []), api('GET', '/api/me/cards').catch(() => null),
+      api('GET', '/api/knowledge').catch(() => []), api('GET', '/api/me/cards').catch(() => null), loadSpeech(),
     ]);
     state.cards = cards;
     state.chats = chats;
@@ -425,7 +427,6 @@
     state.assistants = assistants;
     state.engine = engine;
     loadTools();
-    loadSpeech();
     loadPics();
     study.refresh().catch(() => {});
   }
@@ -686,6 +687,7 @@
       h('main', { class: 'main', id: 'main' }));
     $('#app').replaceChildren(shell);
     renderChatList();
+    listen.attach();
   }
   const openNav = () => $('#shell')?.classList.add('nav-open');
   const closeNav = () => $('#shell')?.classList.remove('nav-open');
@@ -726,6 +728,10 @@
       const cardsDue = study.due();
       kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/study') ? ' active' : ''), href: '#/study', onclick: closeNav },
         h('span', { class: 'folder' }, icon('cards')), h('span', { class: 'grow' }, 'Flashcards'), cardsDue ? h('small', { class: 'count new', title: tr('{0} to go over', cardsDue) }, cardsDue) : null));
+      if (listen.here()) {
+        kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/listen') ? ' active' : ''), href: '#/listen', onclick: closeNav },
+          h('span', { class: 'folder' }, icon('headphones')), h('span', { class: 'grow' }, 'Listen')));
+      }
       const mine = chats.filter((c) => c.access === 3 && !(c.projectId && projectIds.has(c.projectId)));
       const shared = chats.filter((c) => c.access < 3);
       const now = Date.now() / 1000;
@@ -770,6 +776,7 @@
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/tasks')) return showTasks();
     if (hash.startsWith('#/study')) return safe(study.show)(hash);
+    if (hash.startsWith('#/listen')) return listen.show();
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
@@ -1375,6 +1382,7 @@
       ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
         d.file ? h('button', { class: 'doc-translate', type: 'button', onclick: safe(() => translateDialog(d.file, () => { state.docs = state.docs.filter((x) => x !== d); drawAttach(); })) }, icon('globe'), 'Translate') : null,
+        listen.button('listen-btn', 'Listen to it', () => ({ title: d.name.replace(/\.\w{1,8}$/, ''), text: d.text, source: d.name })),
         h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×')))); drawPictureButton(); };
     const submit = async () => {
       const nothing = () => !ta.value.trim() && !state.attachments.length && !state.docs.length;
@@ -1424,6 +1432,7 @@
       if (!(await voiceReady())) return;
       const ctrl = new AbortController();
       micBtn._abort = ctrl;
+      listen.pause();
       micBtn.classList.add('rec');
       try {
         const wav = await KPVoice.record({ signal: ctrl.signal, waitSeconds: 6, pause: 1.4 });
@@ -1729,7 +1738,7 @@
     for (const m of (text || '').matchAll(DOC_RE)) {
       if (m.index > last) kids.push(text.slice(last, m.index));
       kids.push(m[2] ? transcriptCard(m[1], m[3])
-        : h('details', { class: 'doc-card' }, h('summary', {}, icon('file'), m[1], h('small', {}, fmtBytes(m[3].length))), h('pre', {}, m[3])));
+        : h('details', { class: 'doc-card' }, h('summary', {}, icon('file'), m[1], h('small', {}, fmtBytes(m[3].length)), listen.button('btn ghost icon tiny', 'Listen to it', () => ({ title: m[1].replace(/\.\w{1,8}$/, ''), text: m[3], source: m[1] }))), h('pre', {}, m[3])));
       last = m.index + m[0].length;
     }
     kids.push(text.slice(last).replace(/^\n+/, ''));
@@ -2437,10 +2446,13 @@
       h('div', { class: 'row' },
         h('div', { class: 'tools' },
           onlyPicture ? null : h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(words) }, icon('copy')),
+          onlyPicture || !words.trim() ? null : listen.button('btn ghost small', 'Listen to it', () => ({ title: listenTitle(words), text: words, source: state.chat?.title || '' })),
           state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', 'aria-label': 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null,
           state.chat && m.id ? h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch')) : null),
         replyStats(m)));
   }
+  // A reply's own heading, or the chat it's in, is what it's called on the Listen page.
+  const listenTitle = (words) => (/^#{1,2} +(.+)$/m.exec(words.slice(0, 400)) || [])[1]?.replace(/[*_`]/g, '') || state.chat?.title || '';
   // Copies text. The clipboard API only exists on secure pages (https or this computer), so the
   // phone app reaching CoffeeTalk over plain http (home Wi-Fi, Tailscale) falls back to the old way.
   function clip(text) {
@@ -2713,12 +2725,13 @@
       case 'hello':
         setLiveState('on');
         // Back after a gap: catch up on anything missed.
-        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); study.changed({}); }
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); study.changed({}); listen.onSync(); }
         return;
       case 'chats': chatsChanged(); return;
       case 'tasks': drawTasks().catch(() => {}); return;
       case 'task': taskFinished(ev); return;
       case 'study': study.changed(ev, ev.origin === clientId); return;
+      case 'audio': listen.onSync(); return;
       case 'models': pollModels(true).catch(() => {}); return;
       case 'cards': if (ev.origin !== clientId) refreshCards().then(() => $('.cards-dlg')?._draw()).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
@@ -2967,6 +2980,7 @@
   async function voiceMode() {
     if (voiceOpen) return;
     if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    listen.pause();
     voiceOpen = true; // before waiting, so a double tap doesn't open two
     let ready = false;
     try { ready = await voiceReady(); } finally { voiceOpen = ready; }
@@ -4988,7 +5002,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories in one file. Scheduled tasks, sound made from documents, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
@@ -5671,9 +5685,12 @@
           h('p', {}, h('b', {}, 'Claude Code (on the CoffeeTalk computer): '), 'run ', h('code', {}, 'coffeetalk launch claude'), ', or set these first:'),
           h('div', { class: 'code-box' }, 'ANTHROPIC_BASE_URL=' + base + '\nANTHROPIC_AUTH_TOKEN=<your key>\nANTHROPIC_MODEL=<model id>'),
           h('p', {}, h('b', {}, 'Scripts and home automation: '), 'everything the app does, with a key: see the ', h('a', { href: '#/account/api' }, 'API reference'), '.'))),
-      h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
+      h('div', { class: 'row', style: { marginTop: '2rem' } }, h('button', { class: 'btn danger', onclick: safe(async () => { listen.close(); await api('POST', '/api/logout'); state.user = null; boot(); }) }, 'Sign out')));
     goToSection();
   }
+
+  // Listening to documents: the Listen page, the player and the headphones buttons (listen.js).
+  const listen = KPListen.start({ h, icon, tr, api, safe, toast, dialog, confirmDialog, promptDialog, page, sectionTitle, field, state, readPDF, readDocument, saveLink, fmtBytes, DOC_TYPES, loadSpeech });
 
   // The Android app calls this after you allow the microphone.
   window.kaffepratMicGranted = () => { startWakeWord(); };

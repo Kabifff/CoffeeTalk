@@ -199,6 +199,32 @@ CREATE TABLE IF NOT EXISTS scheduled_tasks(
   last_chat TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS audio(
+  id TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '',
+  script TEXT NOT NULL,
+  voice TEXT NOT NULL,
+  state TEXT NOT NULL,
+  problem TEXT NOT NULL DEFAULT '',
+  chars INTEGER NOT NULL,
+  pieces INTEGER NOT NULL,
+  at REAL NOT NULL DEFAULT 0,
+  played_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audio_owner ON audio(owner_id);
+CREATE TABLE IF NOT EXISTS audio_parts(
+  audio_id TEXT NOT NULL REFERENCES audio(id) ON DELETE CASCADE,
+  n INTEGER NOT NULL,
+  first INTEGER NOT NULL,
+  starts TEXT NOT NULL,
+  chars INTEGER NOT NULL,
+  seconds REAL NOT NULL,
+  bytes INTEGER NOT NULL,
+  PRIMARY KEY(audio_id, n)
+);
 `
 
 // Open opens (and if needed creates) the database.

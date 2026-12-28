@@ -321,6 +321,7 @@ func (a *app) run(withWindow bool) error {
 	a.eng.WarmUp()
 	a.mcp.Start()
 	go a.srv.RunTasks()
+	go a.srv.MakeAudio()
 	a.upd.Exit = func(after func()) {
 		a.afterExit = after
 		if withWindow {

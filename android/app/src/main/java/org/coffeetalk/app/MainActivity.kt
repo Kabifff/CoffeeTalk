@@ -189,8 +189,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         web.evaluateJavascript("window.kaffepratPaused && kaffepratPaused()", null)
-        // A quiet update would kill the process in the middle of a reply.
-        if (!replying) Updater.onAppHidden(this)
+        // A quiet update would kill the process in the middle of a reply or a document being read.
+        if (!replying && !ListenService.playing) Updater.onAppHidden(this)
     }
 
     /** Saves a file the page offers (a backup, an exported chat) in Downloads, signed in like the page. */
@@ -244,7 +244,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A button on the lock screen, a notification or headphones, for the page's player. */
+    fun listenButton(what: String, at: Long) {
+        if (what !in setOf("play", "pause", "back", "forward", "seek")) return
+        web.evaluateJavascript("window.coffeetalkListen && coffeetalkListen('$what', $at)", null)
+    }
+
     override fun onDestroy() {
+        if (current === this || current == null) ListenService.update(this, null)
         if (current === this) current = null
         setReplyActive(false)
         voice.close()
@@ -466,7 +473,7 @@ class MainActivity : ComponentActivity() {
         @Volatile private var askedThisRun = false
 
         /** The screen now open, for shares that finish reading after it was made again. */
-        @Volatile private var current: MainActivity? = null
+        @Volatile internal var current: MainActivity? = null
     }
 
     private fun addServer(name: String, url: String) = Computers.add(this, name, url)
@@ -515,6 +522,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
             setReplyActive(false)
+            ListenService.update(this@MainActivity, null)
             currentUrl = url
             switchDevice.visibility = if (url.startsWith(startUrl)) View.GONE else View.VISIBLE
             switchDevice.text = if (url.startsWith(LocalServerService.URL_LOCAL)) {
@@ -556,6 +564,13 @@ class MainActivity : ComponentActivity() {
 
         /** The page has put it in a chat, or the person doesn't want it. */
         @JavascriptInterface fun shareDone(id: String) { if (trusted()) Shares.done(id) }
+
+        /** What the page's player is playing (see listen.js), or "null" when it's closed. */
+        @JavascriptInterface fun listening(json: String) {
+            if (allowed() || !trusted()) return
+            val playing = ListenService.Playing.from(json)
+            runOnUiThread { if (!isDestroyed && !allowed()) ListenService.update(this@MainActivity, playing) }
+        }
 
         @JavascriptInterface fun replyActive(active: Boolean) {
             val page = currentUrl

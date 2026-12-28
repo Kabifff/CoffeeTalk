@@ -40,7 +40,7 @@ jobs:
         run: go test ./...
       - name: Check the interface scripts
         run: |
-          for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/study.js web/static/voice.js web/static/onnx-lite.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
+          for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/study.js web/static/listen.js web/static/voice.js web/static/onnx-lite.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do
             node --check "$f"
           done
           python3 -c "import json; m = json.load(open('web/static/wake/hey_coffeetalk.json')); assert m['layers']"
@@ -48,6 +48,7 @@ jobs:
           node web/tests/help.test.js
           node web/tests/cards.test.js
           node web/tests/study.test.js
+          node web/tests/listen.test.js
           node web/tests/onnx-lite.test.js
 
   version:

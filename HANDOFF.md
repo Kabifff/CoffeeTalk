@@ -53,10 +53,12 @@ Goals the owner has set (keep to them):
 | `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
 | `internal/docx` | Puts a Word document into other words with its layout kept |
+| `internal/listen` | Turns a document's text into paragraphs to read aloud, and sound into MP3 files |
+| `internal/shine` | The MP3 encoder: a copy of shine-mp3 (LGPL-2.0), changed as `doc.go` says |
 | `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
 | `internal/anywhere` | Dictating and rewriting in other Windows programs: shortcuts, microphone, clipboard, keys |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
-| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `study.js` (flashcards and quizzes), `voice.js` |
+| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `study.js` (flashcards and quizzes), `listen.js` (listening to documents), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
 | `windows` | Inno Setup script, portable files |
 | `.github/workflows/build.yml` | CI: gofmt, vet (Linux + Windows), tests, `node --check` of the scripts, builds, releases |
@@ -99,11 +101,12 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/study.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/study.js web/static/listen.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
 node web/tests/cards.test.js
 node web/tests/study.test.js
+node web/tests/listen.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
 ```
 
@@ -335,7 +338,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants,
   knowledge bases, flashcards, opening cards and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
-- Not in it: scheduled tasks, models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
+- Not in it: scheduled tasks, sound made from documents (5.5q), models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
   listed. The suggested folder is on the data's drive, and there's none when that's the drive Windows
   is on: backups shouldn't fill that drive up without someone choosing it. Others, and phones running
@@ -591,6 +594,32 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   puts a real file through it in capitals. Tried on Linux with Gemma 3 4B on the processor: a two-page guide into Spanish and
   Arabic, opened in LibreOffice. Small models sometimes choose odd words. Not tried: Word itself, the Windows app, a real
   graphics card or phone, and long documents.
+
+### 5.5q Listening to documents
+- The **Listen** page (`#/listen`, `web/static/listen.js`) and the headphones on attached documents and
+  under replies have a PDF, Word file, web page, report or any text read aloud. The player stays at
+  the bottom of every page, remembers the place across devices, and has a speed and a sleep timer.
+  `#/listen/<id>` shows the words, with the paragraph being read marked; pressing one plays from there.
+- Before this, voices only read replies inside voice chats (Piper, `internal/voice/speech.go`).
+- `internal/listen/script.go` makes the text fit for reading: it joins a PDF's lines, and leaves out
+  page numbers, repeated headers, code, citation numbers, long addresses and a report's list of sources.
+- `MakeAudio()` (`api_audio.go`) makes the sound one part at a time: about 12 seconds first, then a
+  minute each, so it plays soon after it's added. The document with the least left goes first. It
+  carries on after a restart, once the owner has signed in (the text and sound are encrypted with
+  their key), and waits while the data folder is being moved. Text is up to 1,000,000 characters.
+- Parts are MP3 files of whole frames (64 kbit/s, mono, about 28 MB an hour) in `<data>/audio/<id>/<n>`,
+  so the saved file is a name tag and the parts one after another. The encoder is our own copy, because
+  Chrome refuses what the original makes (`internal/shine/doc.go`).
+- `POST /api/audio` with `{url}` reads a web page on the computer with `internal/research`, so it only
+  reaches the public internet, never the home network.
+- Android: `ListenService.kt` keeps the page's sound going with the screen off and shows the buttons on
+  the lock screen. The page tells it what's playing (`KaffepratApp.listening`), and it passes buttons back
+  (`coffeetalkListen`). It stops 10 minutes after a pause. The page fetches 12 parts ahead, for tunnels.
+- Not on phones running their own models: Piper needs a computer, so the page and buttons are hidden.
+- Not done: EPUB books, scanned pages, and choosing another voice for something already made.
+- Tests: `internal/listen`, `audio_test.go`, `web/tests/listen.test.js`, `ListenTest`. Also tried with
+  a real voice on Linux in Chrome, and on an Android 16 emulator with the screen off. Not tried in the
+  Windows app or on a real phone.
 
 ### 5.5r Flashcards and quizzes
 - The **Flashcards** page (`#/study`, `web/static/study.js`) and `internal/server/api_study.go`,

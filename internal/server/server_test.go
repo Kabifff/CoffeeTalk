@@ -45,6 +45,10 @@ func TestMain(m *testing.M) {
 		picturestest.Run()
 		return
 	}
+	if os.Getenv("KP_FAKE_PIPER") == "1" {
+		fakePiper()
+		return
+	}
 	if os.Getenv("KP_FAKE_LLAMA") == "1" {
 		if strings.Contains(strings.Join(os.Args, " "), "-nt") {
 			fakeWhisper()
