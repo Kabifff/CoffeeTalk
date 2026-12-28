@@ -74,5 +74,7 @@ assert.strictEqual(first('not enough free memory'), 'models');
 assert.strictEqual(topicFor('#/settings/backup', true), 'backup');
 assert.strictEqual(topicFor('#/settings/pictures', true), 'pictures');
 assert.strictEqual(first('make a picture'), 'pictures');
+assert.strictEqual(topicFor('#/settings/dictate', true), 'anywhere');
+assert.strictEqual(first('grammar'), 'anywhere');
 assert.strictEqual(search(pc, '  ').length, 0);
 console.log('help: ok');

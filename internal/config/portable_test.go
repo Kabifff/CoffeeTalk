@@ -61,6 +61,8 @@ func TestFolderChecks(t *testing.T) {
 }
 
 func TestRememberFolders(t *testing.T) {
+	IsolateFoldersForTest(t)
+	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	data, temp := t.TempDir(), t.TempDir()

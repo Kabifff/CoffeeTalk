@@ -135,38 +135,53 @@
   // When CoffeeTalk can't be reached (it's restarting, updating, or was stopped), one notice says
   // so instead of a "Failed to fetch" from every part of the page, and it goes away by itself when
   // CoffeeTalk answers again. A CoffeeTalk that started again meanwhile reloads the page.
-  let offlineNote = null;
+  let offlineNote = null, checking = null;
   function connectionLost() {
-    if (offlineNote) return;
-    offlineNote = h('div', { class: 'toast err' }, tr('Can’t reach CoffeeTalk. Trying again…'));
-    $('#toasts').append(offlineNote);
-    const boot = state.status && state.status.boot;
-    const t = setInterval(async () => {
+    if (checking) return checking;
+    if (offlineNote) return Promise.resolve(true);
+    const bootId = state.status && state.status.boot;
+    async function probe() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const res = await fetch('api/status', { credentials: 'same-origin', cache: 'no-store' });
-        if (!res.ok) return;
-        const st = await res.json();
-        clearInterval(t);
-        if (boot && st.boot && st.boot !== boot) { location.reload(); return; }
-        offlineNote.remove();
-        offlineNote = null;
-      } catch (_) { /* still away */ }
-    }, 2000);
+        const res = await fetch('/api/status', {
+          credentials: 'same-origin', cache: 'no-store', signal: controller.signal
+        });
+        if (res.ok) {
+          const st = await res.json();
+          if (bootId && st.boot && st.boot !== bootId) location.reload();
+          offlineNote?.remove();
+          offlineNote = null;
+          return false;
+        }
+      } catch (_) { /* status unavailable */ }
+      finally { clearTimeout(timeout); }
+      if (!offlineNote) {
+        offlineNote = h('div', { class: 'toast err' }, tr('Can’t reach CoffeeTalk. Trying again…'));
+        $('#toasts').append(offlineNote);
+      }
+      // Schedule only after completion, even if the server is slow.
+      setTimeout(probe, 2000);
+      return true;
+    }
+    checking = probe().finally(() => { checking = null; });
+    return checking;
   }
 
   class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; this.fromServer = true; } }
   // Each open page names itself, so live updates about what it did itself can be skipped.
   const clientId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-  async function api(method, path, body) {
+  async function api(method, path, body, signal) {
     const opt = { method, headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId }, credentials: 'same-origin' };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     let res;
+    if (signal) opt.signal = signal;
     try {
       res = await fetch(path, opt);
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
-      connectionLost();
-      e.offline = true;
+      // Never replay a write whose outcome is unknown.
+      e.offline = await connectionLost();
       throw e;
     }
     let data = null;
@@ -361,7 +376,16 @@
     pics: null, picture: null, // making pictures: what the computer can do, and the choices while it's on
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
-  const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
+  const every = (ms, fn) => {
+    let busy = false;
+    const tick = async () => {
+      if (busy || offlineNote || checking) return;
+      busy = true;
+      try { await fn(); } finally { busy = false; }
+    };
+    state.timers.push(setInterval(tick, ms));
+    tick();
+  };
 
   // ---------- start ----------
   async function boot() {
@@ -429,9 +453,10 @@
     state.chats = chats; state.projects = projects; renderChatList();
   }
   let modelsAsked = 0, modelsGot = 0;
-  async function refreshModels() {
+  async function refreshModels(signal) {
     const n = ++modelsAsked;
-    const m = await api('GET', '/api/models');
+    const m = await api('GET', '/api/models', undefined, signal);
+    if (signal?.aborted) return;
     if (n < modelsGot) return; // a later answer came first
     modelsGot = n;
     state.models = m.models; state.defaultModel = m.default;
@@ -1093,14 +1118,25 @@
   // seconds, and otherwise every 10 in case the live connection is down. While the page is hidden
   // (minimized, say) a load is still followed, so its progress doesn't look stuck; anything else
   // waits until it's back.
-  let modelPollTick = 0, modelsSig = '';
+  let modelPolling = false, modelPollTick = 0, modelsSig = '';
   async function pollModels(force) {
     const mine = document.getElementById('my-models');
     const loading = state.models.some((m) => m.loading);
     if (!force && ((!document.querySelector('.model-bar') && !mine) || (document.hidden && !loading))) return;
     if (!force && !loading && (modelPollTick++ % 5)) return;
-    await refreshModels();
-    modelsShown();
+    if (!force && (modelPolling || offlineNote || checking)) return;
+    const controller = force ? null : new AbortController();
+    if (controller) modelPolling = true;
+    const timeout = controller && setTimeout(() => controller.abort(), 15000);
+    try {
+      await refreshModels(controller?.signal);
+      if (!controller?.signal.aborted) modelsShown();
+    } finally {
+      if (controller) {
+        clearTimeout(timeout);
+        modelPolling = false;
+      }
+    }
   }
   function modelsShown() {
     drawModelState();
@@ -4539,6 +4575,7 @@
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
       kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
+      if (state.status.otherApps) kids.push(sectionTitle('Dictate and rewrite in other apps'), h('div', { id: 'anywhere-box' }));
       if (!state.status.mobile) kids.push(sectionTitle('Pictures'), h('div', { id: 'pictures-box' }));
       if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
       kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
@@ -4557,11 +4594,74 @@
     safe(drawBackup)();
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
+      if (state.status.otherApps) safe(drawAnywhere)();
       every(2000, safe(drawUpdates));
       if (!state.status.mobile) { every(2000, safe(drawStorage)); every(2000, safe(drawPictures)); }
       every(2000, safe(drawEngineProgress));
       every(2500, safe(drawRemote));
     }
+  }
+  // Settings → Dictate and rewrite in other apps (the Windows app; see internal/anywhere).
+  async function drawAnywhere() {
+    const box = $('#anywhere-box');
+    if (!box) return;
+    const show = (r) => {
+      const v = r.settings;
+      const save = (change) => safe(async () => {
+        try { show(await api('PUT', '/api/anywhere', change)); toast('Saved', 'good'); } catch (e) { show(r); throw e; }
+      })();
+      const flip = (key, label) => {
+        const c = h('input', { type: 'checkbox', checked: v[key] });
+        c.addEventListener('change', () => save({ [key]: c.checked }));
+        return h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, c, label);
+      };
+      const row = (key, label, hint) => [field(label, shortcutButton(v[key], label, (keys) => save({ [key]: keys })), hint),
+        r.problems[key] ? h('p', { class: 'error-text' }, r.problems[key]) : null];
+      box.replaceChildren(h('div', { class: 'card' },
+        flip('on', 'Use CoffeeTalk in other apps on this computer'),
+        h('p', { class: 'hint' }, 'Talk instead of typing, or have text corrected, in any Windows program. It all happens on this computer, and nothing is saved. The microphone is only on while you dictate.'),
+        v.on ? [
+          !r.voice ? h('p', { class: 'callout' }, 'Dictating needs a speech model. Download one under Voice, on this page.') : null,
+          !r.model ? h('p', { class: 'callout' }, 'Rewriting needs a model. Download one on the Models page.') : null,
+          row('dictate', 'Dictate', 'Hold it while you talk. Or press it quickly, talk, and press it again.'),
+          row('rewrite', 'Change selected text', 'Select text first. Then pick: fix it, or make it friendlier, more formal or shorter.'),
+          flip('tidy', 'Leave out “um” and false starts'),
+          h('p', { class: 'hint' }, 'A chat model does this, when one is loaded. Otherwise your words are written as you said them.'),
+        ] : null));
+    };
+    show(await api('GET', '/api/anywhere'));
+  }
+  // A button that shows a shortcut, and takes a new one from the keyboard. The names of the keys are
+  // the ones in internal/anywhere/keys.go.
+  const SHORTCUT_KEYS = { 32: 'Space', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home', 45: 'Insert', 19: 'Pause', 145: 'ScrollLock' };
+  function shortcutButton(now, label, done) {
+    const b = h('button', { class: 'btn', type: 'button' });
+    const off = h('button', { class: 'btn ghost', type: 'button', onclick: () => done('') }, 'Turn off');
+    let waiting = false;
+    const draw = () => {
+      b.textContent = waiting ? tr('Press the new shortcut…') : now || tr('No shortcut');
+      b.setAttribute('aria-label', tr(label) + ': ' + b.textContent);
+      off.hidden = waiting || !now;
+    };
+    const stop = () => { waiting = false; draw(); };
+    b.addEventListener('click', () => { waiting = true; draw(); });
+    b.addEventListener('blur', stop);
+    b.addEventListener('keydown', (e) => {
+      if (!waiting || e.key === 'Tab') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') return stop();
+      const c = e.keyCode;
+      const key = c >= 48 && c <= 57 || c >= 65 && c <= 90 ? String.fromCharCode(c) : c >= 112 && c <= 135 ? 'F' + (c - 111) : SHORTCUT_KEYS[c];
+      if (!key) return; // Ctrl and such by themselves: the rest is coming
+      const keys = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win', key].filter(Boolean).join('+');
+      stop();
+      if (keys !== now) done(keys);
+    });
+    // Space and Enter press a button when they're let go.
+    b.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
+    draw();
+    return h('div', { class: 'row' }, b, off);
   }
   // Settings → Pictures: getting the picture model, and removing it.
   async function drawPictures() {

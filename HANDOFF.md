@@ -51,6 +51,7 @@ Goals the owner has set (keep to them):
 | `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
 | `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
+| `internal/anywhere` | Dictating and rewriting in other Windows programs: shortcuts, microphone, clipboard, keys |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
 | `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `study.js` (flashcards and quizzes), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
@@ -542,6 +543,27 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Tests: `recording_test.go`, `SharesTest`. Also tried with whisper.cpp and small Qwen and Gemma
   models on a Linux processor, with 15 kinds of sound and video file and a real two-hour meeting. Not
   tried in the Windows app, with a graphics card, or on a real phone.
+
+### 5.5o Dictating and rewriting in other Windows programs
+- `internal/anywhere` has the Windows side and `internal/server/anywhere.go` the models (`AnywhereBrain`). Off until an
+  admin turns it on in Settings → Dictate and rewrite in other apps (`drawAnywhere()`, `/api/anywhere`). Only the running
+  Windows app with a window or tray has it: `srv.OtherApps` is nil elsewhere, and the setting isn't shown.
+- Shortcuts use `RegisterHotKey`, not a keyboard hook: CoffeeTalk never sees other keys, and virus scanners don't
+  mind. So a shortcut can't be only Ctrl or Win. Esc is taken only while there's something to stop.
+- One thread (`loop`) has the shortcuts, the menu and the panel; everything else goes to it with `do()`. Jobs run one
+  at a time on another, so someone can dictate the next sentence while the last one is written down.
+- Text goes in and out with Ctrl+C and Ctrl+V. The old clipboard is put back (`keptFormats`), 1.2 seconds after pasting:
+  sooner, and a slow program pastes the old one. What passes through is kept out of Windows' clipboard history.
+- In terminals Ctrl+C stops programs and a pasted new line runs a command. So there, dictated text is typed on one line and
+  rewriting is refused. Editors with a terminal inside get Ctrl+Insert (`hasTerminal`).
+- Before new text replaces old, the selection is copied again and must be the same. If it isn't, or another window is
+  in front, or the program runs as administrator, the text is left on the clipboard and the panel says so.
+- Dictation is tidied only by a chat model that's loaded already, within 15 seconds, and only if the result is still what
+  was said (`sameWords`): small models like to answer dictated questions. Rewriting loads a model if none is.
+- Nothing is saved. The last dictation is kept in memory for the tray's "Copy what I last dictated".
+- The panel and the menu are in English only.
+- Tests: `anywhere_test.go` in both packages, and `anywhere_windows_test.go`, which presses real keys in a Windows text
+  box in the Windows build job.
 
 ### 5.5r Flashcards and quizzes
 - The **Flashcards** page (`#/study`, `web/static/study.js`) and `internal/server/api_study.go`,

@@ -206,6 +206,29 @@
         s('Quizzes', ['**Quiz** asks up to 10 questions with answers to choose from. The ones you get wrong come back when you go over your cards.'], 'multiple choice test score'),
         s('When a card is wrong', ['The model can make mistakes. The book button shows the passage a card is from. Press the pencil to fix a card or the trash can to delete it. You can write your own cards too. Bigger models write better questions.'], 'mistake edit fix incorrect source'),
       ] },
+      pc && { id: 'anywhere', icon: 'edit', title: 'Dictating and rewriting in other apps', sections: [
+        s('Before you start', [
+          c.admin ? 'This works in the CoffeeTalk app for Windows, on the computer itself. Turn it on in [Settings → Dictate and rewrite in other apps](#/settings/dictate). Dictating needs a speech model from [Settings → Voice](#/settings/voice), and rewriting needs a chat model.'
+            : 'This works in the CoffeeTalk app for Windows, on the computer itself. An admin turns it on in Settings.',
+          'CoffeeTalk has to be running. It’s enough that it’s in the tray, by the clock.'], 'setup turn on windows program shortcut hotkey'),
+        s('Dictate in any app', [
+          ol('Click where the text should go: an email, a document, a chat.',
+            'Hold **Ctrl+Alt+D** and talk. Let go when you’re done.',
+            'Your words appear where the cursor is.'),
+          'For something longer, press the shortcut quickly instead of holding it. CoffeeTalk listens until you press it again, for up to 5 minutes. **Esc** stops without writing anything.',
+          'Say “new paragraph” to start one. That, and leaving out “um”, needs a chat model that’s already loaded.'], 'speech to text talk type voice typing wispr'),
+        s('Fix or reword text in any app', [
+          ol('Select the text.', 'Press **Ctrl+Alt+R**.', 'Pick **Fix spelling and grammar**, **Friendlier**, **More formal** or **Shorter**, with the mouse, or by pressing F, R, M or S.'),
+          'The new text takes the place of the old. **Ctrl+Z** brings the old text back in most programs. Read it before you send it: a small model can get things wrong.',
+          'Bold, links and other formatting inside the selection are lost. If no model is loaded, the first time takes as long as loading one.'], 'grammar spelling correct rewrite friendlier formal shorter grammarly'),
+        s('If the words don’t appear', [
+          ul('**You moved to another window**, or clicked elsewhere while it worked: the text is copied instead. Press Ctrl+V where you want it.',
+            '**It was written in the wrong place**: right-click CoffeeTalk’s icon by the clock and choose **Copy what I last dictated**.',
+            '**The program runs as administrator**: Windows doesn’t let other programs type there.',
+            '**Terminal windows**: dictating works, on one line. Rewriting doesn’t.',
+            '**Another program uses the shortcut**, or it types a letter on your keyboard: pick another one in Settings.')], 'not working nothing happens clipboard lost'),
+        s('What’s kept', ['Nothing is saved, and nothing leaves this computer. What you last dictated stays in memory until CoffeeTalk closes. The clipboard is used for a moment, and what you had copied is put back.'], 'privacy clipboard history'),
+      ] },
 
       { id: 'recordings', icon: 'wave', title: 'Recordings and meeting notes', sections: [
         s('Turning a recording into notes', ['CoffeeTalk can write down a meeting, a lecture or a voice note, then add a summary, the main points and a to-do list. There’s no limit on minutes.',
@@ -226,7 +249,7 @@
       { id: 'voice', icon: 'mic', title: 'Talking to CoffeeTalk', sections: [
         s('Before you start', ['CoffeeTalk needs a speech model to understand you. An admin downloads one, once, in [Settings → Voice](#/settings/voice). To speak another language than English, choose one that isn’t English only.'], 'whisper speech recognition setup language'),
         s('Three ways to talk', [
-          ul('**Dictate**: press the microphone by the message box and talk. Your words appear in the box for you to check and send.',
+          ul('**Dictate**: press the microphone by the message box and talk. Your words appear in the box for you to check and send.' + (pc ? ' You can also [dictate in other Windows programs](help:anywhere).' : ''),
             '**Voice conversation**: press the wave button. CoffeeTalk answers out loud, then listens again. Tap the circle to interrupt, and say “goodbye” or press ✕ to finish.',
             '**“Hey CoffeeTalk”**: turn it on in [Settings → Voice](#/settings/voice), then just say it. In the Windows app it listens even when the window is closed to the tray. In the Android app it listens while the app is on screen.')], 'microphone dictation wake word hands free'),
         s('If it mishears you', ['Move **Wake word sensitivity** right if “Hey CoffeeTalk” misses you, or left if it wakes by mistake. If words come out wrong, choose a larger speech model.'], 'sensitivity accuracy'),
@@ -405,7 +428,7 @@
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
     const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/study', 'flashcards'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/dictate', 'anywhere'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';
