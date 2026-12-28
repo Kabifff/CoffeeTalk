@@ -96,3 +96,6 @@ func ForgetAll() error {
 	}
 	return nil
 }
+
+// IsolateFoldersForTest is unnecessary when tests redirect HOME and XDG_CONFIG_HOME.
+func IsolateFoldersForTest(t interface{ Cleanup(func()) }) {}

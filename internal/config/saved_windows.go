@@ -6,6 +6,7 @@
 package config
 
 import (
+	"crypto/rand"
 	"errors"
 
 	"golang.org/x/sys/windows/registry"
@@ -14,7 +15,7 @@ import (
 // The chosen folders are kept in the registry, where the installer also writes them:
 // HKEY_CURRENT_USER\Software\CoffeeTalk, values DataDir and TempDir. Before the rename they were
 // under Software\Kaffeprat; MigrateSaved moves them over.
-const (
+var (
 	regKey       = `Software\CoffeeTalk`
 	legacyRegKey = `Software\` + LegacyName
 )
@@ -41,9 +42,11 @@ func savedValue(name string) string {
 
 // MigrateSaved moves the folder choices saved before the rename to their new place.
 func MigrateSaved() {
-	if _, err := registry.OpenKey(registry.CURRENT_USER, legacyRegKey, registry.QUERY_VALUE); err != nil {
+	key, err := registry.OpenKey(registry.CURRENT_USER, legacyRegKey, registry.QUERY_VALUE)
+	if err != nil {
 		return
 	}
+	key.Close()
 	for _, name := range []string{"DataDir", "TempDir"} {
 		if readValue(regKey, name) == "" {
 			if v := readValue(legacyRegKey, name); v != "" {
@@ -92,4 +95,16 @@ func ForgetAll() error {
 		return nil
 	}
 	return err
+}
+
+// IsolateFoldersForTest redirects both registry paths for a non-parallel test.
+// Windows ignores HOME and XDG_CONFIG_HOME for these settings.
+func IsolateFoldersForTest(t interface{ Cleanup(func()) }) {
+	current, legacy := regKey, legacyRegKey
+	regKey = `Software\CoffeeTalkTest-` + rand.Text()
+	legacyRegKey = regKey + "-legacy"
+	t.Cleanup(func() {
+		_ = registry.DeleteKey(registry.CURRENT_USER, regKey)
+		regKey, legacyRegKey = current, legacy
+	})
 }
