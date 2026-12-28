@@ -1,4 +1,4 @@
-# F-Droid build recipe for the phone app's F-Droid edition. Submit it as metadata/org.kaffeprat.app.yml
+# F-Droid build recipe for the phone app's F-Droid edition. Submit it as metadata/org.coffeetalk.app.yml
 # in a merge request to https://gitlab.com/fdroid/fdroiddata, together with srclibs/llama.cpp.yml
 # from this folder (fdroiddata already has the go and whisper.cpp srclibs). See store/RELEASING.md.
 Categories:

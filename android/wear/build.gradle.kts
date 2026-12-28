@@ -18,7 +18,7 @@ android {
     namespace = "org.kaffeprat.wear"
     compileSdk = 36
     defaultConfig {
-        applicationId = "org.kaffeprat.app"
+        applicationId = "org.coffeetalk.app"
         minSdk = 30 // Wear OS 3 (Galaxy Watch 4) and newer
         targetSdk = 36
         // Watch builds use their own, higher version codes, as stores require for one app ID.

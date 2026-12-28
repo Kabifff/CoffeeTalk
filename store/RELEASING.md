@@ -42,7 +42,7 @@ ones (the build log says so).
 ## Submitting to F-Droid
 
 Files in this folder:
-- `fdroid/org.kaffeprat.app.yml`: the build recipe.
+- `fdroid/org.coffeetalk.app.yml`: the build recipe.
 - `fdroid/srclibs/llama.cpp.yml`: llama.cpp's source, which fdroiddata doesn't have yet.
 
 Store text and the icon are in `fastlane/metadata/android/en-US/`; F-Droid reads them from the repo.
@@ -50,9 +50,9 @@ Store text and the icon are in `fastlane/metadata/android/en-US/`; F-Droid reads
 1. Make the first release after this change (for example `0.6.1`). If its version isn't 0.6.1,
    change `versionName`, `versionCode`, `commit`, `CurrentVersion` and `CurrentVersionCode` in the
    recipe to match, and rename `changelogs/6010.txt`.
-2. On GitLab, fork https://gitlab.com/fdroid/fdroiddata, then copy `fdroid/org.kaffeprat.app.yml`
-   to `metadata/org.kaffeprat.app.yml` and `fdroid/srclibs/llama.cpp.yml` to `srclibs/llama.cpp.yml`.
-3. Commit with the message `New App: org.kaffeprat.app` and open a merge request. Its pipeline
+2. On GitLab, fork https://gitlab.com/fdroid/fdroiddata, then copy `fdroid/org.coffeetalk.app.yml`
+   to `metadata/org.coffeetalk.app.yml` and `fdroid/srclibs/llama.cpp.yml` to `srclibs/llama.cpp.yml`.
+3. Commit with the message `New App: org.coffeetalk.app` and open a merge request. Its pipeline
    runs F-Droid's checks and a test build; answer the reviewers' questions in the merge request.
 
 Things reviewers may ask about:

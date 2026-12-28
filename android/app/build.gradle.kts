@@ -24,7 +24,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "org.kaffeprat.app"
+        applicationId = "org.coffeetalk.app"
         minSdk = 28 // llama.cpp's Android build needs Android 9 or newer
         targetSdk = 36
         versionCode = appVersionCode

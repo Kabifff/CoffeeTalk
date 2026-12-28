@@ -15,9 +15,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-Setup.exe"><img src="https://img.shields.io/badge/Download-Windows-2B6F8C?style=for-the-badge" alt="Download for Windows"></a>
-  <a href="https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-android.apk"><img src="https://img.shields.io/badge/Download-Android-2D6A2E?style=for-the-badge" alt="Download for Android"></a>
-  <a href="https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-wear-os.apk"><img src="https://img.shields.io/badge/Download-Galaxy_Watch-98600F?style=for-the-badge" alt="Download for Galaxy Watch"></a>
+  <a href="https://github.com/Kabifff/CoffeeTalk/releases/latest"><img src="https://img.shields.io/badge/Download-Windows-2B6F8C?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/Kabifff/CoffeeTalk/releases/latest"><img src="https://img.shields.io/badge/Download-Android-2D6A2E?style=for-the-badge" alt="Download for Android"></a>
+  <a href="https://github.com/Kabifff/CoffeeTalk/releases/latest"><img src="https://img.shields.io/badge/Download-Galaxy_Watch-98600F?style=for-the-badge" alt="Download for Galaxy Watch"></a>
 </p>
 
 <p align="center">
@@ -99,18 +99,18 @@ The look is atomic-age retro-futurism in faded print colors, the logo is a coffe
 
 ## Download
 
-These links always get the newest version:
+These links open the newest version. Under **Assets** there, pick the file for your device (the … is the version number):
 
 | You have | Download | Notes |
 |---|---|---|
-| Windows 10 or 11 | **[CoffeeTalk-Setup.exe](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-Setup.exe)** | About 35 MB. Installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go. |
-| Windows, no install | **[CoffeeTalk-Portable-win-x64.zip](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-Portable-win-x64.zip)** | About 60 MB. Unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files. |
-| Android 9 or newer (64-bit) | **[CoffeeTalk-android.apk](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-android.apk)** | About 95 MB. Open the link on the phone. |
-| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | **[CoffeeTalk-wear-os.apk](https://github.com/Kabifff/CoffeeTalk/releases/latest/download/CoffeeTalk-wear-os.apk)** | About 20 MB, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch)). |
+| Windows 10 or 11 | **[CoffeeTalk-Setup-….exe](https://github.com/Kabifff/CoffeeTalk/releases/latest)** | About 35 MB. Installs for you only by default, so no admin password is needed; you pick the program folder, where your data goes and where temporary files go. |
+| Windows, no install | **[CoffeeTalk-Portable-…-win-x64.zip](https://github.com/Kabifff/CoffeeTalk/releases/latest)** | About 60 MB. Unzip anywhere, even a USB stick; on its first start it asks where to keep its data and temporary files. |
+| Android 9 or newer (64-bit) | **[CoffeeTalk-…-android.apk](https://github.com/Kabifff/CoffeeTalk/releases/latest)** | About 95 MB. Open the link on the phone, then tap the file. |
+| Galaxy Watch 4 or newer (or any Wear OS 3+ watch) | **[CoffeeTalk-…-wear-os.apk](https://github.com/Kabifff/CoffeeTalk/releases/latest)** | About 20 MB, together with the phone app from the same release (see [Galaxy Watch](#galaxy-watch)). |
 | Linux and macOS | [Build from source](#building-from-source) | Runs as a server you open in a browser. |
 | Checksums | `SHA256SUMS.txt` on the [Releases](https://github.com/Kabifff/CoffeeTalk/releases) page | With every release's notes. |
 
-Every version is on the **[Releases](https://github.com/Kabifff/CoffeeTalk/releases)** page. Each release has the same files twice: once with the version number in the name (like `CoffeeTalk-Setup-0.2.4.exe`) and once without it (the links above). They're identical. Test builds from every change are under the **Actions** tab → newest **Build** run → **Artifacts**.
+Every version is on the **[Releases](https://github.com/Kabifff/CoffeeTalk/releases)** page. Each release has one file for each kind of device. Test builds from every change are under the **Actions** tab → newest **Build** run → **Artifacts**.
 
 > [!TIP]
 > **Windows says “Windows protected your PC”?** CoffeeTalk isn't code-signed yet. Click **More info → Run anyway**.<br>
@@ -330,7 +330,7 @@ Watch apps outside the Play Store go on over Wi-Fi debugging:
    termux-setup-storage
    adb pair WATCH-IP:PAIR-PORT          # type the pairing code the watch shows
    adb connect WATCH-IP:PORT            # the address on the Wireless debugging screen
-   adb install ~/storage/downloads/CoffeeTalk-wear-os.apk
+   adb install ~/storage/downloads/CoffeeTalk-*-wear-os.apk
    ```
    (From a Windows PC with Google's free [platform-tools](https://developer.android.com/tools/releases/platform-tools), the same three `adb` commands work.)
 4. Turn **Wireless debugging** back off on the watch when you're done.
@@ -409,6 +409,16 @@ Press **🩺 Troubleshoot** (at the top of Tool servers, or on one server's card
 ## Updates
 
 Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/releases). Nothing happens by itself until you say so: the first time an admin opens CoffeeTalk it asks whether to keep itself up to date. Only official releases are offered, never test builds. Android also checks that every update is signed with the same key as the app you have.
+
+### Moving from 0.7.0 or older on a phone or watch
+
+The Android apps have a new ID, so Android sees them as new apps: version 0.7.0 and older can't update to them. Do this once, on the phone and the watch together. After that, updates work as before.
+
+1. **If you chat with models on the phone itself:** in the old app, make a backup with **Settings → Backup and import → Download to this device**. Removing the old app deletes the chats kept on the phone. Chats on your computer aren't affected.
+2. Install the new phone app from [Releases](https://github.com/Kabifff/CoffeeTalk/releases/latest). It goes in beside the old one.
+3. Link your computers again in the new app. If you made a backup, bring it back with **Settings → Backup and import → Choose a file…**, and check that your chats are there. Downloaded models aren't in the backup, so download those again.
+4. Remove the old app from the phone.
+5. On the watch, remove the old app, install the new one ([Galaxy Watch](#galaxy-watch)), and set it up again from the phone.
 
 <details>
 <summary><b>How updates work on each device</b> · Windows, Android, Galaxy Watch, Linux and macOS</summary>
@@ -542,7 +552,7 @@ GitHub Actions builds the Windows installer, the portable zip and both APKs on e
 
 ### F-Droid
 
-The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.kaffeprat.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source. F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`; without it, the wake word runs on `web/static/onnx-lite.js` (a small model runner in plain JavaScript, with the same results) and PDF.js reads JPEG 2000 and JBIG2 pictures with its JavaScript decoders, so the F-Droid edition does everything the phone app does, apart from the watch. See `store/RELEASING.md` for submitting to F-Droid.
+The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.coffeetalk.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source. F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`; without it, the wake word runs on `web/static/onnx-lite.js` (a small model runner in plain JavaScript, with the same results) and PDF.js reads JPEG 2000 and JBIG2 pictures with its JavaScript decoders, so the F-Droid edition does everything the phone app does, apart from the watch. See `store/RELEASING.md` for submitting to F-Droid.
 
 The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 
