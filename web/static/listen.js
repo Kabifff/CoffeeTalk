@@ -352,7 +352,7 @@ window.KPListen = (() => {
         try { ms.setActionHandler(name, fn); } catch (_) { /* not in this browser */ }
       }
     }
-    window.kaffepratListen = (what, arg) => {
+    window.coffeetalkListen = (what, arg) => {
       if (!now) return;
       if (what === 'play') play(); else if (what === 'pause') pause(); else if (what === 'back') skip(-15); else if (what === 'forward') skip(30);
       else if (what === 'seek') goTo(arg / 1000).then(() => save()); else if (what === 'close') close();

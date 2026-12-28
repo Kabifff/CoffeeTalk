@@ -54,6 +54,7 @@ type Message struct {
 	Images    []string `json:"images"`            // data: URLs of attached pictures
 	Parts     []Part   `json:"parts"`             // a reply that used tools: its text and tool calls in order
 	Sources   []Source `json:"sources,omitempty"` // knowledge base passages, or web pages read for a report, that it could cite as [N]
+	Files     []File   `json:"files,omitempty"`   // documents to translate, and translated ones (files.go)
 	// A reply's use of the model's memory for the conversation (its context), in tokens, once it was
 	// written: everything the model read, plus what it wrote. 0 when it isn't known.
 	CtxUsed   int    `json:"ctxUsed,omitempty"`
@@ -233,12 +234,26 @@ func (s *Store) AddMessage(m *Message) error {
 	imgs, _ := json.Marshal(m.Images)
 	parts, _ := json.Marshal(m.Parts)
 	c, r, i, p := encryptMessage(key, m.ChatID, m.Content, m.Reasoning, string(imgs), string(parts))
-	res, err := s.DB.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,sources,ctx_used,ctx_size,cut,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,sources,ctx_used,ctx_size,cut,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		m.ChatID, m.UserID, m.Role, c, r, m.Model, m.Tokens, m.TPS, i, p, sourcesText(key, m), m.CtxUsed, m.CtxSize, m.Cut, m.CreatedAt)
 	if err != nil {
 		return err
 	}
 	m.ID, _ = res.LastInsertId()
+	if err := addFiles(tx, key, m); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	for i := range m.Files {
+		m.Files[i].Data = nil // it's saved, and the message itself goes to every device
+	}
 	s.TouchChat(m.ChatID)
 	return nil
 }
@@ -312,7 +327,11 @@ FROM messages m LEFT JOIN users u ON u.id=m.user_id WHERE m.chat_id=? ORDER BY m
 		}
 		out = append(out, m)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, s.addFileNames(chatID, out)
 }
 
 // TruncateFrom deletes a message and everything after it (for edit and regenerate).

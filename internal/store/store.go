@@ -169,6 +169,17 @@ CREATE TABLE IF NOT EXISTS chat_keys(
   sealed TEXT NOT NULL,
   PRIMARY KEY(chat_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS message_files(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id TEXT NOT NULL,
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  sealed INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS message_files_chat ON message_files(chat_id);
+CREATE INDEX IF NOT EXISTS message_files_message ON message_files(message_id);
 CREATE TABLE IF NOT EXISTS scheduled_tasks(
   id TEXT PRIMARY KEY,
   owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -240,6 +251,10 @@ func Open(path string) (*Store, error) {
 	if err := st.setUpKnowledge(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("adding knowledge bases: %w", err)
+	}
+	if _, err := db.Exec(studySchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("adding flashcards: %w", err)
 	}
 	return st, nil
 }

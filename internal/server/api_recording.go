@@ -406,12 +406,15 @@ func (s *Server) writeRecording(ctx context.Context, rec *recording, emit func(e
 
 // say adds a message from CoffeeTalk itself to a chat.
 func (s *Server) say(c *store.Chat, text string, emit func(event)) error {
-	m := &store.Message{ChatID: c.ID, Role: "assistant", Content: text}
+	return s.sayMessage(c, &store.Message{ChatID: c.ID, Role: "assistant", Content: text}, emit)
+}
+
+func (s *Server) sayMessage(c *store.Chat, m *store.Message, emit func(event)) error {
 	if err := s.St.AddMessage(m); err != nil {
 		return err
 	}
 	emit(event{Type: "start", Message: m})
-	emit(event{Type: "delta", Text: text})
+	emit(event{Type: "delta", Text: m.Content})
 	emit(event{Type: "done", Message: m, Text: c.Title})
 	return nil
 }

@@ -22,7 +22,7 @@
     </queries>
 
     <application
-        android:name=".KaffepratApp"
+        android:name=".CoffeeTalkApp"
         android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
@@ -30,7 +30,7 @@
         android:label="CoffeeTalk"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Kaffeprat">
+        android:theme="@style/Theme.CoffeeTalk">
 
         <activity
             android:name=".MainActivity"

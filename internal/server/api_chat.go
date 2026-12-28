@@ -13,6 +13,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -586,6 +587,9 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	if transcript := notesWanted(history); transcript != "" {
 		return s.writeNotes(ctx, c, mod, transcript, emit)
 	}
+	if ask := translationWanted(history); ask != nil {
+		return s.writeTranslation(ctx, c, mod, ask, emit)
+	}
 	emit(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
 	runner, err := s.ensureShowing(ctx, mod, emit)
 	if err != nil {
@@ -899,6 +903,9 @@ func (s *Server) buildRequest(c *store.Chat, mod *store.Model, history []store.M
 		// historical searches can dwarf the question and invite more calls.
 		if m.Role == "assistant" && strings.TrimSpace(m.Content) == "" {
 			continue
+		}
+		if m.Role == "user" && len(m.Files) > 0 {
+			m.Content += "\n\n" + unseenFile
 		}
 		if m.Role == "user" && len(m.Images) > 0 && mod.MMProj != "" {
 			parts := []map[string]any{}
@@ -1214,6 +1221,13 @@ func (s *Server) handleBranch(w http.ResponseWriter, r *http.Request, u *store.U
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if in.UpToID > 0 {
+		msgs = slices.DeleteFunc(msgs, func(m store.Message) bool { return m.ID > in.UpToID })
+	}
+	if err := s.St.LoadFiles(c.ID, msgs); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	prompt, params, aid := c.SystemPrompt, c.Params, c.AssistantID
 	if c.OwnerID != u.ID {
 		aid = "" // their assistant isn't this person's
@@ -1227,11 +1241,8 @@ func (s *Server) handleBranch(w http.ResponseWriter, r *http.Request, u *store.U
 		_ = s.St.SetChatProject(u.ID, nc.ID, c.ProjectID)
 	}
 	for _, m := range msgs {
-		if in.UpToID > 0 && m.ID > in.UpToID {
-			break
-		}
 		cp := store.Message{ChatID: nc.ID, UserID: m.UserID, Role: m.Role, Content: m.Content, Reasoning: m.Reasoning,
-			Model: m.Model, Tokens: m.Tokens, TPS: m.TPS, Images: m.Images, Parts: m.Parts, Sources: m.Sources,
+			Model: m.Model, Tokens: m.Tokens, TPS: m.TPS, Images: m.Images, Parts: m.Parts, Sources: m.Sources, Files: m.Files,
 			CtxUsed: m.CtxUsed, CtxSize: m.CtxSize, Cut: m.Cut}
 		if err := s.St.AddMessage(&cp); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())

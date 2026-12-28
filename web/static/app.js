@@ -54,6 +54,7 @@
     brush: 'M20 4c-5 2-9 6-11 10l2 2c4-2 8-6 10-11zM9 14c-3 0-3 3-5 5 3 1 7 0 7-3',
     ghost: 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3 4M6.6 6.6C4.4 8 2.8 10 2 12c1 2.5 5 7 10 7 1.7 0 3.2-.4 4.5-1.1',
     clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+    cards: 'M8 4h12v12H8zM16 16v4H4V8h4M12 8h4M12 12h4',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
     key: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 12l-7 7 2 2M7 16l2 2',
     phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
@@ -427,6 +428,7 @@
     state.engine = engine;
     loadTools();
     loadPics();
+    study.refresh().catch(() => {});
   }
   // Whether this computer can make pictures (for the message box's picture button).
   async function loadPics() {
@@ -723,6 +725,9 @@
         kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/tasks') ? ' active' : ''), href: '#/tasks', onclick: closeNav },
           h('span', { class: 'folder' }, icon('clock')), h('span', { class: 'grow' }, 'Scheduled tasks'), n ? h('small', { class: 'count new', title: tr('{0} new', n) }, n) : null));
       }
+      const cardsDue = study.due();
+      kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/study') ? ' active' : ''), href: '#/study', onclick: closeNav },
+        h('span', { class: 'folder' }, icon('cards')), h('span', { class: 'grow' }, 'Flashcards'), cardsDue ? h('small', { class: 'count new', title: tr('{0} to go over', cardsDue) }, cardsDue) : null));
       if (listen.here()) {
         kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/listen') ? ' active' : ''), href: '#/listen', onclick: closeNav },
           h('span', { class: 'folder' }, icon('headphones')), h('span', { class: 'grow' }, 'Listen')));
@@ -756,6 +761,7 @@
     clearTimers();
     if (state.abort && !state.streaming) state.abort = null;
     const hash = location.hash || '#/';
+    study.stop();
     state.picture = null;
     if (state.chat?.temporary && hash !== '#/c/' + state.chat.id) leaveTemporary(state.chat);
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', hash.startsWith(a.dataset.nav)));
@@ -769,6 +775,7 @@
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/tasks')) return showTasks();
+    if (hash.startsWith('#/study')) return safe(study.show)(hash);
     if (hash.startsWith('#/listen')) return listen.show();
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash === '#/account/api') return showAPIDocs();
@@ -1374,6 +1381,7 @@
     const drawAttach = () => { attachRow.replaceChildren(
       ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
+        d.file ? h('button', { class: 'doc-translate', type: 'button', onclick: safe(() => translateDialog(d.file, () => { state.docs = state.docs.filter((x) => x !== d); drawAttach(); })) }, icon('globe'), 'Translate') : null,
         listen.button('listen-btn', 'Listen to it', () => ({ title: d.name.replace(/\.\w{1,8}$/, ''), text: d.text, source: d.name })),
         h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×')))); drawPictureButton(); };
     const submit = async () => {
@@ -1483,7 +1491,7 @@
       if (!text) { toast(tr('No text found in {0}', file.name), 'err'); return; }
       if (text.length > MAX_DOC) { text = text.slice(0, MAX_DOC); toast(tr('{0} is long, so only the first part was added.', file.name), 'err'); }
       else if (text.length > 60000) toast(tr('{0} is long. Give the model a big “Memory for conversation” in its settings, or it may not see all of it.', file.name), 'good');
-      state.docs.push({ name: file.name, text });
+      state.docs.push({ name: file.name, text, file: ext === 'docx' ? file : null });
       done();
     }).catch(() => toast(tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'));
   }
@@ -1736,6 +1744,66 @@
     kids.push(text.slice(last).replace(/^\n+/, ''));
     return kids;
   }
+  // ---------- translating a Word document ----------
+  // The computer translates it a paragraph at a time and gives the document back with its layout, in a
+  // chat of its own. The list is the same as the server's (api_translate.go).
+  const LANGS = 'ar bg ca zh-Hans zh-Hant hr cs da nl en et fi fr de el he hi hu id it ja ko lv lt nb fa pl pt-BR pt-PT ro ru sr sk sl es sv th tr uk vi';
+  function languageList() {
+    let names = null;
+    try { names = new Intl.DisplayNames([window.KPI18N?.locale || 'en'], { type: 'language' }); } catch (_) { /* codes, then */ }
+    const nice = (c) => { const n = names?.of(c) || c; return n.charAt(0).toLocaleUpperCase() + n.slice(1); };
+    return LANGS.split(' ').map((c) => [c, nice(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+  }
+  async function translateDialog(file, taken) {
+    if (!chatModels().length) { toast('Download a model first, on the Models page.', 'err'); return; }
+    const mine = { no: 'nb' }[window.KPI18N?.lang] || window.KPI18N?.lang;
+    const last = localStorage.getItem('kp_translate_to') || (mine && mine !== 'en' ? mine : 'es');
+    const to = h('select', { class: 'input', translate: 'no' }, languageList().map(([c, name]) => h('option', { value: c, selected: c === last }, name)));
+    const wishes = h('textarea', { class: 'input', rows: 2, maxlength: 1000, placeholder: 'For example: write informally, and keep product names in English' });
+    const go = h('button', { class: 'btn primary' }, icon('globe'), 'Translate');
+    const d = dialog(h('h2', {}, 'Translate a document'),
+      h('p', { class: 'doc-title', translate: 'no' }, icon('file'), h('b', {}, file.name)),
+      field('Translate into', to),
+      field('Anything to keep in mind? (optional)', wishes),
+      h('p', { class: 'hint' }, 'You get a Word file that looks the same. Words inside pictures and charts aren’t translated. A long document can take a while, and you can close this page meanwhile.'),
+      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'), go));
+    go.addEventListener('click', safe(async () => {
+      go.disabled = true;
+      try {
+        if (!(await okToSend())) return;
+        localStorage.setItem('kp_translate_to', to.value);
+        taken();
+        d.close();
+        const chat = await ownChat();
+        if (chat) await sendDocument(chat, file, to.value, wishes.value);
+      } finally { go.disabled = false; }
+    }));
+    to.focus();
+  }
+  async function sendDocument(chat, file, to, wishes) {
+    const form = new FormData();
+    form.append('to', to); form.append('wishes', wishes); form.append('file', file, file.name);
+    phoneReply(true);
+    try {
+      const res = await fetch('/api/chats/' + chat.id + '/translate', { method: 'POST', body: form, credentials: 'same-origin', headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId } })
+        .catch(() => { throw new Error(tr('Couldn’t send the document to CoffeeTalk.')); });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) || {}).error || tr('Couldn’t send the document to CoffeeTalk.'));
+    } catch (e) {
+      phoneReply(false);
+      if (viewing(chat.id) && !state.messages.length) { state.docs.push({ name: file.name, text: await readDocument(file, 'docx').catch(() => ''), file }); $('.composer-wrap')?._drawAttach?.(); } // to try again
+      throw e;
+    }
+    if (viewing(chat.id)) {
+      adopted = chat.id; // it's this page's own, not another device's
+      await showChat(chat.id);
+    } else phoneReply(false);
+  }
+  // Files that belong to a message: the document, or its translation.
+  function fileCards(m, main) {
+    return (m.files || []).map((f) => h('div', { class: 'file-card' }, icon('file'),
+      h('span', { class: 'grow' }, h('b', { translate: 'no' }, f.name), h('small', {}, fmtBytes(f.size))),
+      h('button', { class: 'btn small' + (main ? ' primary' : ''), onclick: () => saveLink('/api/chats/' + state.chat.id + '/files/' + f.id) }, icon('down'), tr('Save'))));
+  }
   // ---------- recordings ----------
   // A meeting, a lecture or a voice note: this page opens the file and sends its sound (see
   // recording.js), and the computer writes it down, then a summary and a to-do list, in a chat.
@@ -1777,12 +1845,12 @@
       d.querySelector('.btn.primary').focus();
     });
     if (!choice || (choice === 'notes' && !(await okToSend()))) return;
-    const chat = await recordingChat();
+    const chat = await ownChat();
     if (chat) sendRecording(chat, file.name, rec, choice === 'notes').catch((e) => { if (!e.offline) toast(e.message, 'err'); });
   }
-  // A new chat, in the same project and with the same model as the open one. An empty chat, or a
-  // temporary one (leaving it would delete it), takes the recording itself.
-  async function recordingChat() {
+  // A chat for a recording or a document: a new one, in the same project and with the same model as the open
+  // one. An empty chat, or a temporary one (leaving it would delete it), takes it itself.
+  async function ownChat() {
     const c = state.chat;
     if (c && c.access >= 2 && !replyBusy() && (c.temporary || !state.messages.length)) return c;
     if (c) {
@@ -2346,9 +2414,9 @@
     if (m.role === 'user') {
       return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
         h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author || tr('Someone else'))),
-        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), messageBody(m.content)),
+        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), fileCards(m), messageBody(m.content)),
         state.chat && !state.streaming ? h('div', { class: 'tools' },
-          state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
+          state.chat.access >= 2 && !m.files?.length ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
           h('button', { class: 'btn ghost small', title: 'Copy', 'aria-label': 'Copy', onclick: () => copyText(m.content) }, icon('copy')),
           h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch'))) : null);
     }
@@ -2362,6 +2430,7 @@
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, isReport(m) ? tr('🔎 How it was researched') : '💭 Thought it through'), h('div', {}, m.reasoning)));
     if (!onlyPicture) bubble.append(body);
     (m.images || []).forEach((src, i) => { if (src.startsWith('data:image/')) bubble.append(madePicture(m, src, i)); });
+    bubble.append(...fileCards(m, true));
     const srcList = sourcesList(m.sources, cited);
     if (srcList) bubble.append(srcList);
     if (tools.length) {
@@ -2656,11 +2725,12 @@
       case 'hello':
         setLiveState('on');
         // Back after a gap: catch up on anything missed.
-        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); listen.onSync(); }
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); study.changed({}); listen.onSync(); }
         return;
       case 'chats': chatsChanged(); return;
       case 'tasks': drawTasks().catch(() => {}); return;
       case 'task': taskFinished(ev); return;
+      case 'study': study.changed(ev, ev.origin === clientId); return;
       case 'audio': listen.onSync(); return;
       case 'models': pollModels(true).catch(() => {}); return;
       case 'cards': if (ev.origin !== clientId) refreshCards().then(() => $('.cards-dlg')?._draw()).catch(() => {}); return;
@@ -4023,6 +4093,23 @@
         : h('div', { class: 'empty' }, h('p', {}, 'No knowledge bases yet.'), h('button', { class: 'btn warm', onclick: make }, 'Make one')));
   }
 
+  // The text of a file for a knowledge base, or '' after saying why there's none.
+  async function readForKnowledge(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    let text;
+    try {
+      if (ext === 'pdf') {
+        const r = await readPDF(file);
+        text = r.text;
+        if (!text && r.empty.length) { toast(tr('{0} is scanned pages, with no text in it, so it can’t be searched. CoffeeTalk can’t read text in pictures yet.', file.name), 'err'); return ''; }
+        if (r.empty.length) toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out.', file.name) : tr('{0}: {1} scanned pages have no text and were left out.', file.name, r.empty.length), 'good');
+      } else text = await readDocument(file, ext);
+    } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); return ''; }
+    text = (text || '').replace(/\r\n?/g, '\n').trim();
+    if (!text) toast(tr('No text found in {0}', file.name), 'err');
+    return text;
+  }
+
   async function showKnowledgeBase(id) {
     let d;
     try { d = await api('GET', '/api/knowledge/' + encodeURIComponent(id)); } catch (e) { toast(e.message, 'err'); location.hash = '#/assistants/knowledge'; return; }
@@ -4048,19 +4135,9 @@
       busy = true;
       try {
         for (const file of files) {
-          const ext = (file.name.split('.').pop() || '').toLowerCase();
           progress.replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), ' ', tr('Reading {0}…', file.name));
-          let text;
-          try {
-            if (ext === 'pdf') {
-              const r = await readPDF(file);
-              text = r.text;
-              if (!text && r.empty.length) { toast(tr('{0} is scanned pages, with no text in it, so it can’t be searched. CoffeeTalk can’t read text in pictures yet.', file.name), 'err'); continue; }
-              if (r.empty.length) toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out.', file.name) : tr('{0}: {1} scanned pages have no text and were left out.', file.name, r.empty.length), 'good');
-            } else text = await readDocument(file, ext);
-          } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); continue; }
-          text = (text || '').replace(/\r\n?/g, '\n').trim();
-          if (!text) { toast(tr('No text found in {0}', file.name), 'err'); continue; }
+          const text = await readForKnowledge(file);
+          if (!text) continue;
           await api('POST', '/api/knowledge/' + kb.id + '/docs', { name: file.name, text });
         }
         if (kb.embedModel) await prepare();
@@ -4127,7 +4204,8 @@
     page('Assistants', assistantTabs('knowledge'),
       h('div', { class: 'row', style: { marginBottom: '.6rem' } },
         h('a', { class: 'btn ghost small', href: '#/assistants/knowledge' }, '← ', 'Knowledge bases'), h('span', { class: 'spacer' }),
-        h('button', { class: 'btn primary small', onclick: () => { state.pendingKnowledge = [kb.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat with it')),
+        h('button', { class: 'btn primary small', onclick: () => { state.pendingKnowledge = [kb.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat with it'),
+        d.docs.length ? h('button', { class: 'btn small', onclick: safe(() => study.make(null, kb.id)) }, icon('cards'), 'Make flashcards') : null),
       sectionTitle(h('span', { translate: 'no' }, '📚 ' + kb.name),
         h('button', { class: 'btn ghost icon', 'aria-label': 'Rename', title: tr('Rename'), onclick: rename }, icon('edit')),
         h('button', { class: 'btn ghost icon', 'aria-label': 'Delete', title: tr('Delete'), onclick: del }, icon('trash'))),
@@ -4141,6 +4219,10 @@
       sectionTitle(tr('Documents ({0})', d.docs.length)), dropTarget, docsBox,
       d.docs.length ? [sectionTitle('Try a search'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), h('button', { class: 'btn', onclick: search }, icon('search'), 'Search')), results] : null);
   }
+
+  // ---------- flashcards and quizzes (study.js) ----------
+  const study = KPStudy({ h, $, api, tr, icon, dialog, confirmDialog, promptDialog, field, page, sectionTitle, toast, safe, plural, state, whereText, locale, modelSelect, okToLoad, readForKnowledge, refreshKnowledge,
+    docTypes: DOC_TYPES, chatModels, modelFor: (id) => state.models.find((m) => m.id === (id || state.defaultModel)) || chatModels()[0], drawSidebar: () => renderChatList() });
 
   // ---------- tools (MCP servers) ----------
   async function showTools() {
@@ -4920,7 +5002,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, opening cards and memories in one file. Scheduled tasks, sound made from documents, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories in one file. Scheduled tasks, sound made from documents, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
@@ -4969,16 +5051,16 @@
         if (password === null) return;
         try { r = await send(password); } catch (e) { if (!locked || e.status !== 423) throw e; }
       }
-      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), refreshCards().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
+      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), refreshCards().catch(() => {}), study.refresh().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
       if (r.chatId) {
         toast(r.chats.added ? 'Chat imported' : 'You already have that chat', 'good');
         location.hash = '#/c/' + r.chatId;
         return;
       }
-      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.cards, r.memories];
+      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.decks, r.cards, r.memories];
       const failed = all.reduce((n, x) => n + x.failed, 0);
       const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
-      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.cards, 'Opening cards'), line(r.memories, 'Memories')].filter(Boolean);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.decks, 'Flashcards'), line(r.cards, 'Opening cards'), line(r.memories, 'Memories')].filter(Boolean);
       const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
         lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
         h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));

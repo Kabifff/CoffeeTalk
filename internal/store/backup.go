@@ -183,8 +183,13 @@ func (s *Store) ImportChat(userID int64, c *Chat, msgs []Message, asCopy bool) (
 		imgs, _ := json.Marshal(m.Images)
 		parts, _ := json.Marshal(m.Parts)
 		ct, rt, it, pt := encryptMessage(key, id, m.Content, m.Reasoning, string(imgs), string(parts))
-		if _, err := tx.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,sources,ctx_used,ctx_size,cut,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			id, m.UserID, m.Role, ct, rt, m.Model, m.Tokens, m.TPS, it, pt, sourcesText(key, &m), m.CtxUsed, m.CtxSize, m.Cut, pastTime(m.CreatedAt)); err != nil {
+		res, err := tx.Exec(`INSERT INTO messages(chat_id,user_id,role,content,reasoning,model,tokens,tps,images,parts,sources,ctx_used,ctx_size,cut,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			id, m.UserID, m.Role, ct, rt, m.Model, m.Tokens, m.TPS, it, pt, sourcesText(key, &m), m.CtxUsed, m.CtxSize, m.Cut, pastTime(m.CreatedAt))
+		if err != nil {
+			return "", false, err
+		}
+		m.ID, _ = res.LastInsertId()
+		if err := addFiles(tx, key, &m); err != nil {
 			return "", false, err
 		}
 	}

@@ -500,6 +500,9 @@ func (s *Store) encryptChat(chatID string, ownerID int64) error {
 			return err
 		}
 	}
+	if err := encryptFiles(tx, key, chatID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO chat_keys(chat_id,user_id,sealed) VALUES(?,?,?)`, chatID, ownerID, sealed); err != nil {
 		return err
 	}
@@ -694,6 +697,7 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 		`DELETE FROM projects WHERE owner_id=? AND name LIKE 'kpe1:%'`,
 		`DELETE FROM memories WHERE owner_id=?`,
 		`DELETE FROM scheduled_tasks WHERE owner_id=?`,
+		`DELETE FROM study_decks WHERE owner_id=?`,
 		`DELETE FROM audio WHERE owner_id=?`,
 		`UPDATE chats SET project_id='' WHERE owner_id=? AND project_id<>'' AND project_id NOT IN (SELECT id FROM projects)`,
 		`UPDATE sessions SET vault='' WHERE user_id=?`,

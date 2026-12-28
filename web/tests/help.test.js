@@ -47,7 +47,7 @@ for (const c of readers) {
     }
   }
   // F1 always lands on a topic this reader has (openHelp falls back to the first one).
-  for (const hash of ['', '#/', '#/c/1', '#/p/1', '#/models/free', '#/assistants', '#/assistants/knowledge', '#/tools', '#/settings', '#/account', ...(c.mobile ? [] : ['#/tasks', '#/listen'])]) {
+  for (const hash of ['', '#/', '#/c/1', '#/p/1', '#/models/free', '#/assistants', '#/assistants/knowledge', '#/tools', '#/study', '#/settings', '#/account', ...(c.mobile ? [] : ['#/tasks', '#/listen'])]) {
     assert(ids.has(topicFor(hash, true)), 'no topic for ' + hash);
   }
   assert(ids.has(topicFor('', false)));
@@ -68,6 +68,8 @@ assert(!search(pc, 'backup').some((x) => x.section.title === 'Importing one chat
 assert.strictEqual(first('cut off'), 'chat');
 assert.strictEqual(first('every morning'), 'tasks');
 assert.strictEqual(first('restore'), 'backup');
+assert.strictEqual(first('flashcards'), 'flashcards');
+assert.strictEqual(first('quiz'), 'flashcards');
 assert.strictEqual(first('not enough free memory'), 'models');
 assert.strictEqual(topicFor('#/settings/backup', true), 'backup');
 assert.strictEqual(topicFor('#/settings/pictures', true), 'pictures');

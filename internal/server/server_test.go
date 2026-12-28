@@ -145,6 +145,23 @@ func fakeLlama() {
 			fakeLearn(w, r, question)
 			return
 		}
+		if p, _ := req.Messages[0]["content"].(string); strings.HasPrefix(p, "You are a careful translator") {
+			reply = fakeTranslate(p, last)
+			if strings.Contains(last, "Take your time") {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-time.After(20 * time.Second):
+				}
+			}
+			b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": reply}, "finish_reason": "stop"}}})
+			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
+			return
+		}
+		if p := req.Messages[0]["content"]; p == cardsPrompt || p == checkPrompt {
+			fakeStudy(w, r, question)
+			return
+		}
 		if p, _ := req.Messages[0]["content"].(string); p == tidyPrompt || strings.HasPrefix(p, editRules) {
 			fakeEdit(w, question)
 			return

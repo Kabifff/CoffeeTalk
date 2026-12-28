@@ -5,13 +5,15 @@ project, how it's put together, the rules the code follows, what was changed mos
 what's still to do.
 
 Repository: https://github.com/Kabifff/CoffeeTalk (AGPL-3.0-or-later). Owner: Kabifff (Chris,
-Saint Paul, MN). The app was called Kaffeprat before. The phone and watch apps' ID is
-`org.coffeetalk.app` (`org.kaffeprat.app` up to 0.7.0). Never change it again, and keep it the same in
-both: another ID is another app to Android, so installed copies can't update to it, and the phone and
-watch only link when their IDs match. The Kotlin packages still say `org.kaffeprat.*`, and some JS
-globals, headers and links say `kaffeprat…`. Leave those as they are: phones, watches and computers on
-different versions use them to talk to each other. Don't name anything new Kaffeprat, and don't publish
-files under that name, unless the owner asks for it.
+Saint Paul, MN). The phone and watch apps' ID is `org.coffeetalk.app`. Never change it, and keep it
+the same in both: another ID is another app to Android, so installed copies can't update to it, and the
+phone and watch only link when their IDs match. The Kotlin packages are `org.coffeetalk.*`.
+
+Some JS globals, request headers, link and watch paths, encryption labels, saved-settings names and the
+report relay's address still use the app's first name (see `internal/config/legacy.go`). Leave those as
+they are: phones, watches and computers on different versions use them to talk to each other, and saved
+chats can't be opened without the encryption labels. Don't use that name for files, in documentation or
+for anything new, unless the owner asks for it.
 
 ---
 
@@ -50,12 +52,13 @@ Goals the owner has set (keep to them):
 | `internal/mcp` | MCP client (stdio, Streamable HTTP, SSE), built-in tools (weather, calculator), one-click presets (`presets.go`), Bun/uv runtime downloads (`runtimes.go`) |
 | `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
+| `internal/docx` | Puts a Word document into other words with its layout kept |
 | `internal/listen` | Turns a document's text into paragraphs to read aloud, and sound into MP3 files |
 | `internal/shine` | The MP3 encoder: a copy of shine-mp3 (LGPL-2.0), changed as `doc.go` says |
 | `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
 | `internal/anywhere` | Dictating and rewriting in other Windows programs: shortcuts, microphone, clipboard, keys |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
-| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `listen.js` (listening to documents), `voice.js` |
+| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `study.js` (flashcards and quizzes), `listen.js` (listening to documents), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
 | `windows` | Inno Setup script, portable files |
 | `.github/workflows/build.yml` | CI: gofmt, vet (Linux + Windows), tests, `node --check` of the scripts, builds, releases |
@@ -98,10 +101,11 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/listen.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/study.js web/static/listen.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
 node web/tests/cards.test.js
+node web/tests/study.test.js
 node web/tests/listen.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
 ```
@@ -332,7 +336,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 ### 5.5d Backups and importing chats
 - `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
   app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants,
-  knowledge bases, opening cards and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  knowledge bases, flashcards, opening cards and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
 - Not in it: scheduled tasks, sound made from documents (5.5q), models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
@@ -354,7 +358,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   last computer used and puts what was shared in a new chat, or in the message box when something is already
   waiting there. The person still writes and sends the message.
 - `Shares.kt` copies and reads it at once, then keeps it until a page takes it: `shareReady()` from
-  the page → `kaffepratShared({id, items})` → the page fetches `/kaffeprat-shared/<id>/<n>` (answered
+  the page → the app hands the page `{id, items}` → the page fetches each item from `Shares.PATH` (answered
   by the app, never asked of the computer) → `shareDone(id)`. The start screen shows what's waiting.
 - The phone reads shared web pages itself, so there's no address-fetching route on the computer to
   misuse. `web/static/share.js` picks the words out of the HTML. Pages that need signing in, or are
@@ -390,7 +394,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Addresses like `#/settings/updates` or `#/account/two-step` go to that part of the page
   (`goToSection()`, by the start of the section's title).
 - The Android start screen has its own short help in `start.html`. The back button asks
-  `kaffepratBack()` there too, and closes the app only when that says false.
+  the page there too (see `MainActivity.kt`), and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
 
 ### 5.5h Research reports
@@ -463,7 +467,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   `cards` event. Backups include them.
 - Which cards are on screen is kept in each browser (`kp_cards_<user id>`).
 - "Every time CoffeeTalk opens" means the page loading, the window coming back from the tray (`show()`
-  in `desktop_windows.go` calls `kaffepratOpened()`), or coming back after more than 5 minutes away
+  in `desktop_windows.go` tells the page), or coming back after more than 5 minutes away
   (`catchUp()`).
 - `cardsDialog()` in app.js saves each change as it's made. Card colors are names of the variables in
   `styles.css`, so they follow the look.
@@ -567,6 +571,30 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Tests: `anywhere_test.go` in both packages, and `anywhere_windows_test.go`, which presses real keys in a Windows text
   box in the Windows build job.
 
+### 5.5p Translating Word documents
+- An attached .docx has a **Translate** button (`translateDialog()` in app.js). The document goes into a new
+  chat, and the reply has the translated one. PDFs and other kinds of file can't be translated.
+- `internal/docx` takes the document apart. Everything that isn't translated goes back byte for byte: it
+  keeps tags as they were written, because `encoding/xml` changes namespaces and Word is strict about them.
+  A `Passage` is a line of a paragraph, between tabs and line breaks, with `<1>marks</1>` where the look changes and `<2/>`
+  for a footnote number or a field. `Set()` refuses words that don't have every mark once. Marks may change order.
+- Translated: the text, headers, footers, footnotes, comments, text boxes, and links' and contents' words. Not:
+  pictures, charts, SmartArt, deleted text in tracked changes, and what fields show (page numbers, dates, citations).
+- Languages written from right to left also turn paragraphs and tables around (`Language.RTL`). The language
+  in the document's styles is changed, or Word would underline every word.
+- `internal/server/translate.go` asks for one passage at a time, with the last few and their translations before it. When
+  the model loses the marks twice, the pieces between them are translated one by one. What it doesn't
+  manage stays in the original language, and the reply says how many passages that is.
+- `translateRequest`, the message with the document, is what makes a reply a translation, so Try again works;
+  don't change it without keeping the old one. `languages` in `api_translate.go` and `LANGS` in app.js are the same list.
+- Files belong to messages (`internal/store/files.go`, table `message_files`), encrypted with the chat's key,
+  and go when the message does. They're in backups, JSON exports and branches. `Data` is only filled in when asked for.
+- Chat models can't see such a document later in the chat; `unseenFile` tells them so.
+- Tests: `docx_test.go`, `translate_test.go`. `DOCX_IN=a.docx DOCX_OUT=b.docx go test -run TestRealFile ./internal/docx`
+  puts a real file through it in capitals. Tried on Linux with Gemma 3 4B on the processor: a two-page guide into Spanish and
+  Arabic, opened in LibreOffice. Small models sometimes choose odd words. Not tried: Word itself, the Windows app, a real
+  graphics card or phone, and long documents.
+
 ### 5.5q Listening to documents
 - The **Listen** page (`#/listen`, `web/static/listen.js`) and the headphones on attached documents and
   under replies have a PDF, Word file, web page, report or any text read aloud. The player stays at
@@ -586,12 +614,34 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   reaches the public internet, never the home network.
 - Android: `ListenService.kt` keeps the page's sound going with the screen off and shows the buttons on
   the lock screen. The page tells it what's playing (`KaffepratApp.listening`), and it passes buttons back
-  (`kaffepratListen`). It stops 10 minutes after a pause. The page fetches 12 parts ahead, for tunnels.
+  (`coffeetalkListen`). It stops 10 minutes after a pause. The page fetches 12 parts ahead, for tunnels.
 - Not on phones running their own models: Piper needs a computer, so the page and buttons are hidden.
 - Not done: EPUB books, scanned pages, and choosing another voice for something already made.
 - Tests: `internal/listen`, `audio_test.go`, `web/tests/listen.test.js`, `ListenTest`. Also tried with
   a real voice on Linux in Chrome, and on an Android 16 emulator with the screen off. Not tried in the
   Windows app or on a real phone.
+
+### 5.5r Flashcards and quizzes
+- The **Flashcards** page (`#/study`, `web/static/study.js`) and `internal/server/api_study.go`,
+  `internal/server/study.go`, `internal/store/study.go`. Decks are made from a knowledge base; files picked
+  in **New flashcards** become one first, so more cards can be made later and a chat can use them too.
+- `writeCards()` goes through the passages one by one (`studyPassages()`: spread over the documents, or
+  the best match for a topic) and saves each card as it's written. It's a job in `jobs.go`, so it goes on when
+  the page goes away, and Stop or deleting the deck ends it. How far it has got is only in memory.
+- Small models get questions wrong, so a card is kept only if its answer is in the passage (`goodCard()`)
+  and the model picks that same answer when asked its own question with the answers mixed up
+  (`checkPrompt`). The parts of a card are written in the order of their names (Go sorts a map's keys), so
+  `fact` comes before `question`: keep that when renaming them.
+- The parts of a card can't have double quotes in them (`cardString`), and the model gets the passage
+  without them (`plainQuotes`): Gemma 3 4B ended its strings with a curly quote, which doesn't end them, and
+  filled the rest of the answer with spaces.
+- One card serves both ways: on its own, or in a quiz when it has two or more wrong answers. Known cards
+  come back after 1, 3, 7, 14, 30, 60 and 120 days at 4 in the morning, missed ones at once
+  (`NextStudy()`). Knowing a card before it's due changes nothing.
+- What decks and cards say is encrypted with the account key; when they come back isn't. They're in backups.
+- `/api/events` sends `study` when cards change, with `kind` `done` or `failed` when a deck is finished.
+- Tests: `study_test.go` in `internal/server` and `internal/store`, `web/tests/study.test.js` (also that every
+  string in `study.js` is translated).
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

@@ -29,7 +29,7 @@ import (
 )
 
 // Backups. A backup holds what one person made: their chats, projects, assistants, knowledge
-// bases, opening cards and memories, in a zip with a JSON file for each (one for all the memories; chats exactly as "Save as JSON" writes them, so one can
+// bases, flashcards, opening cards and memories, in a zip with a JSON file for each (one for all the memories; chats exactly as "Save as JSON" writes them, so one can
 // be taken out and imported alone). An admin can save it to a folder on this computer; anyone can
 // download theirs. Bringing one back, like importing a chat, only adds what isn't there.
 
@@ -58,6 +58,7 @@ type backupCounts struct {
 	Assistants int `json:"assistants"`
 	Knowledge  int `json:"knowledge"`
 	Memories   int `json:"memories"`
+	Decks      int `json:"decks"`
 	Locked     int `json:"locked,omitempty"` // chats that couldn't be opened, so aren't in it
 }
 
@@ -74,6 +75,9 @@ type savedChat struct {
 func (s *Server) savedChat(c *store.Chat, by int64) (*savedChat, error) {
 	msgs, err := s.St.Messages(c.ID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.St.LoadFiles(c.ID, msgs); err != nil {
 		return nil, err
 	}
 	return &savedChat{Chat: c, Messages: msgs, Knowledge: s.St.ChatKnowledge(c.ID), ExportedBy: by}, nil
@@ -157,6 +161,23 @@ func (s *Server) writeBackup(w io.Writer, u *store.User, password string) (n bac
 			return n, err
 		}
 		n.Knowledge++
+	}
+	decks, err := s.St.Decks(u.ID)
+	if err != nil {
+		return n, err
+	}
+	for _, x := range decks {
+		d, err := s.St.ExportDeck(u.ID, x.ID)
+		if errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		if err == nil {
+			err = add("flashcards/"+d.ID+".json", d)
+		}
+		if err != nil {
+			return n, err
+		}
+		n.Decks++
 	}
 	memories, err := s.St.Memories(u.ID)
 	if err == nil && len(memories) > 0 {
@@ -520,6 +541,7 @@ type importResult struct {
 	Knowledge  imported `json:"knowledge"`
 	Cards      imported `json:"cards"` // the ones they wrote
 	Memories   imported `json:"memories"`
+	Decks      imported `json:"decks"`
 	ChatID     string   `json:"chatId,omitempty"` // when it was a single chat
 }
 
@@ -691,6 +713,15 @@ func (s *Server) importBackup(u *store.User, r io.ReaderAt, size int64) (*import
 		}
 		note(&res.Knowledge, f, added, err)
 	}
+	for _, f := range kinds["flashcards"] {
+		var d store.DeckBackup
+		added, err := false, read(f, &d)
+		if err == nil {
+			d.KB = here["knowledge/"+d.KB]
+			added, err = s.St.ImportDeck(u.ID, &d)
+		}
+		note(&res.Decks, f, added, err)
+	}
 	for _, f := range kinds["chats"] {
 		var sc savedChat
 		added, err := false, read(f, &sc)
@@ -815,6 +846,13 @@ func importMessages(sc *savedChat, userID int64) []store.Message {
 			}
 		}
 		m.Images = imgs
+		files := []store.File{}
+		for _, f := range m.Files {
+			if len(f.Data) > 0 && len(f.Data) <= maxDocument && strings.HasSuffix(f.Name, ".docx") {
+				files = append(files, store.File{Name: fileName(f.Name), Data: f.Data})
+			}
+		}
+		m.Files = files
 		if m.Role != "assistant" || m.Cut != store.CutLimit && m.Cut != store.CutFull {
 			m.Cut = ""
 		}

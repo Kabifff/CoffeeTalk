@@ -81,6 +81,7 @@
             '**Documents**: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument, text, Markdown, CSV and code.',
             'Scanned PDF pages have no text in them, so they go to models that can see as pictures.',
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
+            'A Word document can be [translated whole](help:translate), with its layout kept.',
             pc && 'If the button in the Android app offers only pictures, update the app.'),
           '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos, documents or a [recording](help:recordings) in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
           pc && 'To make a picture, or change one, see [Making pictures](help:pictures).',
@@ -195,6 +196,17 @@
         s('Who can see them', ['Only you. Knowledge bases are encrypted like your chats.'], 'private'),
       ] },
 
+      { id: 'flashcards', icon: 'cards', title: 'Flashcards and quizzes', sections: [
+        s('Making them', [
+          'CoffeeTalk can write questions from your documents, to help you learn what’s in them.',
+          ol('Open [Flashcards](#/study), above your chats, and press **New flashcards**.',
+            'Choose a [knowledge base](help:knowledge), or files on this device. Files are kept as a new knowledge base.',
+            'Choose how many cards you want, and press **Make them**. You can also say what the questions should be about.'),
+          'It takes a few minutes. You can leave the page meanwhile, or start on the cards that are ready. There may be fewer than you asked for, because questions that don’t hold up when checked against the document are left out.'], 'study learn exam school flash cards test create'),
+        s('Going over cards', ['**Go over cards** shows a question. Think of the answer, press **Show the answer**, and say whether you knew it. A card you missed comes up again until you know it, and then the next day. One you know comes back after 1 day, then 3, 7, 14, 30, 60 and 120 days. The number beside Flashcards in the menu is how many are waiting.'], 'spaced repetition review missed anki memorize'),
+        s('Quizzes', ['**Quiz** asks up to 10 questions with answers to choose from. The ones you get wrong come back when you go over your cards.'], 'multiple choice test score'),
+        s('When a card is wrong', ['The model can make mistakes. The book button shows the passage a card is from. Press the pencil to fix a card or the trash can to delete it. You can write your own cards too. Bigger models write better questions.'], 'mistake edit fix incorrect source'),
+      ] },
       pc && { id: 'anywhere', icon: 'edit', title: 'Dictating and rewriting in other apps', sections: [
         s('Before you start', [
           c.admin ? 'This works in the CoffeeTalk app for Windows, on the computer itself. Turn it on in [Settings → Dictate and rewrite in other apps](#/settings/dictate). Dictating needs a speech model from [Settings → Voice](#/settings/voice), and rewriting needs a chat model.'
@@ -233,6 +245,23 @@
           'The transcript doesn’t say who is speaking. Small models can miss a task or get one wrong, so check the to-do list against the transcript. **Try again** writes the notes again, with another model if you pick one first.'], 'accuracy wrong words speaker names'),
         s('Which files work', ['Sound and video files that a web browser can play: MP3, M4A, WAV, AAC, OGG, Opus, FLAC, WebM, MP4 and MOV. MP3, M4A, MP4, MOV, AAC and WAV can be hours long. The other kinds have to be under 45 minutes.',
           'The sound is written down by CoffeeTalk itself, on ' + (pc ? 'the computer that runs it' : 'this phone') + ', and then deleted. Only the text is kept, in your chat.'], 'format length size private video'),
+      ] },
+
+      { id: 'translate', icon: 'globe', title: 'Translating documents', sections: [
+        s('Translating a Word document', ['CoffeeTalk can translate a whole Word file and give it back looking the same, with its headings, bold words, links, tables, pictures, footnotes and page numbers in place.',
+          ol('Attach a Word document (.docx) to a message, and press **Translate** beside its name.',
+            'Choose the language. You can also say what to keep in mind, such as “write informally” or a word that should stay as it is.',
+            'You get a new chat that shows how far along it is. When it’s done, press **Save** by the new document. The one you started with isn’t changed.'),
+          'You can close CoffeeTalk’s page meanwhile. **Stop** gives you the document with the part that was done.'], 'translation language docx deepl spanish french german norwegian file layout'),
+        s('Better translations', [
+          ul('Larger models translate better, above all into smaller languages. Pick one before you start, or pick one and press **Try again**.',
+            'Have someone who knows the language read it before you use it for something important.',
+            'A translation is often longer than the original, so check where pages and tables end.')], 'quality wrong accuracy bigger model'),
+        s('What it can’t translate', [
+          ul('Words inside pictures, charts and diagrams stay as they are.',
+            'Old Word files (.doc) and ones locked with a password: open them in Word and save them as .docx without a password.',
+            'PDF files: open one in Word, which can turn it into a Word document, and translate that. Its layout may change.'),
+          'To ask about what a document says, attach it to a message as usual.'], 'pdf doc password chart picture'),
       ] },
 
       pc && { id: 'listen', icon: 'headphones', title: 'Listening to documents', sections: [
@@ -344,7 +373,7 @@
 
       { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
         s('Making a backup', [
-          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, opening cards and memories.',
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
             '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
           'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
@@ -430,7 +459,7 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/listen', 'listen'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/study', 'flashcards'], ['#/listen', 'listen'],
       ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/dictate', 'anywhere'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
