@@ -29,7 +29,7 @@ import (
 )
 
 // Backups. A backup holds what one person made: their chats, projects, assistants, knowledge
-// bases and opening cards, in a zip with a JSON file for each (chats exactly as "Save as JSON" writes them, so one can
+// bases, opening cards and memories, in a zip with a JSON file for each (one for all the memories; chats exactly as "Save as JSON" writes them, so one can
 // be taken out and imported alone). An admin can save it to a folder on this computer; anyone can
 // download theirs. Bringing one back, like importing a chat, only adds what isn't there.
 
@@ -57,6 +57,7 @@ type backupCounts struct {
 	Projects   int `json:"projects"`
 	Assistants int `json:"assistants"`
 	Knowledge  int `json:"knowledge"`
+	Memories   int `json:"memories"`
 	Locked     int `json:"locked,omitempty"` // chats that couldn't be opened, so aren't in it
 }
 
@@ -157,6 +158,14 @@ func (s *Server) writeBackup(w io.Writer, u *store.User, password string) (n bac
 		}
 		n.Knowledge++
 	}
+	memories, err := s.St.Memories(u.ID)
+	if err == nil && len(memories) > 0 {
+		err = add("memory/memories.json", memories)
+	}
+	if err != nil {
+		return n, err
+	}
+	n.Memories = len(memories)
 	ids, err := s.St.OwnChatIDs(u.ID)
 	if err != nil {
 		return n, err
@@ -509,7 +518,8 @@ type importResult struct {
 	Projects   imported `json:"projects"`
 	Assistants imported `json:"assistants"`
 	Knowledge  imported `json:"knowledge"`
-	Cards      imported `json:"cards"`            // the ones they wrote
+	Cards      imported `json:"cards"` // the ones they wrote
+	Memories   imported `json:"memories"`
 	ChatID     string   `json:"chatId,omitempty"` // when it was a single chat
 }
 
@@ -691,6 +701,20 @@ func (s *Server) importBackup(u *store.User, r io.ReaderAt, size int64) (*import
 			_, added, err = s.importChat(u, &sc, here, false)
 		}
 		note(&res.Chats, f, added, err)
+	}
+	for _, f := range kinds["memory"] {
+		var list []store.Memory
+		if err := read(f, &list); err != nil {
+			note(&res.Memories, f, false, err)
+			continue
+		}
+		for _, m := range list {
+			if c, err := s.St.GetChat(u.ID, m.ChatID); err != nil || c.Access != store.IsOwner {
+				m.ChatID = ""
+			}
+			added, err := s.St.AddMemory(u.ID, &m)
+			note(&res.Memories, f, added, err)
+		}
 	}
 	return res, nil
 }

@@ -42,6 +42,9 @@ func fakeResearch(w http.ResponseWriter, msgs []map[string]any, limit int) bool 
 	default:
 		return false
 	}
+	if strings.Contains(fmt.Sprint(msgs), "Has a secret") { // see TestMemoryInResearch
+		reply = `{"task":"secret","missing":"secret","searches":["secret"]}`
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]string{"content": reply}, "finish_reason": reason}}})
 	fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)

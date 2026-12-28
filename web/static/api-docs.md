@@ -71,7 +71,7 @@ curl http://192.168.1.20:11500/api/voice/ask -H "Authorization: Bearer $KEY" \
 | `POST /api/chats/{id}/stop` | Stop a reply being written. |
 | `GET /api/chats/{id}/export` | The chat as Markdown (`?format=json` for JSON). |
 | `POST /api/import` | Add a chat saved as JSON or Markdown, or a whole backup: the file is the request's body. For a backup with a password, send it URL-encoded in `X-Backup-Password`. |
-| `POST /api/backup` | Back up your chats, projects, assistants, knowledge bases and opening cards: `{"password": "…"}`. Answers with a `url` to download it from within ten minutes. Admins can add `"folder": "D:\\Backups"` to save it on the CoffeeTalk computer instead. |
+| `POST /api/backup` | Back up your chats, projects, assistants, knowledge bases, opening cards and memories: `{"password": "…"}`. Answers with a `url` to download it from within ten minutes. Admins can add `"folder": "D:\\Backups"` to save it on the CoffeeTalk computer instead. |
 
 Sending a message: `{"content": "…", "images": ["data:image/png;base64,…"], "model": "…", "tools": true}`. The reply comes as [server-sent events](https://developer.mozilla.org/docs/Web/API/Server-sent_events), one JSON object per `data:` line:
 
@@ -99,4 +99,4 @@ Sending a message: `{"content": "…", "images": ["data:image/png;base64,…"], 
 
 ## Everything else
 
-Assistants (`/api/assistants`), projects (`/api/projects`), models (`/api/models`), tools (`/api/tools`), voice (`/api/voice`) and, for admins, settings (`/api/admin/settings`) work the same way: `GET` to read, `POST` to make, `PUT` or `PATCH` to change, `DELETE` to remove. The app itself is the best example: open your browser's developer tools on the Network tab and watch what it sends.
+Assistants (`/api/assistants`), projects (`/api/projects`), memories (`/api/memory`), models (`/api/models`), tools (`/api/tools`), voice (`/api/voice`) and, for admins, settings (`/api/admin/settings`) work the same way: `GET` to read, `POST` to make, `PUT` or `PATCH` to change, `DELETE` to remove. The app itself is the best example: open your browser's developer tools on the Network tab and watch what it sends.

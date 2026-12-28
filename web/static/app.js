@@ -65,6 +65,7 @@
     refresh: 'M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16M20 20v-4h-4',
     branch: 'M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9c0 6-12 3-12 6',
     file: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
+    bookmark: 'M6 3h12v18l-6-4-6 4z',
     research: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l6 6M7 8.5h6M7 11.5h4',
     book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
   };
@@ -724,6 +725,7 @@
     renderChatList();
     if (hash.startsWith('#/models')) return showModels();
     if (hash.startsWith('#/assistants/knowledge')) return showKnowledge(decodeURIComponent(hash.split('/')[3] || ''));
+    if (hash.startsWith('#/assistants/memory')) return showMemory();
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/tasks')) return showTasks();
@@ -2403,6 +2405,7 @@
       case 'models': pollModels(true).catch(() => {}); return;
       case 'cards': if (ev.origin !== clientId) refreshCards().then(() => $('.cards-dlg')?._draw()).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
+      case 'memory': memoryChanged(ev); return;
       case 'linked':
         toast('📱 ' + (ev.text || 'A phone') + ' is now linked to your account', 'good');
         if (window.kpLinked) window.kpLinked(ev.text);
@@ -3666,8 +3669,67 @@
         }) }, 'Import')));
   }
   function assistantTabs(on) {
-    return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge']].map(([id, label, href]) =>
+    return h('div', { class: 'tabs', role: 'tablist' }, [['assistants', 'Assistants', '#/assistants'], ['knowledge', 'Knowledge bases', '#/assistants/knowledge'], ['memory', 'Memory', '#/assistants/memory']].map(([id, label, href]) =>
       h('button', { class: on === id ? 'on' : '', role: 'tab', 'aria-selected': String(on === id), onclick: () => { location.hash = href; } }, label)));
+  }
+
+  // ---------- memory ----------
+  // Facts about the person that CoffeeTalk picked up from their chats, or that they typed in. New
+  // chats start out knowing them.
+  let forgetting = false; // while the page itself is changing something, or asking about it
+  async function showMemory() {
+    const d = await api('GET', '/api/memory');
+    if (!location.hash.startsWith('#/assistants/memory')) return;
+    const change = (fn) => safe(async () => { forgetting = true; try { if (await fn() === false) return; } finally { forgetting = false; } await showMemory(); });
+    const input = h('input', { class: 'input', maxlength: '300', placeholder: 'For example: I prefer metric units', 'aria-label': 'Something to remember' });
+    const add = h('form', { class: 'row memory-add', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) change(async () => { await api('POST', '/api/memory', { text: input.value }); })(); } },
+      input, h('button', { class: 'btn primary', type: 'submit' }, icon('plus'), 'Add'));
+    const from = (m) => { const c = m.chatId && state.chats.find((x) => x.id === m.chatId); return c ? [' · ', h('a', { href: '#/c/' + c.id, translate: 'no' }, c.title)] : null; };
+    const row = (m) => h('div', { class: 'list-row' },
+      h('div', { class: 'grow' }, h('div', { translate: 'no' }, m.text), h('div', { class: 'sub' }, new Date(m.updatedAt * 1000).toLocaleDateString(), from(m))),
+      h('button', { class: 'btn small ghost', 'aria-label': tr('Edit {0}', m.text), title: 'Edit', onclick: change(async () => {
+        const text = await promptDialog(tr('Edit memory'), m.text);
+        if (text === null || !text.trim() || text.trim() === m.text) return false;
+        await api('PUT', '/api/memory/' + m.id, { text });
+      }) }, icon('edit')),
+      h('button', { class: 'btn small danger', 'aria-label': tr('Delete {0}', m.text), title: 'Delete', onclick: change(async () => { await api('DELETE', '/api/memory/' + m.id); }) }, icon('trash')));
+    page('Assistants', assistantTabs('memory'),
+      sectionTitle('What CoffeeTalk remembers'),
+      memorySwitch(d.on, showMemory),
+      h('p', { class: 'hint' }, 'CoffeeTalk picks up lasting facts from what you write, such as where you live or how you like your answers, and uses them in your other chats. Temporary chats and chats you share with someone are left out. Only you can see this list. It’s encrypted and stays on the CoffeeTalk computer.'),
+      d.on ? null : h('p', { class: 'hint' }, h('b', {}, 'Memory is off: nothing new is remembered, and this list isn’t used.')),
+      d.locked ? h('div', { class: 'empty' }, '🔒 Locked until you sign in with your password.') : [
+        add,
+        d.memories.length >= d.max ? h('p', { class: 'hint' }, h('b', {}, 'Memory is full. Delete something to make room.')) : null,
+        d.memories.length ? h('div', { class: 'list', id: 'memory-list' }, d.memories.slice().reverse().map(row))
+          : h('div', { class: 'empty' }, h('p', {}, 'Nothing yet. Tell the AI about yourself in a chat, or add something here.')),
+        d.memories.length > 1 ? h('div', { class: 'row end', style: { marginTop: '1rem' } }, h('button', { class: 'btn danger', onclick: change(async () => {
+          if (!(await confirmDialog(tr('Delete everything it remembers?'), 'Your chats stay. This can’t be undone.', 'Delete everything', true))) return false;
+          await api('DELETE', '/api/memory');
+        }) }, icon('trash'), 'Delete everything')) : null]);
+  }
+  function memorySwitch(on, after) {
+    const box = h('input', { type: 'checkbox', role: 'switch', checked: on });
+    box.addEventListener('change', safe(async () => {
+      try { await api('PUT', '/api/memory', { on: box.checked }); } catch (e) { box.checked = !box.checked; throw e; }
+      if (after) await after();
+    }));
+    return h('label', { class: 'switch' }, box, 'Remember things about me');
+  }
+  // Something was remembered or changed, here or on another device: the open chat it came from says
+  // so under its last reply, and the Memory page shows the list as it is now.
+  function memoryChanged(ev) {
+    if (location.hash.startsWith('#/assistants/memory')) {
+      const typing = $('.memory-add input')?.value || document.querySelector('dialog[open]');
+      if (ev.origin !== clientId && !forgetting && !typing) showMemory().catch(() => {});
+      return;
+    }
+    if (!ev.text || !viewing(ev.chatId) || state.streaming) return;
+    const last = [...document.querySelectorAll('#msgs .msg.assistant')].pop();
+    if (!last) return;
+    last.querySelector('.memory-note')?.remove();
+    last.append(h('a', { class: 'memory-note', href: '#/assistants/memory' }, icon('bookmark'), h('span', {}, tr('Remembered: {0}', ev.text))));
+    scrollDown();
   }
 
   // ---------- knowledge bases ----------
@@ -4233,6 +4295,11 @@
     kids.push(sectionTitle('Opening cards'), h('div', { class: 'card' },
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Ideas on the New chat page. Pick what they say, how many there are, and when they change. Your choices follow you to your other devices.'),
       h('button', { class: 'btn', onclick: () => cardsDialog() }, icon('edit'), 'Customize the cards')));
+    const memory = h('div', { class: 'card' });
+    api('GET', '/api/memory').then((d) => memory.replaceChildren(memorySwitch(d.on),
+      h('p', { class: 'hint' }, 'CoffeeTalk picks up lasting facts from what you write and uses them in your other chats.'),
+      h('a', { class: 'btn', href: '#/assistants/memory' }, icon('bookmark'), 'See what it remembers'))).catch(() => {});
+    kids.push(sectionTitle('Memory'), memory);
     kids.push(sectionTitle('Backup and import'), h('div', { id: 'backup-box' }));
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
@@ -4491,7 +4558,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases and opening cards in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, opening cards and memories in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
@@ -4546,10 +4613,10 @@
         location.hash = '#/c/' + r.chatId;
         return;
       }
-      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.cards];
+      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.cards, r.memories];
       const failed = all.reduce((n, x) => n + x.failed, 0);
       const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
-      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.cards, 'Opening cards')].filter(Boolean);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.cards, 'Opening cards'), line(r.memories, 'Memories')].filter(Boolean);
       const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
         lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
         h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));

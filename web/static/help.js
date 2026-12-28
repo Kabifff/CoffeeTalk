@@ -111,6 +111,12 @@
           'When an answer stops part-way, a line under it says why. Press **Continue** and the model goes on from its last word, in the same message. The button is only on the newest answer.',
           'If the chat has filled the model’s memory completely, make room first, as above.'], 'incomplete truncated finish longest reply limit'),
         s('Temporary chats', ['On the New chat page, press the ghost button. A temporary chat isn’t listed or searchable, and it’s deleted when you leave it, or after six hours. **Keep it** saves it after all.'], 'incognito private ghost'),
+        s('What CoffeeTalk remembers', [
+          'CoffeeTalk picks up lasting facts from what you write, such as where you live, your hobbies or how you like your answers, and uses them in your other chats. You can also tell it: “Remember that I use metric units.” A line under the answer shows what it remembered or changed.',
+          'See, change, add or delete memories under [Assistants → Memory](#/assistants/memory). The switch there turns memory off and keeps the list. Deleting a chat doesn’t delete what was remembered from it.',
+          'The model looks for things to remember a few seconds after it answers, and stops if you send another message. Small models sometimes miss things or get them wrong, so look at the list now and then.',
+          'Temporary chats, chats you share with someone, and documents you attach are left out. Only you can see your memories, and other apps that use CoffeeTalk’s models don’t get them.',
+          pc && 'Scheduled tasks use your memories too, but don’t add any. Research reports don’t use them, so they don’t end up in web searches.'], 'memory remember forget facts personal about me automatic'),
         s('Tables, code, math and diagrams', ['Code has a copy button, and math and diagrams are drawn as pictures. When a model writes a web page, **Preview** runs it safely apart from your chats.'], 'mermaid svg html latex preview'),
         s('Check important answers', ['Models can be wrong and still sound sure. They also don’t know about recent events unless a [tool](help:tools) looks them up. Check anything that matters.'], 'hallucination accuracy mistakes'),
       ] },
@@ -265,7 +271,7 @@
 
       { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
         s('Making a backup', [
-          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases and opening cards.',
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, opening cards and memories.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
             '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
           'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
@@ -351,8 +357,8 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/opening', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
+      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';

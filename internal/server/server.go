@@ -62,6 +62,7 @@ type Server struct {
 	jobs        replyJobs
 	asks        askResults
 	kbs         knowledgeCache
+	learn       learner         // things to remember about people (memory.go)
 	downloads   downloadTickets // backups about to be downloaded
 	tasks       taskRunner      // scheduled tasks (see api_tasks.go)
 
@@ -88,7 +89,7 @@ const sessionTTL = store.SessionDays * 24 * time.Hour
 // New builds the server. static is the web interface files.
 func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models.Manager, static fs.FS) *Server {
 	s := &Server{Opts: opts, St: st, Eng: eng, Models: mods, static: static,
-		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux(), started: time.Now().UnixNano()}
+		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux(), started: time.Now().UnixNano(), learn: learner{delay: learnDelay}}
 	s.tasks.stop = make(chan struct{})
 	s.routes()
 	return s
@@ -151,6 +152,13 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
 	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))
 	m.HandleFunc("GET /api/search", s.user(s.handleSearch))
+	// What's remembered about the person asking
+	m.HandleFunc("GET /api/memory", s.user(s.handleMemory))
+	m.HandleFunc("PUT /api/memory", s.user(s.handleMemoryOn))
+	m.HandleFunc("POST /api/memory", s.user(s.handleSaveMemory))
+	m.HandleFunc("DELETE /api/memory", s.user(s.handleDeleteMemory))
+	m.HandleFunc("PUT /api/memory/{id}", s.user(s.handleSaveMemory))
+	m.HandleFunc("DELETE /api/memory/{id}", s.user(s.handleDeleteMemory))
 	// Backups and importing
 	m.HandleFunc("GET /api/backup", s.user(s.handleBackups))
 	m.HandleFunc("POST /api/backup", s.user(s.handleMakeBackup))

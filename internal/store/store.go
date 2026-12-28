@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS signin_events(
   what TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS signin_events_at ON signin_events(at);
+CREATE TABLE IF NOT EXISTS memories(
+  id TEXT PRIMARY KEY,
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  chat_id TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memories_owner ON memories(owner_id);
 CREATE TABLE IF NOT EXISTS chat_keys(
   chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -239,6 +248,8 @@ func (s *Store) migrate() error {
 		{"users", "totp_secret", "TEXT NOT NULL DEFAULT ''"},
 		{"users", "totp_on", "INTEGER NOT NULL DEFAULT 0"},
 		{"users", "totp_step", "INTEGER NOT NULL DEFAULT 0"},
+		// Whether someone turned memory off (memories.go).
+		{"users", "memory_off", "INTEGER NOT NULL DEFAULT 0"},
 	}
 	for _, a := range add {
 		var n int

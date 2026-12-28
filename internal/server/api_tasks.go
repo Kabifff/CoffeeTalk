@@ -252,7 +252,9 @@ func (s *Server) taskAnswer(t *store.Task) (chatID, answer string, err error) {
 	}
 	s.syncChat(c.ID, "", false, nil)
 	s.replying.Add(1)
-	defer s.replying.Add(-1)
+	s.learn.interrupt()
+	// The prompt isn't read for things to remember: every run would bring back what was deleted.
+	defer func() { s.replying.Add(-1); s.learn.schedule(s.learnNow) }()
 	tooLong := time.AfterFunc(taskLimit, func() { s.jobs.stop(c.ID) })
 	defer tooLong.Stop()
 	am, err := s.replyTo(context.Background(), c, mod, replyOpts{Unattended: true, Tools: t.Tools, User: u}, func(event) {})

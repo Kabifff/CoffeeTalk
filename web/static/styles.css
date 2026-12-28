@@ -753,3 +753,9 @@ dialog.help .help-head h2 { margin: 0; }
 .task-tools p { margin: .4em 0 .8em; }
 .task-results .list-row { text-decoration: none; color: inherit; }
 .task-results .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What CoffeeTalk remembers */
+.memory-add { margin: 0 0 1rem; }
+.memory-add .input { flex: 1; min-width: 0; }
+.memory-note { display: inline-flex; align-items: flex-start; gap: .45em; margin: .3em .3em 0; font-size: .82rem; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+.memory-note:hover { text-decoration: underline; }
+.memory-note svg { width: 1.1em; height: 1.1em; flex: none; margin-top: .15em; }
