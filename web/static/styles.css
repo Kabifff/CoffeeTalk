@@ -578,7 +578,7 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .chat-list h4 .btn.tiny { color: var(--side-muted); margin: -.5em -.3em -.5em 0; }
 .project-item .folder { display: inline-grid; place-items: center; flex: none; }
 .project-item .folder svg { width: 1.15em; height: 1.15em; }
-.project-item:not(.new-project) .folder { padding: .18em; border-radius: 6px; background: #F4E8C8; } /* so any project color shows on the menu */
+.project-item:not(.new-project):not(.tasks-item) .folder { padding: .18em; border-radius: 6px; background: #F4E8C8; } /* so any project color shows on the menu */
 :root[data-theme="dark"] .folder.big { filter: brightness(1.7); }
 .project-item .count { font-size: .72rem; color: var(--side-muted); font-weight: 700; }
 .chat-item.active .count { color: var(--muted); }
@@ -730,3 +730,26 @@ dialog.help .help-head h2 { margin: 0; }
   .card-row .grow { flex-basis: 100%; }
   .card-actions { margin-left: auto; }
 }
+
+/* Scheduled tasks */
+.chat-item .grow { flex: 1; }
+.chat-item.unread .t { font-weight: 800; }
+.chat-item.unread::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); flex: none; }
+.chat-item > svg { width: 1em; height: 1em; flex: none; }
+.project-item .count.new { background: var(--gold); color: var(--sun-ink); border-radius: 99px; padding: .1em .6em; }
+.task-card { display: grid; gap: .7em; }
+.task-card h3 { margin: 0 0 .15em; overflow-wrap: anywhere; }
+.task-card .head { flex-wrap: nowrap; align-items: flex-start; }
+.task-card .head .grow { min-width: 0; }
+.task-card.off h3 { color: var(--muted); }
+.task-line { display: flex; align-items: center; gap: .5em; margin: 0; overflow-wrap: anywhere; }
+.task-line svg { width: 1.1em; height: 1.1em; flex: none; color: var(--accent); }
+.task-ideas .card { margin: 0; display: grid; gap: .3em; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.task-ideas .card:hover { border-color: var(--accent); }
+.task-ideas .emoji { font-size: 1.8rem; }
+.task-when { align-items: flex-start; }
+.task-when .field { flex: 1; min-width: 9em; }
+.day-picks { display: flex; flex-wrap: wrap; gap: .4em; }
+.task-tools p { margin: .4em 0 .8em; }
+.task-results .list-row { text-decoration: none; color: inherit; }
+.task-results .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
