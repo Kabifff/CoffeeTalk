@@ -239,6 +239,47 @@ func (s *windowState) create(url, dataDir string, done func(), hidden, keepAlive
 	}()
 }
 
+type trayItem struct {
+	title, tip string
+	click      func()
+	mu         sync.Mutex
+	item       *systray.MenuItem
+	shown      bool
+}
+
+var trayItems []*trayItem
+
+// AddTrayItem adds a choice to the tray icon's menu, out of sight until show is called. Call it before Run.
+func AddTrayItem(title, tip string, click func()) (show func()) {
+	t := &trayItem{title: title, tip: tip, click: click}
+	trayItems = append(trayItems, t)
+	return func() {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		t.shown = true
+		if t.item != nil {
+			t.item.Show()
+		}
+	}
+}
+
+func addTrayItems() {
+	for _, t := range trayItems {
+		t.mu.Lock()
+		t.item = systray.AddMenuItem(t.title, t.tip)
+		if !t.shown {
+			t.item.Hide()
+		}
+		clicked := t.item.ClickedCh
+		t.mu.Unlock()
+		go func() {
+			for range clicked {
+				t.click()
+			}
+		}()
+	}
+}
+
 // Run shows the tray icon (and the window, unless showWindow is false, as when starting with Windows).
 // It returns when the person chooses Quit.
 func Run(url, dataDir string, showWindow bool, shutdown func()) {
@@ -252,6 +293,7 @@ func Run(url, dataDir string, showWindow bool, shutdown func()) {
 		systray.SetTooltip("CoffeeTalk is running")
 		mOpen := systray.AddMenuItem("Open CoffeeTalk", "Show the CoffeeTalk window")
 		mBrowser := systray.AddMenuItem("Open in web browser", "Open CoffeeTalk in your browser")
+		addTrayItems()
 		systray.AddSeparator()
 		mQuit := systray.AddMenuItem("Quit CoffeeTalk", "Stop CoffeeTalk and free the graphics card")
 		systray.SetOnTapped(func() { ws.create(url, dataDir, nil, false, true) })

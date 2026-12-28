@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"testing"
@@ -121,6 +122,11 @@ func TestPreviousCrashBecomesReport(t *testing.T) {
 	os.MkdirAll(m.Dir, 0o755)
 	os.WriteFile(m.crashFile(), []byte("goroutine 1 [running]:\npanic: runtime error: index out of range\n\nmain.main()\n"), 0o644)
 	m.CaptureCrashes()
+	t.Cleanup(func() {
+		if err := debug.SetCrashOutput(nil, debug.CrashOptions{}); err != nil {
+			t.Error(err)
+		}
+	})
 	p := m.Pending()
 	if len(p) != 1 || p[0].Summary != "panic: runtime error: index out of range" {
 		t.Fatalf("got %+v", p)

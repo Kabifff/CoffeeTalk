@@ -4,9 +4,9 @@ const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8', maxBuffer: 1e8 
 const sh = (c) => adb('shell', c);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const shot = (n) => fs.writeFileSync(`/tmp/shots/${n}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1e8 }));
-let bad = 0; const check = (n, ok, info) => { console.log((ok ? 'PASS ' : 'FAIL ') + n, info === undefined ? '' : JSON.stringify(info)); if (!ok) bad++; };
+let bad = 0, srv; process.on('exit', () => srv && srv.kill('SIGKILL')); const check = (n, ok, info) => { console.log((ok ? 'PASS ' : 'FAIL ') + n, info === undefined ? '' : JSON.stringify(info)); if (!ok) bad++; };
 async function js(expr) { // runs in the app's page
-  const pid = sh('pidof org.kaffeprat.app || true').trim(); if (!pid) throw new Error('not running');
+  const pid = sh('pidof org.coffeetalk.app || true').trim(); if (!pid) throw new Error('not running');
   adb('forward', 'tcp:9333', 'localabstract:webview_devtools_remote_' + pid);
   const list = await (await fetch('http://127.0.0.1:9333/json')).json();
   const t = list.find((x) => x.type === 'page');
@@ -17,17 +17,17 @@ async function js(expr) { // runs in the app's page
   const r = await p; ws.close(); return r.result.result.value;
 }
 async function until(n, expr, s = 40) { let last; for (let i = 0; i < s; i++) { try { last = await js(expr); if (last) return last; } catch (e) { last = e.message; } await sleep(1000); } shot('timeout-' + n.replace(/\W+/g, '-')); check(n, false, last); return null; }
-const C = 'org.kaffeprat.app/.MainActivity';
+const C = 'org.coffeetalk.app/org.kaffeprat.app.MainActivity';
 const B = 'http://127.0.0.1:11500';
 let H = { 'X-Kaffeprat': '1', 'Content-Type': 'application/json' };
 const call = async (method, path, body) => { const r = await fetch(B + path, { method, headers: H, body: body && JSON.stringify(body) }); const t = await r.text(); try { return JSON.parse(t); } catch (_) { return t; } };
 const AT = `Number(document.querySelector('.listen-slide')?.value || 0)`;
-const session = () => { const t = sh('dumpsys media_session'); const i = t.indexOf('CoffeeTalk org.kaffeprat.app'); return i < 0 ? '' : t.slice(i, i + 1500); };
+const session = () => { const t = sh('dumpsys media_session'); const i = t.indexOf('CoffeeTalk org.coffeetalk.app'); return i < 0 ? '' : t.slice(i, i + 1500); };
 const state = () => (/state=(?:PlaybackState \{state=)?(\w+)/.exec(session()) || [])[1];
-const service = () => sh('dumpsys activity services org.kaffeprat.app/.ListenService');
+const service = () => sh('dumpsys activity services org.coffeetalk.app/org.kaffeprat.app.ListenService');
 const moves = async (n, ms, least) => { const a = await js(AT); await sleep(ms); const b = await js(AT); check(n, b - a >= least, { from: a, to: b, seconds: ms / 1000 }); return b; };
 (async () => {
-  spawn('/tmp/ct-new', ['-data', '/tmp/d', '-listen', '0.0.0.0:11500', '-no-window', 'serve'], { stdio: 'inherit' }); await sleep(4000);
+  srv = spawn('/tmp/ct-new', ['-data', '/tmp/d', '-listen', '0.0.0.0:11500', '-no-window', 'serve'], { stdio: 'ignore' }); await sleep(4000);
   await call('POST', '/api/setup', { displayName: 'Test', username: 'tester', password: 'long password 1' });
   H.Authorization = 'Bearer ' + (await call('POST', '/api/login', { username: 'tester', password: 'long password 1' })).token;
   await call('PUT', '/api/update', { autoCheck: false, autoDownload: false, autoInstall: false });
@@ -40,7 +40,7 @@ const moves = async (n, ms, least) => { const a = await js(AT); await sleep(ms);
   check('the sound is made', d.item.state === 'ready', d.item);
   adb('install', '-r', '-g', 'android/app/build/outputs/apk/debug/app-debug.apk');
   const code = (await call('POST', '/api/me/link')).code;
-  sh(`am start -a android.intent.action.VIEW -d 'kaffeprat://connect?name=PC&url=http://10.0.2.2:11500/&code=${code}' org.kaffeprat.app`);
+  sh(`am start -a android.intent.action.VIEW -d 'kaffeprat://connect?name=PC&url=http://10.0.2.2:11500/&code=${code}' org.coffeetalk.app`);
   await until('linked', `!!document.querySelector('#shell')`, 90); await sleep(3000);
   await js(`document.querySelectorAll('dialog').forEach((x) => x.close()); location.hash = '#/listen'; 1`);
   await until('the list', `!!document.querySelector('.listen-card')`); await sleep(1000); shot('1-list');

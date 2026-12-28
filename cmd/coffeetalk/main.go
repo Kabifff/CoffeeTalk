@@ -23,6 +23,7 @@ import (
 	"text/tabwriter"
 	"time"
 
+	"github.com/Kabifff/CoffeeTalk/internal/anywhere"
 	"github.com/Kabifff/CoffeeTalk/internal/auth"
 	"github.com/Kabifff/CoffeeTalk/internal/config"
 	"github.com/Kabifff/CoffeeTalk/internal/desktop"
@@ -351,10 +352,22 @@ func (a *app) run(withWindow bool) error {
 			}
 		})
 	}
+	var other *anywhere.Manager
+	if withWindow {
+		if other = anywhere.New(server.AnywhereBrain{S: a.srv}); other != nil {
+			a.srv.OtherApps = other
+			other.OnDictated = desktop.AddTrayItem("Copy what I last dictated", "For when it didn't end up where you wanted it", other.CopyLast)
+			other.Apply(a.srv.AnywhereSettings())
+		}
+	}
+
 	a.srv.Restart = func() { restartFrom("") }
 	a.srv.RestartFrom = restartFrom
 
 	shutdown := func() {
+		if other != nil {
+			other.Stop()
+		}
 		a.srv.StopReplies() // what was written so far is saved
 		if a.remote != nil {
 			a.remote.Stop()

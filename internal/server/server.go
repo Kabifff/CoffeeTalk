@@ -40,17 +40,19 @@ import (
 
 // Server holds everything the handlers need.
 type Server struct {
-	Opts    config.Options
-	St      *store.Store
-	Eng     *engine.Manager
-	Models  *models.Manager
-	Remote  *remote.Manager
-	Voice   *voice.Manager
-	Speech  *voice.Speech // natural voices
-	Pics    *pictures.Manager
-	MCP     *mcp.Manager
-	Update  *update.Manager
-	Reports *report.Manager
+	Opts   config.Options
+	St     *store.Store
+	Eng    *engine.Manager
+	Models *models.Manager
+	Remote *remote.Manager
+	Voice  *voice.Manager
+	Speech *voice.Speech // natural voices
+	Pics   *pictures.Manager
+	// OtherApps is dictating and rewriting in other Windows programs; nil where that can't be.
+	OtherApps OtherApps
+	MCP       *mcp.Manager
+	Update    *update.Manager
+	Reports   *report.Manager
 	// Restart quits CoffeeTalk and starts it again (after the data folder moves).
 	Restart func()
 	// RestartFrom quits and starts the CoffeeTalk program at exe (after the portable program moves).
@@ -246,6 +248,9 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/audio/{id}", s.audioOn(s.handleDeleteAudio))
 	m.HandleFunc("GET /api/audio/{id}/parts/{n}", s.audioOn(s.handleAudioPart))
 	m.HandleFunc("GET /api/audio/{id}/file", s.audioOn(s.handleSaveAudio))
+	// Dictating and rewriting in other Windows programs
+	m.HandleFunc("GET /api/anywhere", s.admin(s.handleAnywhere))
+	m.HandleFunc("PUT /api/anywhere", s.admin(s.handleAnywhere))
 	// Making pictures: admins download what it needs, people use it in chats
 	m.HandleFunc("GET /api/pictures", s.user(s.handlePictures))
 	m.HandleFunc("POST /api/pictures/download", s.admin(s.picturesOn(s.handleGetPictures)))

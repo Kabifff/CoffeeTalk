@@ -441,6 +441,14 @@ func (m *Manager) ensure(ctx context.Context) (string, error) {
 	return "", errors.New("the speech engine took too long to start")
 }
 
+// Warm starts the engine ahead of a recording that's still being made.
+func (m *Manager) Warm(ctx context.Context) error {
+	m.busy.Lock()
+	defer m.busy.Unlock()
+	_, err := m.ensure(ctx)
+	return err
+}
+
 // Transcribe turns audio (WAV, ideally 16 kHz mono) into text.
 func (m *Manager) Transcribe(ctx context.Context, audio []byte, lang string) (string, error) {
 	out, err := m.infer(ctx, audio, lang, 3*time.Minute, map[string]string{
