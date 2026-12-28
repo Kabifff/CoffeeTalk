@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
-package org.coffeetalk.app
+package org.kaffeprat.app
 
 import android.app.Application
 import android.content.Context
