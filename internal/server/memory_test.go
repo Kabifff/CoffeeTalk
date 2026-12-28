@@ -272,7 +272,9 @@ func TestWhatThePersonSaid(t *testing.T) {
 		{ID: 3, UserID: 1, Role: "user", Content: "Yes"},
 		{ID: 4, Role: "assistant", Content: "Fine"},
 		{ID: 5, UserID: 2, Role: "user", Content: "I'm Ann"},
-		{ID: 6, UserID: 1, Role: "user", Content: strings.Repeat("y", 2000)},
+		{ID: 6, UserID: 1, Role: "user", Content: "I live in a castle, as a cartoon"},
+		{ID: 7, Role: "assistant", Images: []string{"data:image/jpeg;base64,AA=="}}, // a picture was made
+		{ID: 8, UserID: 1, Role: "user", Content: strings.Repeat("y", 2000)},
 	}
 	got := newWords(history, 1, 3)
 	if want := "Assistant: Or metric, then?\nPerson: Yes\n\nPerson: " + strings.Repeat("y", learnMessageSize) + "…"; got != want {

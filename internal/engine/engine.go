@@ -114,6 +114,11 @@ type Manager struct {
 	IdleTimeout time.Duration // unload a model after this long unused; 0 keeps it until CoffeeTalk closes
 	// OnCrash hears about a loaded model's engine stopping by itself (for crash reports).
 	OnCrash func(model string, err error, output string)
+	// BeforeLoad gets other programs off the graphics card before a chat model loads (the picture
+	// engine). It calls admitted once the model may use the card; until then FreeCard ignores it.
+	BeforeLoad func(ctx context.Context, admitted func()) error
+	// Drawing reports whether a picture is being made, which a load then waits for.
+	Drawing func() bool
 	st      *store.Store
 
 	mu      sync.Mutex
@@ -136,6 +141,7 @@ type loadCall struct {
 	// What the load is doing, for the screens (guarded by Manager.mu).
 	name        string
 	freeing     bool  // waiting for the models it replaces to close
+	held        bool  // not on the graphics card yet: BeforeLoad hasn't let it in
 	read, total int64 // bytes read so far and the size of the model's files (total 0: not known)
 	started     time.Time
 }
@@ -145,8 +151,15 @@ type Loading struct {
 	ModelID string `json:"modelId"`
 	Name    string `json:"name"`
 	Freeing bool   `json:"freeing"` // waiting for other models to close first
+	Picture bool   `json:"picture"` // waiting for a picture that's being made
 	Percent int    `json:"percent"` // -1 when it isn't known
 	Seconds int    `json:"seconds"`
+}
+
+func (m *Manager) infoOf(lc *loadCall, id string) Loading {
+	l := lc.info(id)
+	l.Picture = lc.held && m.Drawing != nil && m.Drawing()
+	return l
 }
 
 func (lc *loadCall) info(id string) Loading {
@@ -167,7 +180,7 @@ func (m *Manager) Snapshot() (loaded map[string]bool, loading map[string]Loading
 		loaded[id] = true
 	}
 	for id, lc := range m.loading {
-		loading[id] = lc.info(id)
+		loading[id] = m.infoOf(lc, id)
 	}
 	return loaded, loading
 }
@@ -177,7 +190,7 @@ func (m *Manager) LoadState(id string) (Loading, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if lc, ok := m.loading[id]; ok {
-		return lc.info(id), true
+		return m.infoOf(lc, id), true
 	}
 	return Loading{}, false
 }
@@ -291,7 +304,7 @@ func (m *Manager) Status() Status {
 	}
 	sort.Slice(s.Running, func(i, j int) bool { return s.Running[i].ModelID < s.Running[j].ModelID })
 	for id, lc := range m.loading {
-		s.Loading = append(s.Loading, lc.info(id))
+		s.Loading = append(s.Loading, m.infoOf(lc, id))
 	}
 	sort.Slice(s.Loading, func(i, j int) bool { return s.Loading[i].ModelID < s.Loading[j].ModelID })
 	return s
@@ -588,6 +601,7 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 		lctx, cancel := context.WithCancelCause(context.Background())
 		embed := ParseSettings(model.Settings).Embedding
 		lc = &loadCall{done: make(chan struct{}), cancel: cancel, name: model.Name, started: time.Now(), embed: embed}
+		lc.held = m.BeforeLoad != nil && !embed // embedding models run on the processor
 		m.loading[model.ID] = lc
 		// Make room. Models still loading count too: switching models while one is loading
 		// used to start a second engine beside the first, and both crawled for want of memory.
@@ -692,9 +706,17 @@ func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, go
 	}
 	m.mu.Lock()
 	lc.freeing = false
+	held := lc.held
 	m.mu.Unlock()
 	var r *Runner
 	err := context.Cause(ctx)
+	if err == nil && held {
+		err = m.BeforeLoad(ctx, func() {
+			m.mu.Lock()
+			lc.held = false
+			m.mu.Unlock()
+		})
+	}
 	if err == nil {
 		r, err = m.start(ctx, model, lc)
 	}
@@ -708,6 +730,7 @@ func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, go
 		r = nil
 	}
 	if err == nil {
+		r.LastUsed = time.Now()
 		m.runners[model.ID] = r
 	}
 	m.mu.Unlock()
@@ -1014,6 +1037,49 @@ func (m *Manager) stopAllAndWait(limit time.Duration) {
 		case <-ch:
 		case <-wait:
 			return
+		}
+	}
+}
+
+// FreeCard unloads the chat models so something else can use the graphics card. It waits for
+// answers being written and models being loaded, so nobody's reply is cut off.
+func (m *Manager) FreeCard(ctx context.Context) error {
+	for {
+		m.mu.Lock()
+		busy := false
+		var gone []<-chan struct{}
+		for _, lc := range m.loading {
+			busy = busy || !lc.embed && !lc.held
+		}
+		for _, r := range m.runners {
+			// Just loaded or asked for counts as in use: a reply is about to start on it.
+			busy = busy || !r.Embedding && (r.users > 0 || time.Since(r.LastUsed) < time.Second)
+		}
+		if !busy {
+			for id, r := range m.runners {
+				if !r.Embedding {
+					gone = append(gone, r.exited)
+					m.stopLocked(id)
+				}
+			}
+		}
+		m.mu.Unlock()
+		if !busy {
+			wait := time.After(FreeWait)
+			for _, ch := range gone {
+				select {
+				case <-ch:
+				case <-wait:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
 		}
 	}
 }

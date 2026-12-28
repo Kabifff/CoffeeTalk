@@ -356,19 +356,24 @@ const (
 // a question, that's there too, so that "yes, always" makes sense.
 func newWords(history []store.Message, userID, from int64) string {
 	var said []string
-	asked := ""
+	asked, added := "", false // added: the message before this one was added
 	for _, m := range history {
 		if m.Role == "assistant" {
 			asked = lastQuestion(m.Content)
+			if len(m.Images) > 0 && added { // what a picture should show says nothing about the person
+				said = said[:len(said)-1]
+			}
+			added = false
 			continue
 		}
+		added = false
 		text := strings.TrimSpace(documentBlock.ReplaceAllString(m.Content, ""))
 		if m.Role == "user" && m.UserID == userID && m.ID >= from && text != "" {
 			line := "Person: " + clip(text, learnMessageSize)
 			if asked != "" {
 				line = "Assistant: " + asked + "\n" + line
 			}
-			said = append(said, line)
+			said, added = append(said, line), true
 		}
 		asked = ""
 	}

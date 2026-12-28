@@ -49,6 +49,7 @@
     sun: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5',
     moon: 'M20 15A8 8 0 0 1 9 4a8 8 0 1 0 11 11z',
     folder: 'M3 6h6l2 2h10v11H3z',
+    brush: 'M20 4c-5 2-9 6-11 10l2 2c4-2 8-6 10-11zM9 14c-3 0-3 3-5 5 3 1 7 0 7-3',
     ghost: 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3 4M6.6 6.6C4.4 8 2.8 10 2 12c1 2.5 5 7 10 7 1.7 0 3.2-.4 4.5-1.1',
     clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
@@ -356,6 +357,7 @@
     attachments: [], docs: [], timers: [], search: '', engine: null,
     projects: [], pendingProject: '', pendingTemporary: false, research: false, queue: loadQueue(),
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
+    pics: null, picture: null, // making pictures: what the computer can do, and the choices while it's on
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
   const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
@@ -399,6 +401,12 @@
     state.engine = engine;
     loadTools();
     loadSpeech();
+    loadPics();
+  }
+  // Whether this computer can make pictures (for the message box's picture button).
+  async function loadPics() {
+    try { state.pics = await api('GET', '/api/pictures'); } catch (_) { state.pics = null; }
+    drawPictureButton();
   }
   // Natural voices: replies are read on the CoffeeTalk computer when it has a voice, unless this
   // device was set to use its own.
@@ -717,6 +725,7 @@
     clearTimers();
     if (state.abort && !state.streaming) state.abort = null;
     const hash = location.hash || '#/';
+    state.picture = null;
     if (state.chat?.temporary && hash !== '#/c/' + state.chat.id) leaveTemporary(state.chat);
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', hash.startsWith(a.dataset.nav)));
     if (hash.startsWith('#/c/')) return showChat(hash.slice(4));
@@ -1068,6 +1077,7 @@
   }
   function loadingText(l) {
     if (!l) return '';
+    if (l.picture) return tr('Waiting for a picture to be finished…');
     if (l.freeing) return tr('Closing the last model to make room for {0}…', l.name);
     return tr('Loading {0}…', l.name) + (l.percent >= 0 ? ' ' + l.percent + '%' : l.seconds >= 5 ? ' ' + l.seconds + ' s' : '');
   }
@@ -1318,17 +1328,21 @@
     const attachRow = h('div', { class: 'attach-row' });
     const sendBtn = h('button', { class: 'send' + (replyBusy() ? ' stop' : ''), 'aria-label': replyBusy() ? 'Stop' : 'Send', id: 'send-btn' }, icon(replyBusy() ? 'stop' : 'send'));
     const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * 0.4) + 'px'; };
-    const drawAttach = () => attachRow.replaceChildren(
+    const drawAttach = () => { attachRow.replaceChildren(
       ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
-        h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×'))));
+        h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×')))); drawPictureButton(); };
     const submit = async () => {
       const nothing = () => !ta.value.trim() && !state.attachments.length && !state.docs.length;
       if (replyBusy() && nothing()) { stopReply(); return; }
       if (nothing()) return;
+      const picture = state.picture && { ...state.picture };
+      if (picture && !ta.value.trim()) { toast(state.attachments.length ? 'Say what should change in the picture.' : 'Describe the picture first.', 'err'); return; }
+      if (picture && state.docs.length) { toast('A picture can’t be made from a document. Take it out first.', 'err'); return; }
+      if (picture && state.attachments.length > 4) { toast('Attach up to 4 pictures at a time.', 'err'); return; }
       // Asked before the box is emptied, so the message is still there when the answer is no.
       const chat = state.chat;
-      if (!replyBusy() && (!(await okToSend()) || state.chat !== chat || nothing())) return;
+      if (!picture && !replyBusy() && (!(await okToSend()) || state.chat !== chat || nothing())) return;
       let text = ta.value.trim();
       if (state.docs.length) text = state.docs.map(docBlock).join('\n\n') + (text ? '\n\n' + text : '');
       const imgs = state.attachments.slice();
@@ -1336,8 +1350,8 @@
       // While a reply is being written, the message waits its turn.
       const research = state.research && !!text;
       if (research) setResearch(false); // for one question at a time: the next is usually an ordinary one
-      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs, research); setSendButton(); return; }
-      if (state.chat) sendMessage(text, imgs, false, { research }); else startChat(text, imgs, { research });
+      if (state.chat && replyBusy()) { enqueue(state.chat.id, text, imgs, { research, picture }); setSendButton(); return; }
+      if (state.chat) sendMessage(text, imgs, false, { research, picture }); else startChat(text, imgs, { research, picture });
     };
     ta.addEventListener('input', () => { grow(); setSendButton(); });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); submit(); } });
@@ -1384,16 +1398,18 @@
       toast(toolsOn() ? 'Tools on: the model can search, look things up and more' : 'Tools off for your messages', 'good');
     } }, icon('tool'), h('span', { class: 'count' }));
     const kbBtn = h('button', { class: 'btn ghost icon tools-btn kb-btn', hidden: true, 'aria-label': 'Knowledge bases', onclick: knowledgeDialog }, icon('book'), h('span', { class: 'count' }));
+    const picBtn = h('button', { class: 'btn ghost icon tools-btn', id: 'picture-btn', hidden: true, 'aria-label': 'Make or change a picture', title: tr('Make or change a picture'), onclick: pictureButton }, icon('brush'));
     const researchBtn = h('button', { class: 'btn ghost icon tools-btn research-btn', 'aria-label': 'Research', title: 'Research: search the web, read many pages and write a report', onclick: () => { setResearch(!state.research); ta.focus(); } }, icon('research'));
     setTimeout(drawToolsButton, 0);
+    setTimeout(drawPictureButton, 0);
     setTimeout(drawKnowledgeButton, 0);
     setTimeout(drawResearch, 0);
     drawAttach();
     setTimeout(() => { if (!matchMedia('(pointer: coarse)').matches) ta.focus(); }, 50);
-    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), h('div', { class: 'research-row', id: 'research-row' }), attachRow,
+    const wrap = h('div', { class: 'composer-wrap' }, modelBar(), h('div', { class: 'queue-row', id: 'queue-row' }), h('div', { class: 'research-row', id: 'research-row' }), h('div', { class: 'picture-row', id: 'picture-row', hidden: true }), attachRow,
       h('div', { class: 'composer' },
         h('button', { class: 'btn ghost icon', 'aria-label': 'Attach a picture or document', title: 'Attach pictures (for models that can see) or documents: PDF, text, code, Word, OpenDocument and PowerPoint files', onclick: () => fileIn.click() }, icon('image')),
-        fileIn, ta, researchBtn, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
+        fileIn, ta, picBtn, researchBtn, kbBtn, toolsBtn, micBtn, talkBtn, sendBtn),
       h('div', { class: 'composer-note' }, 'Runs on your own hardware. AI can be wrong, so double-check anything important.'));
     dropZone(wrap);
     wrap._drawAttach = drawAttach;
@@ -1752,14 +1768,89 @@
     b.setAttribute('aria-label', label);
     b.setAttribute('aria-pressed', toolsOn() ? 'true' : 'false');
   }
+  // ---------- making pictures ----------
+  // With the brush on, a message describes a picture to make, or what to change in the attached
+  // ones. It's on until it's turned off or another chat is opened.
+  const SHAPES = [['', 'Same shape'], ['square', 'Square'], ['wide', 'Wide'], ['tall', 'Tall']];
+  function drawPictureButton() {
+    const b = $('#picture-btn');
+    if (!b) return;
+    const p = state.pics;
+    b.hidden = !(p && p.supported && (p.ready || state.user.isAdmin));
+    b.classList.toggle('on', !!state.picture);
+    b.setAttribute('aria-pressed', String(!!state.picture));
+    drawPlaceholder();
+    const row = $('#picture-row');
+    if (!row) return;
+    row.hidden = !state.picture;
+    if (!state.picture) { row.replaceChildren(); return; }
+    const based = state.attachments.length > 0;
+    if (!based && !state.picture.shape) state.picture.shape = 'square';
+    const pick = h('select', { class: 'input', 'aria-label': 'Shape' }, SHAPES.filter(([id]) => id || based).map(([id, label]) => h('option', { value: id }, label)));
+    pick.value = state.picture.shape;
+    pick.addEventListener('change', () => { state.picture.shape = pick.value; });
+    row.replaceChildren(h('b', {}, icon('brush'), based ? 'Changing a picture' : 'Making a picture'), pick,
+      h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Back to writing', title: tr('Back to writing'), onclick: () => setPicture(null) }, icon('x')),
+      p && p.slow ? h('span', { class: 'hint' }, 'No graphics card was found, so this can take many minutes.') : null);
+  }
+  // The brush and Research are never on together: each says what the next message is for.
+  function setPicture(v) {
+    state.picture = v;
+    if (v && state.research) setResearch(false);
+    drawPictureButton();
+  }
+  function drawPlaceholder() {
+    const ta = $('.composer textarea');
+    if (ta) ta.placeholder = tr(state.research ? 'What should CoffeeTalk research?' : !state.picture ? 'Message CoffeeTalk…' : state.attachments.length ? 'What should change?' : 'Describe a picture to make…');
+  }
+  function pictureButton() {
+    if (state.picture) { setPicture(null); return; }
+    if (state.pics && state.pics.ready) { setPicture({ shape: '' }); $('.composer textarea')?.focus(); return; }
+    const d = dialog(h('h2', {}, 'Make and change pictures'),
+      h('p', {}, tr('CoffeeTalk can make pictures from a description, and change ones you attach, right on this computer. It needs a picture model first: a {0} download, one time only.', fmtBytes(state.pics.size))),
+      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => d.close() }, 'Not now'),
+        h('button', { class: 'btn primary', onclick: () => { d.close(); location.hash = '#/settings/pictures'; } }, 'Set it up')));
+  }
+  // The shape a made picture has, for making it again.
+  function shapeLike(m) {
+    const at = state.messages.findIndex((x) => x.id === m.id);
+    if (at > 0 && (state.messages[at - 1].images || []).length) return '';
+    const img = $('#msgs')?.querySelector('.msg[data-id="' + m.id + '"] .made img');
+    const ratio = img && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 1;
+    return ratio > 1.2 ? 'wide' : ratio < 0.83 ? 'tall' : 'square';
+  }
+  const isPicture = (m) => m && m.role === 'assistant' && (m.images || []).length > 0;
+  function changePicture(src) {
+    if (state.attachments.length >= 4) { toast('Attach up to 4 pictures at a time.', 'err'); return; }
+    state.attachments.push(src);
+    setPicture({ shape: '' });
+    $('.composer-wrap')?._drawAttach?.();
+    $('.composer textarea')?.focus();
+  }
+  function madePicture(m, src, i) {
+    const canChange = state.chat && state.chat.access >= 2 && state.pics && state.pics.ready;
+    return h('figure', { class: 'made' },
+      h('button', { class: 'made-open', type: 'button', 'aria-label': 'See the picture bigger', onclick: () => {
+        const d = dialog(h('img', { src, alt: 'Picture made by CoffeeTalk', class: 'made-big' }), h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => d.close() }, 'Close')));
+        d.classList.add('wide');
+      } }, h('img', { src, alt: 'Picture made by CoffeeTalk' })),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small', onclick: () => saveLink('/api/chats/' + state.chat.id + '/pictures/' + m.id + '/' + i) }, icon('down'), 'Save'),
+        canChange ? h('button', { class: 'btn small', onclick: () => changePicture(src) }, icon('brush'), 'Change it') : null));
+  }
+
   // Research: the next message is answered with a report from many web pages instead of a quick reply.
-  function setResearch(on) { state.research = on; drawResearch(); }
+  function setResearch(on) {
+    state.research = on;
+    if (on && state.picture) setPicture(null);
+    drawResearch();
+  }
   function drawResearch() {
-    const b = $('.research-btn'), row = $('#research-row'), ta = $('.composer textarea');
-    if (!b || !row || !ta) return;
+    const b = $('.research-btn'), row = $('#research-row');
+    if (!b || !row) return;
     b.classList.toggle('on', state.research);
     b.setAttribute('aria-pressed', String(state.research));
-    ta.placeholder = tr(state.research ? 'What should CoffeeTalk research?' : 'Message CoffeeTalk…');
+    drawPlaceholder();
     row.replaceChildren(...(state.research ? [icon('research'),
       h('span', { class: 'grow' }, h('b', {}, 'Research'), ' · ', h('span', {}, 'Searches the web, reads up to 16 pages and writes a report with sources. It takes several minutes.')),
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Turn research off', title: tr('Turn research off'), onclick: () => setResearch(false) }, icon('x'))] : []));
@@ -1789,11 +1880,11 @@
   }
   function saveQueue() {
     const words = {};
-    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [], research: x.research }));
+    for (const [id, list] of Object.entries(state.queue)) if (list.length) words[id] = list.map((x) => ({ text: x.text, images: [], research: x.research, picture: x.images.length ? null : x.picture }));
     try { localStorage.setItem('kp_queue', JSON.stringify(words)); } catch (_) { /* full or private: memory only */ }
   }
-  function enqueue(chatId, text, images, research) {
-    (state.queue[chatId] ||= []).push({ text, images: images || [], research: !!research });
+  function enqueue(chatId, text, images, { research, picture } = {}) {
+    (state.queue[chatId] ||= []).push({ text, images: images || [], research: !!research, picture });
     saveQueue(); drawQueue();
   }
   function drawQueue() {
@@ -1806,7 +1897,8 @@
         const ta = $('.composer textarea');
         list.splice(i, 1); saveQueue(); drawQueue();
         if (ta) { ta.value = q.text; ta.dispatchEvent(new Event('input')); ta.focus(); }
-        if (q.images.length) { state.attachments.push(...q.images); }
+        if (q.images.length) { state.attachments.push(...q.images); $('.composer-wrap')?._drawAttach?.(); }
+        if (q.picture) setPicture({ ...q.picture });
         if (q.research) setResearch(true);
       } }, icon('edit')),
       h('button', { class: 'btn ghost icon tiny', 'aria-label': 'Remove', title: tr('Remove'), onclick: () => { list.splice(i, 1); saveQueue(); drawQueue(); } }, icon('x')))),
@@ -1824,7 +1916,7 @@
       if (state.chat?.id !== id || replyBusy() || !list.length) { if (list.length) sendQueued(); return; }
       const next = list.shift();
       saveQueue(); drawQueue();
-      sendMessage(next.text, next.images, false, { research: next.research });
+      sendMessage(next.text, next.images, false, { research: next.research, picture: next.picture });
     }, 600);
   }
 
@@ -1953,7 +2045,7 @@
   let startingChat = false; // a second tap mustn't make a second chat
   async function startChat(text, images, opts = {}) {
     if (startingChat) return;
-    if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    if (!state.models.length && !opts.picture) { toast('Download a model first (Models page).', 'err'); return; }
     startingChat = true;
     phoneReply(true);
     try {
@@ -2106,12 +2198,14 @@
     }
     const body = h('div', { class: 'md' });
     const tools = (m.parts || []).filter((p) => p.type === 'tool' && p.tool).map((p) => p.tool);
-    const words = writtenReply(m, body, tools);
+    const onlyPicture = isPicture(m) && !m.content?.trim();
+    const words = onlyPicture ? '' : writtenReply(m, body, tools);
     const cited = citeSources(body, m.sources);
     const model = state.models.find((x) => x.id === m.model);
     const bubble = h('div', { class: 'bubble' });
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, isReport(m) ? tr('🔎 How it was researched') : '💭 Thought it through'), h('div', {}, m.reasoning)));
-    bubble.append(body);
+    if (!onlyPicture) bubble.append(body);
+    (m.images || []).forEach((src, i) => { if (src.startsWith('data:image/')) bubble.append(madePicture(m, src, i)); });
     const srcList = sourcesList(m.sources, cited);
     if (srcList) bubble.append(srcList);
     if (tools.length) {
@@ -2126,7 +2220,7 @@
       bubble,
       h('div', { class: 'row' },
         h('div', { class: 'tools' },
-          h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(words) }, icon('copy')),
+          onlyPicture ? null : h('button', { class: 'btn ghost small', title: 'Copy', onclick: () => copyText(words) }, icon('copy')),
           state.chat && state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Try again', 'aria-label': 'Try again', onclick: () => regenerate(m) }, icon('redo')) : null,
           state.chat && m.id ? h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch')) : null),
         replyStats(m)));
@@ -2156,15 +2250,19 @@
 
   async function editMessage(m) {
     const text = await promptDialog('Edit message', m.content, true);
-    if (text === null || !(await okToSend())) return;
-    const answer = state.messages[state.messages.findIndex((x) => x.id === m.id) + 1];
-    const research = !!answer && isReport(answer);
+    if (text === null) return;
+    // A message that got a picture asks for one again.
+    const next = state.messages[state.messages.findIndex((x) => x.id === m.id) + 1];
+    const picture = isPicture(next) ? { shape: shapeLike(next) } : null;
+    if (picture && !text.trim()) { toast('Describe the picture first.', 'err'); return; }
+    if (!picture && !(await okToSend())) return;
+    const research = !!next && isReport(next);
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage(text, m.images || [], false, { research });
+    sendMessage(text, m.images || [], false, { research, picture });
   }
   // A copy of the chat up to this message, to try another direction without losing this one.
   async function branchFrom(m) {
@@ -2176,13 +2274,14 @@
     } catch (e) { toast(e.message, 'err'); }
   }
   async function regenerate(m) {
-    if (!(await okToSend())) return;
+    const picture = isPicture(m) ? { shape: shapeLike(m) } : null;
+    if (!picture && !(await okToSend())) return;
     const id = state.chat.id;
     await api('POST', '/api/chats/' + id + '/truncate', { fromId: m.id });
     if (state.chat?.id !== id) return; // another chat was opened meanwhile
     state.messages = state.messages.filter((x) => x.id < m.id);
     drawChat();
-    sendMessage('', [], true, { research: isReport(m) });
+    sendMessage('', [], true, { research: isReport(m), picture });
   }
 
   let resumeStream = null;
@@ -2199,8 +2298,8 @@
     const list = $('#msgs');
     list?.querySelector('.empty')?.remove();
     // A placeholder reply that fills in as words arrive.
-    const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
-    const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
+    const meta = h('div', { class: 'meta' }, h('b', {}, opts.picture ? state.pics?.model || 'Assistant' : (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
+    const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, opts.picture ? 'Getting ready to draw…' : 'Thinking…'));
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', open: !!opts.research, style: { display: 'none' } }, h('summary', {}, opts.research ? tr('🔎 Researching…') : '💭 Thinking…'), thinkBox);
     const body = h('div', { class: 'md' });
@@ -2227,7 +2326,7 @@
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         // A chat whose model was deleted goes on with the one shown instead.
-        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn() }),
+        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn(), picture: opts.picture || undefined }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -2319,6 +2418,7 @@
           const last = d.messages.filter((m) => m.role === 'user').pop();
           const giveBack = dropped && !answered && (text || images.length) && (!last || last.content !== text);
           if (giveBack && images.length && !state.attachments.length) state.attachments = images.slice();
+          if (giveBack && opts.picture) state.picture = { ...opts.picture };
           showChatData(d);
           if (dropped && !d.live) phoneReply(false);
           const ta = $('.composer textarea');
@@ -4304,6 +4404,7 @@
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
       kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
+      if (!state.status.mobile) kids.push(sectionTitle('Pictures'), h('div', { id: 'pictures-box' }));
       if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
       kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
       kids.push(sectionTitle('General'), h('div', { id: 'general-box' }));
@@ -4322,10 +4423,42 @@
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
       every(2000, safe(drawUpdates));
-      if (!state.status.mobile) every(2000, safe(drawStorage));
+      if (!state.status.mobile) { every(2000, safe(drawStorage)); every(2000, safe(drawPictures)); }
       every(2000, safe(drawEngineProgress));
       every(2500, safe(drawRemote));
     }
+  }
+  // Settings → Pictures: getting the picture model, and removing it.
+  async function drawPictures() {
+    const box = $('#pictures-box');
+    if (!box) return;
+    const p = await api('GET', '/api/pictures');
+    const p0 = state.pics;
+    state.pics = p;
+    if (p0 && !p0.ready && p.ready) toast('CoffeeTalk can make pictures now. Press the brush by the message box.', 'good');
+    const sig = JSON.stringify(p);
+    if (box._sig === sig) return;
+    box._sig = sig;
+    const g = p.progress || {}, part = p.left < p.size && !p.ready;
+    const go = (method, path) => safe(async () => { await api(method, path); box._sig = ''; await drawPictures(); });
+    box.replaceChildren(h('div', { class: 'card' },
+      h('p', {}, 'Make pictures from a description, or change ones you attach, right on this computer. Nothing you ask for or attach leaves it.'),
+      !p.supported ? h('p', { class: 'callout' }, 'This needs CoffeeTalk on a Windows or Linux computer with a 64-bit Intel or AMD processor.') : [
+        h('div', { class: 'row' }, h('span', { class: 'dot ' + (p.ready ? 'on' : 'warn') }), h('b', {}, p.ready ? 'Ready' : g.active ? 'Downloading' : 'Not set up yet'),
+          p.ready ? h('span', { class: 'pill', translate: 'no' }, p.model) : null),
+        p.ready ? h('p', { class: 'hint' }, 'Press the brush by the message box, then describe a picture. The chat model is unloaded while a picture is being made, and loads again with your next question.')
+          : h('p', { class: 'hint' }, tr('It’s a {0} download, one time only: the picture model FLUX.2 klein and the program that runs it, stable-diffusion.cpp. Both are free. They go in {1}.', fmtBytes(p.size), p.dir)),
+        p.slow ? h('p', { class: 'callout' }, 'No graphics card was found. Pictures will be smaller, and each can take many minutes.') : null,
+        g.active ? h('div', { style: { margin: '.5rem 0 1rem' } }, h('div', { class: 'hint' }, tr('{0} of {1}', fmtBytes(g.done), fmtBytes(g.total))),
+          h('div', { class: 'progress' }, h('i', { style: { width: Math.max(1, 100 * g.done / g.total) + '%' } }))) : null,
+        g.error ? h('p', { class: 'error-text' }, g.error) : null,
+        h('div', { class: 'row end' },
+          g.active ? h('button', { class: 'btn', onclick: go('DELETE', '/api/pictures/download') }, 'Stop the download')
+            : p.ready || part ? h('button', { class: 'btn ghost', onclick: safe(async () => {
+              if (!(await confirmDialog('Remove the picture model?', tr('This frees up to {0}. Pictures already in your chats stay.', fmtBytes(p.size - p.left)), 'Remove', true))) return;
+              await go('DELETE', '/api/pictures')();
+            }) }, icon('trash'), 'Remove') : null,
+          !p.ready && !g.active ? h('button', { class: 'btn primary', onclick: go('POST', '/api/pictures/download') }, icon('down'), tr('Download ({0})', fmtBytes(p.left))) : null)]));
   }
   async function drawUpdates() {
     const box = $('#update-box');

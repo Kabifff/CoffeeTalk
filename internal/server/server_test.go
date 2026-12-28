@@ -27,6 +27,7 @@ import (
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
 	"github.com/Kabifff/CoffeeTalk/internal/mcp/mcptest"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/pictures/picturestest"
 	"github.com/Kabifff/CoffeeTalk/internal/report"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 	"github.com/Kabifff/CoffeeTalk/internal/voice"
@@ -38,6 +39,10 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("KP_FAKE_MCP") == "1" {
 		mcptest.ServeStdio(os.Stdin, os.Stdout)
+		return
+	}
+	if picturestest.IsEngine() {
+		picturestest.Run()
 		return
 	}
 	if os.Getenv("KP_FAKE_LLAMA") == "1" {

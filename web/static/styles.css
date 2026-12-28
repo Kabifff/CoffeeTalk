@@ -499,6 +499,16 @@ dialog details > summary { cursor: pointer; color: var(--muted); margin: .4rem 0
 .attach-row .doc-chip .icon-svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
 .attach-row .doc-chip .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .attach-row .doc-chip small { color: var(--muted); white-space: nowrap; }
+.picture-row { max-width: 860px; margin: 0 auto .4rem; display: flex; align-items: center; gap: .3rem .6rem; flex-wrap: wrap; }
+.picture-row[hidden] { display: none; }
+.picture-row b { display: inline-flex; align-items: center; gap: .35em; }
+.picture-row b .icon-svg { width: 18px; height: 18px; color: var(--accent); }
+.picture-row .input { width: auto; padding: .3em .6em; }
+.made { margin: .2rem 0 .3rem; }
+.made .row { margin-top: .5rem; }
+.made-open { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; border-radius: 14px; }
+.made-open img { display: block; max-width: 100%; max-height: min(520px, 60vh); border-radius: 14px; }
+.made-big { display: block; max-width: 100%; max-height: 78vh; margin: 0 auto 1rem; border-radius: 12px; }
 .composer-wrap.drop .composer { outline: 3px dashed var(--accent); outline-offset: 3px; }
 .doc-card { margin: 0 0 .5em; border-radius: 12px; background: color-mix(in srgb, #fff 18%, transparent); border: 1px solid color-mix(in srgb, #fff 35%, transparent); }
 .msg.other .doc-card, .msg.assistant .doc-card { background: var(--card2); border-color: var(--line); }
@@ -602,7 +612,7 @@ kbd { font-family: var(--mono); font-size: .85em; padding: .15em .5em; border-ra
 .research-row .grow { flex: 1; min-width: 0; }
 /* On a phone the buttons go under the message box, which would otherwise be a few letters wide. */
 @media (max-width: 480px) {
-  .composer { flex-wrap: wrap; }
+  .composer { flex-wrap: wrap; gap: 0; } /* eight buttons still fit in one row on a 360-pixel phone */
   .composer textarea { order: -1; flex: 1 0 100%; padding: .55em .5em .2em 0; }
   .composer .send { margin-left: auto; }
 }

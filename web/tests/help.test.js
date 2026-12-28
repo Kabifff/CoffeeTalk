@@ -69,5 +69,7 @@ assert.strictEqual(first('every morning'), 'tasks');
 assert.strictEqual(first('restore'), 'backup');
 assert.strictEqual(first('not enough free memory'), 'models');
 assert.strictEqual(topicFor('#/settings/backup', true), 'backup');
+assert.strictEqual(topicFor('#/settings/pictures', true), 'pictures');
+assert.strictEqual(first('make a picture'), 'pictures');
 assert.strictEqual(search(pc, '  ').length, 0);
 console.log('help: ok');

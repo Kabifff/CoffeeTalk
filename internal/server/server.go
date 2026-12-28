@@ -29,6 +29,7 @@ import (
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
 	"github.com/Kabifff/CoffeeTalk/internal/models"
+	"github.com/Kabifff/CoffeeTalk/internal/pictures"
 	"github.com/Kabifff/CoffeeTalk/internal/remote"
 	"github.com/Kabifff/CoffeeTalk/internal/report"
 	"github.com/Kabifff/CoffeeTalk/internal/storage"
@@ -46,6 +47,7 @@ type Server struct {
 	Remote  *remote.Manager
 	Voice   *voice.Manager
 	Speech  *voice.Speech // natural voices
+	Pics    *pictures.Manager
 	MCP     *mcp.Manager
 	Update  *update.Manager
 	Reports *report.Manager
@@ -151,6 +153,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/chats/{id}/shares", s.user(s.handleGetShares))
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
 	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))
+	m.HandleFunc("GET /api/chats/{id}/pictures/{msg}/{n}", s.user(s.handleSavePicture))
 	m.HandleFunc("GET /api/search", s.user(s.handleSearch))
 	// What's remembered about the person asking
 	m.HandleFunc("GET /api/memory", s.user(s.handleMemory))
@@ -229,6 +232,11 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/voice/speech", s.apiUser(s.handleSpeechStatus))
 	m.HandleFunc("PUT /api/voice/speech", s.admin(s.handleSpeechSettings))
 	m.HandleFunc("POST /api/voice/speak", s.apiUser(s.handleSpeak))
+	// Making pictures: admins download what it needs, people use it in chats
+	m.HandleFunc("GET /api/pictures", s.user(s.handlePictures))
+	m.HandleFunc("POST /api/pictures/download", s.admin(s.picturesOn(s.handleGetPictures)))
+	m.HandleFunc("DELETE /api/pictures/download", s.admin(s.picturesOn(s.handleStopGettingPictures)))
+	m.HandleFunc("DELETE /api/pictures", s.admin(s.picturesOn(s.handleRemovePictures)))
 	// Tools (MCP servers): admins set them up, people use them in chats
 	m.HandleFunc("GET /api/mcp", s.admin(s.mcpOn(s.handleMCP)))
 	m.HandleFunc("PUT /api/mcp", s.admin(s.mcpOn(s.handleSaveMCP)))

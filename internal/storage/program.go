@@ -205,6 +205,7 @@ func FinishProgramMove(dataDir, exeDir string) {
 var appDataNames = map[string]bool{"coffeetalk.db": true, "coffeetalk.db-wal": true, "coffeetalk.db-shm": true, "coffeetalk.db-journal": true,
 	"kaffeprat.db": true, "kaffeprat.db-wal": true, "kaffeprat.db-shm": true, "kaffeprat.db-journal": true, // from before the rename
 	"models": true, "engine": true, "tools": true, "voice-models": true, "whisper-engine": true, "runtimes": true,
+	"picture-models": true, "picture-engine": true,
 	"reports": true, "updates": true, "tailscale": true, "webview": true, "mcp-memory.jsonl": true,
 	"updated-from.txt": true, "temp": true, MovedFromFile: true}
 
