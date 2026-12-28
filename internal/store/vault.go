@@ -500,6 +500,9 @@ func (s *Store) encryptChat(chatID string, ownerID int64) error {
 			return err
 		}
 	}
+	if err := encryptFiles(tx, key, chatID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`INSERT OR REPLACE INTO chat_keys(chat_id,user_id,sealed) VALUES(?,?,?)`, chatID, ownerID, sealed); err != nil {
 		return err
 	}

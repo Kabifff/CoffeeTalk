@@ -77,6 +77,9 @@ func (s *Server) savedChat(c *store.Chat, by int64) (*savedChat, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.St.LoadFiles(c.ID, msgs); err != nil {
+		return nil, err
+	}
 	return &savedChat{Chat: c, Messages: msgs, Knowledge: s.St.ChatKnowledge(c.ID), ExportedBy: by}, nil
 }
 
@@ -843,6 +846,13 @@ func importMessages(sc *savedChat, userID int64) []store.Message {
 			}
 		}
 		m.Images = imgs
+		files := []store.File{}
+		for _, f := range m.Files {
+			if len(f.Data) > 0 && len(f.Data) <= maxDocument && strings.HasSuffix(f.Name, ".docx") {
+				files = append(files, store.File{Name: fileName(f.Name), Data: f.Data})
+			}
+		}
+		m.Files = files
 		if m.Role != "assistant" || m.Cut != store.CutLimit && m.Cut != store.CutFull {
 			m.Cut = ""
 		}

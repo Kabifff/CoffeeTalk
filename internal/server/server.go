@@ -66,6 +66,7 @@ type Server struct {
 	jobs        replyJobs
 	asks        askResults
 	recordings  recordings // being turned into text
+	translating sync.Mutex // held while a translation is being started
 	study       studyJobs  // flashcards being written
 	kbs         knowledgeCache
 	learn       learner         // things to remember about people (memory.go)
@@ -158,6 +159,8 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/chats/{id}/shares", s.user(s.handleSetShares))
 	m.HandleFunc("GET /api/chats/{id}/export", s.user(s.handleExport))
 	m.HandleFunc("GET /api/chats/{id}/pictures/{msg}/{n}", s.user(s.handleSavePicture))
+	m.HandleFunc("POST /api/chats/{id}/translate", s.user(s.handleTranslate))
+	m.HandleFunc("GET /api/chats/{id}/files/{file}", s.user(s.handleFile))
 	m.HandleFunc("GET /api/search", s.user(s.handleSearch))
 	// What's remembered about the person asking
 	m.HandleFunc("GET /api/memory", s.user(s.handleMemory))

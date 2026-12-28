@@ -499,6 +499,18 @@ dialog details > summary { cursor: pointer; color: var(--muted); margin: .4rem 0
 .attach-row .doc-chip .icon-svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
 .attach-row .doc-chip .doc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .attach-row .doc-chip small { color: var(--muted); white-space: nowrap; }
+.attach-row .doc-chip:has(.doc-translate) { max-width: min(100%, 400px); }
+.attach-row .doc-chip .doc-translate { position: static; width: auto; height: auto; display: inline-flex; align-items: center; gap: .3em; flex: none; padding: .25em .65em; border: 1px solid var(--accent); border-radius: 999px; background: transparent; color: var(--accent-deep); font: inherit; font-weight: 700; cursor: pointer; }
+.attach-row .doc-chip .doc-translate .icon-svg { width: 15px; height: 15px; }
+.attach-row .doc-chip .doc-translate:hover { background: var(--accent-soft); }
+.doc-title { display: flex; align-items: center; gap: .4em; overflow-wrap: anywhere; }
+.doc-title .icon-svg { width: 20px; height: 20px; flex: none; color: var(--accent); }
+.file-card { display: flex; align-items: center; gap: .6em; margin: .3rem 0 .5rem; padding: .6em .7em; border: 1px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--ink); }
+.file-card > .icon-svg { width: 24px; height: 24px; flex: none; color: var(--accent); }
+.file-card .grow { flex: 1; min-width: 0; }
+.file-card b { display: block; overflow-wrap: anywhere; }
+.file-card small { color: var(--muted); }
+.file-card .btn { flex: none; }
 .picture-row { max-width: 860px; margin: 0 auto .4rem; display: flex; align-items: center; gap: .3rem .6rem; flex-wrap: wrap; }
 .picture-row[hidden] { display: none; }
 .picture-row b { display: inline-flex; align-items: center; gap: .35em; }

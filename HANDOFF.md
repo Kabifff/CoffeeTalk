@@ -52,6 +52,7 @@ Goals the owner has set (keep to them):
 | `internal/mcp` | MCP client (stdio, Streamable HTTP, SSE), built-in tools (weather, calculator), one-click presets (`presets.go`), Bun/uv runtime downloads (`runtimes.go`) |
 | `internal/research` | Web search and page reading for research reports |
 | `internal/update` | Checks GitHub Releases, downloads, verifies SHA-256, installs (Windows installer/portable) |
+| `internal/docx` | Puts a Word document into other words with its layout kept |
 | `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
 | `internal/anywhere` | Dictating and rewriting in other Windows programs: shortcuts, microphone, clipboard, keys |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
@@ -566,6 +567,30 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - The panel and the menu are in English only.
 - Tests: `anywhere_test.go` in both packages, and `anywhere_windows_test.go`, which presses real keys in a Windows text
   box in the Windows build job.
+
+### 5.5p Translating Word documents
+- An attached .docx has a **Translate** button (`translateDialog()` in app.js). The document goes into a new
+  chat, and the reply has the translated one. PDFs and other kinds of file can't be translated.
+- `internal/docx` takes the document apart. Everything that isn't translated goes back byte for byte: it
+  keeps tags as they were written, because `encoding/xml` changes namespaces and Word is strict about them.
+  A `Passage` is a line of a paragraph, between tabs and line breaks, with `<1>marks</1>` where the look changes and `<2/>`
+  for a footnote number or a field. `Set()` refuses words that don't have every mark once. Marks may change order.
+- Translated: the text, headers, footers, footnotes, comments, text boxes, and links' and contents' words. Not:
+  pictures, charts, SmartArt, deleted text in tracked changes, and what fields show (page numbers, dates, citations).
+- Languages written from right to left also turn paragraphs and tables around (`Language.RTL`). The language
+  in the document's styles is changed, or Word would underline every word.
+- `internal/server/translate.go` asks for one passage at a time, with the last few and their translations before it. When
+  the model loses the marks twice, the pieces between them are translated one by one. What it doesn't
+  manage stays in the original language, and the reply says how many passages that is.
+- `translateRequest`, the message with the document, is what makes a reply a translation, so Try again works;
+  don't change it without keeping the old one. `languages` in `api_translate.go` and `LANGS` in app.js are the same list.
+- Files belong to messages (`internal/store/files.go`, table `message_files`), encrypted with the chat's key,
+  and go when the message does. They're in backups, JSON exports and branches. `Data` is only filled in when asked for.
+- Chat models can't see such a document later in the chat; `unseenFile` tells them so.
+- Tests: `docx_test.go`, `translate_test.go`. `DOCX_IN=a.docx DOCX_OUT=b.docx go test -run TestRealFile ./internal/docx`
+  puts a real file through it in capitals. Tried on Linux with Gemma 3 4B on the processor: a two-page guide into Spanish and
+  Arabic, opened in LibreOffice. Small models sometimes choose odd words. Not tried: Word itself, the Windows app, a real
+  graphics card or phone, and long documents.
 
 ### 5.5r Flashcards and quizzes
 - The **Flashcards** page (`#/study`, `web/static/study.js`) and `internal/server/api_study.go`,

@@ -81,6 +81,7 @@
             '**Documents**: PDF, Word (.docx), PowerPoint (.pptx), OpenDocument, text, Markdown, CSV and code.',
             'Scanned PDF pages have no text in them, so they go to models that can see as pictures.',
             'For a long document, give the model a larger **Memory for conversation** in its settings.',
+            'A Word document can be [translated whole](help:translate), with its layout kept.',
             pc && 'If the button in the Android app offers only pictures, update the app.'),
           '**On an Android phone**, tap Share in another app and choose CoffeeTalk to put a web page, photos, documents or a [recording](help:recordings) in a new chat, up to 10 files at once. Then write your question and send it. From a page you have to sign in to, only the link is added.',
           pc && 'To make a picture, or change one, see [Making pictures](help:pictures).',
@@ -244,6 +245,23 @@
           'The transcript doesn’t say who is speaking. Small models can miss a task or get one wrong, so check the to-do list against the transcript. **Try again** writes the notes again, with another model if you pick one first.'], 'accuracy wrong words speaker names'),
         s('Which files work', ['Sound and video files that a web browser can play: MP3, M4A, WAV, AAC, OGG, Opus, FLAC, WebM, MP4 and MOV. MP3, M4A, MP4, MOV, AAC and WAV can be hours long. The other kinds have to be under 45 minutes.',
           'The sound is written down by CoffeeTalk itself, on ' + (pc ? 'the computer that runs it' : 'this phone') + ', and then deleted. Only the text is kept, in your chat.'], 'format length size private video'),
+      ] },
+
+      { id: 'translate', icon: 'globe', title: 'Translating documents', sections: [
+        s('Translating a Word document', ['CoffeeTalk can translate a whole Word file and give it back looking the same, with its headings, bold words, links, tables, pictures, footnotes and page numbers in place.',
+          ol('Attach a Word document (.docx) to a message, and press **Translate** beside its name.',
+            'Choose the language. You can also say what to keep in mind, such as “write informally” or a word that should stay as it is.',
+            'You get a new chat that shows how far along it is. When it’s done, press **Save** by the new document. The one you started with isn’t changed.'),
+          'You can close CoffeeTalk’s page meanwhile. **Stop** gives you the document with the part that was done.'], 'translation language docx deepl spanish french german norwegian file layout'),
+        s('Better translations', [
+          ul('Larger models translate better, above all into smaller languages. Pick one before you start, or pick one and press **Try again**.',
+            'Have someone who knows the language read it before you use it for something important.',
+            'A translation is often longer than the original, so check where pages and tables end.')], 'quality wrong accuracy bigger model'),
+        s('What it can’t translate', [
+          ul('Words inside pictures, charts and diagrams stay as they are.',
+            'Old Word files (.doc) and ones locked with a password: open them in Word and save them as .docx without a password.',
+            'PDF files: open one in Word, which can turn it into a Word document, and translate that. Its layout may change.'),
+          'To ask about what a document says, attach it to a message as usual.'], 'pdf doc password chart picture'),
       ] },
 
       { id: 'voice', icon: 'mic', title: 'Talking to CoffeeTalk', sections: [
