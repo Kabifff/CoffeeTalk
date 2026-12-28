@@ -52,6 +52,7 @@
     brush: 'M20 4c-5 2-9 6-11 10l2 2c4-2 8-6 10-11zM9 14c-3 0-3 3-5 5 3 1 7 0 7-3',
     ghost: 'M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M9.9 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-3 4M6.6 6.6C4.4 8 2.8 10 2 12c1 2.5 5 7 10 7 1.7 0 3.2-.4 4.5-1.1',
     clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2',
+    cards: 'M8 4h12v12H8zM16 16v4H4V8h4M12 8h4M12 12h4',
     lock: 'M6 11h12v10H6zM8 11V7a4 4 0 0 1 8 0v4M12 15v2',
     key: 'M15 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM11 12l-7 7 2 2M7 16l2 2',
     phone: 'M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM11 18h2',
@@ -426,6 +427,7 @@
     loadTools();
     loadSpeech();
     loadPics();
+    study.refresh().catch(() => {});
   }
   // Whether this computer can make pictures (for the message box's picture button).
   async function loadPics() {
@@ -721,6 +723,9 @@
         kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/tasks') ? ' active' : ''), href: '#/tasks', onclick: closeNav },
           h('span', { class: 'folder' }, icon('clock')), h('span', { class: 'grow' }, 'Scheduled tasks'), n ? h('small', { class: 'count new', title: tr('{0} new', n) }, n) : null));
       }
+      const cardsDue = study.due();
+      kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/study') ? ' active' : ''), href: '#/study', onclick: closeNav },
+        h('span', { class: 'folder' }, icon('cards')), h('span', { class: 'grow' }, 'Flashcards'), cardsDue ? h('small', { class: 'count new', title: tr('{0} to go over', cardsDue) }, cardsDue) : null));
       const mine = chats.filter((c) => c.access === 3 && !(c.projectId && projectIds.has(c.projectId)));
       const shared = chats.filter((c) => c.access < 3);
       const now = Date.now() / 1000;
@@ -750,6 +755,7 @@
     clearTimers();
     if (state.abort && !state.streaming) state.abort = null;
     const hash = location.hash || '#/';
+    study.stop();
     state.picture = null;
     if (state.chat?.temporary && hash !== '#/c/' + state.chat.id) leaveTemporary(state.chat);
     document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', hash.startsWith(a.dataset.nav)));
@@ -763,6 +769,7 @@
     if (hash.startsWith('#/assistants')) return showAssistants();
     if (hash.startsWith('#/tools')) return showTools();
     if (hash.startsWith('#/tasks')) return showTasks();
+    if (hash.startsWith('#/study')) return safe(study.show)(hash);
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
@@ -2644,11 +2651,12 @@
       case 'hello':
         setLiveState('on');
         // Back after a gap: catch up on anything missed.
-        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); }
+        if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); study.changed({}); }
         return;
       case 'chats': chatsChanged(); return;
       case 'tasks': drawTasks().catch(() => {}); return;
       case 'task': taskFinished(ev); return;
+      case 'study': study.changed(ev, ev.origin === clientId); return;
       case 'models': pollModels(true).catch(() => {}); return;
       case 'cards': if (ev.origin !== clientId) refreshCards().then(() => $('.cards-dlg')?._draw()).catch(() => {}); return;
       case 'assistants': api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {}); return;
@@ -4009,6 +4017,23 @@
         : h('div', { class: 'empty' }, h('p', {}, 'No knowledge bases yet.'), h('button', { class: 'btn warm', onclick: make }, 'Make one')));
   }
 
+  // The text of a file for a knowledge base, or '' after saying why there's none.
+  async function readForKnowledge(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    let text;
+    try {
+      if (ext === 'pdf') {
+        const r = await readPDF(file);
+        text = r.text;
+        if (!text && r.empty.length) { toast(tr('{0} is scanned pages, with no text in it, so it can’t be searched. CoffeeTalk can’t read text in pictures yet.', file.name), 'err'); return ''; }
+        if (r.empty.length) toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out.', file.name) : tr('{0}: {1} scanned pages have no text and were left out.', file.name, r.empty.length), 'good');
+      } else text = await readDocument(file, ext);
+    } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); return ''; }
+    text = (text || '').replace(/\r\n?/g, '\n').trim();
+    if (!text) toast(tr('No text found in {0}', file.name), 'err');
+    return text;
+  }
+
   async function showKnowledgeBase(id) {
     let d;
     try { d = await api('GET', '/api/knowledge/' + encodeURIComponent(id)); } catch (e) { toast(e.message, 'err'); location.hash = '#/assistants/knowledge'; return; }
@@ -4034,19 +4059,9 @@
       busy = true;
       try {
         for (const file of files) {
-          const ext = (file.name.split('.').pop() || '').toLowerCase();
           progress.replaceChildren(h('span', { class: 'dots' }, h('i'), h('i'), h('i')), ' ', tr('Reading {0}…', file.name));
-          let text;
-          try {
-            if (ext === 'pdf') {
-              const r = await readPDF(file);
-              text = r.text;
-              if (!text && r.empty.length) { toast(tr('{0} is scanned pages, with no text in it, so it can’t be searched. CoffeeTalk can’t read text in pictures yet.', file.name), 'err'); continue; }
-              if (r.empty.length) toast(r.empty.length === 1 ? tr('{0}: a scanned page has no text and was left out.', file.name) : tr('{0}: {1} scanned pages have no text and were left out.', file.name, r.empty.length), 'good');
-            } else text = await readDocument(file, ext);
-          } catch (e) { toast(e.message && /password/i.test(e.message) ? e.message : tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'); continue; }
-          text = (text || '').replace(/\r\n?/g, '\n').trim();
-          if (!text) { toast(tr('No text found in {0}', file.name), 'err'); continue; }
+          const text = await readForKnowledge(file);
+          if (!text) continue;
           await api('POST', '/api/knowledge/' + kb.id + '/docs', { name: file.name, text });
         }
         if (kb.embedModel) await prepare();
@@ -4113,7 +4128,8 @@
     page('Assistants', assistantTabs('knowledge'),
       h('div', { class: 'row', style: { marginBottom: '.6rem' } },
         h('a', { class: 'btn ghost small', href: '#/assistants/knowledge' }, '← ', 'Knowledge bases'), h('span', { class: 'spacer' }),
-        h('button', { class: 'btn primary small', onclick: () => { state.pendingKnowledge = [kb.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat with it')),
+        h('button', { class: 'btn primary small', onclick: () => { state.pendingKnowledge = [kb.id]; state.pendingAssistant = ''; location.hash = '#/'; } }, icon('chat'), 'Chat with it'),
+        d.docs.length ? h('button', { class: 'btn small', onclick: safe(() => study.make(null, kb.id)) }, icon('cards'), 'Make flashcards') : null),
       sectionTitle(h('span', { translate: 'no' }, '📚 ' + kb.name),
         h('button', { class: 'btn ghost icon', 'aria-label': 'Rename', title: tr('Rename'), onclick: rename }, icon('edit')),
         h('button', { class: 'btn ghost icon', 'aria-label': 'Delete', title: tr('Delete'), onclick: del }, icon('trash'))),
@@ -4127,6 +4143,10 @@
       sectionTitle(tr('Documents ({0})', d.docs.length)), dropTarget, docsBox,
       d.docs.length ? [sectionTitle('Try a search'), h('div', { class: 'row' }, h('div', { class: 'grow' }, q), h('button', { class: 'btn', onclick: search }, icon('search'), 'Search')), results] : null);
   }
+
+  // ---------- flashcards and quizzes (study.js) ----------
+  const study = KPStudy({ h, $, api, tr, icon, dialog, confirmDialog, promptDialog, field, page, sectionTitle, toast, safe, plural, state, whereText, locale, modelSelect, okToLoad, readForKnowledge, refreshKnowledge,
+    docTypes: DOC_TYPES, chatModels, modelFor: (id) => state.models.find((m) => m.id === (id || state.defaultModel)) || chatModels()[0], drawSidebar: () => renderChatList() });
 
   // ---------- tools (MCP servers) ----------
   async function showTools() {
@@ -4906,7 +4926,7 @@
     });
     box.replaceChildren(h('div', { class: 'card folders' },
       h('div', { class: 'folder-part' }, h('h3', {}, 'Back up'),
-        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, opening cards and memories in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
+        h('p', { class: 'hint' }, 'Saves your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories in one file. Scheduled tasks, downloaded models, other people’s chats and the computer’s settings aren’t in it.'),
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
@@ -4955,16 +4975,16 @@
         if (password === null) return;
         try { r = await send(password); } catch (e) { if (!locked || e.status !== 423) throw e; }
       }
-      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), refreshCards().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
+      await Promise.all([refreshChats(), refreshKnowledge().catch(() => {}), refreshCards().catch(() => {}), study.refresh().catch(() => {}), api('GET', '/api/assistants').then((a) => { state.assistants = a; }).catch(() => {})]);
       if (r.chatId) {
         toast(r.chats.added ? 'Chat imported' : 'You already have that chat', 'good');
         location.hash = '#/c/' + r.chatId;
         return;
       }
-      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.cards, r.memories];
+      const all = [r.chats, r.projects, r.assistants, r.knowledge, r.decks, r.cards, r.memories];
       const failed = all.reduce((n, x) => n + x.failed, 0);
       const line = (x, name) => (x.added + x.kept + x.failed ? h('li', {}, h('b', {}, tr(name)), ': ' + tr('{0} added, {1} already here', x.added, x.kept) + (x.failed ? ', ' + tr('{0} couldn’t be read', x.failed) : '')) : null);
-      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.cards, 'Opening cards'), line(r.memories, 'Memories')].filter(Boolean);
+      const lines = [line(r.chats, 'Chats'), line(r.projects, 'Projects'), line(r.assistants, 'Assistants'), line(r.knowledge, 'Knowledge bases'), line(r.decks, 'Flashcards'), line(r.cards, 'Opening cards'), line(r.memories, 'Memories')].filter(Boolean);
       const d = dialog(h('h2', {}, failed ? 'Some of it came back' : 'Your backup is back'),
         lines.length ? h('ul', {}, lines) : h('p', {}, 'The backup was empty.'),
         h('div', { class: 'row end' }, h('button', { class: 'btn primary', onclick: () => d.close() }, 'OK')));
