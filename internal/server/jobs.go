@@ -89,6 +89,7 @@ func (j *replyJobs) stopAll() {
 // No scheduled task starts after it.
 func (s *Server) StopReplies() {
 	s.tasks.close()
+	s.audio.close()
 	s.learn.close()
 	s.jobs.stopAll()
 }

@@ -68,6 +68,7 @@ type Server struct {
 	learn       learner         // things to remember about people (memory.go)
 	downloads   downloadTickets // backups about to be downloaded
 	tasks       taskRunner      // scheduled tasks (see api_tasks.go)
+	audio       audioMaker      // documents read aloud (see api_audio.go)
 
 	replying atomic.Int32 // replies being written right now
 	lastChat atomic.Int64 // when someone last sent a message (Unix time)
@@ -94,6 +95,7 @@ func New(opts config.Options, st *store.Store, eng *engine.Manager, mods *models
 	s := &Server{Opts: opts, St: st, Eng: eng, Models: mods, static: static,
 		limiter: auth.NewLimiter(8, 15*time.Minute), mux: http.NewServeMux(), started: time.Now().UnixNano(), learn: learner{delay: learnDelay}}
 	s.tasks.stop = make(chan struct{})
+	s.audio.stop, s.audio.wake = make(chan struct{}), make(chan struct{}, 1)
 	s.routes()
 	return s
 }
@@ -236,6 +238,14 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/voice/speech", s.apiUser(s.handleSpeechStatus))
 	m.HandleFunc("PUT /api/voice/speech", s.admin(s.handleSpeechSettings))
 	m.HandleFunc("POST /api/voice/speak", s.apiUser(s.handleSpeak))
+	// Documents to listen to
+	m.HandleFunc("GET /api/audio", s.audioOn(s.handleListAudio))
+	m.HandleFunc("POST /api/audio", s.audioOn(s.handleNewAudio))
+	m.HandleFunc("GET /api/audio/{id}", s.audioOn(s.handleGetAudio))
+	m.HandleFunc("PATCH /api/audio/{id}", s.audioOn(s.handleUpdateAudio))
+	m.HandleFunc("DELETE /api/audio/{id}", s.audioOn(s.handleDeleteAudio))
+	m.HandleFunc("GET /api/audio/{id}/parts/{n}", s.audioOn(s.handleAudioPart))
+	m.HandleFunc("GET /api/audio/{id}/file", s.audioOn(s.handleSaveAudio))
 	// Making pictures: admins download what it needs, people use it in chats
 	m.HandleFunc("GET /api/pictures", s.user(s.handlePictures))
 	m.HandleFunc("POST /api/pictures/download", s.admin(s.picturesOn(s.handleGetPictures)))
@@ -309,7 +319,7 @@ func (s *Server) secure(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Permissions-Policy", "camera=(), geolocation=(), microphone=(self)")
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
-			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
+			h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'")
 		}
 		limit := int64(64 << 20)
 		if r.URL.Path == "/api/import" {

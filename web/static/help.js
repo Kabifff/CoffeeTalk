@@ -211,6 +211,20 @@
           'The sound is written down by CoffeeTalk itself, on ' + (pc ? 'the computer that runs it' : 'this phone') + ', and then deleted. Only the text is kept, in your chat.'], 'format length size private video'),
       ] },
 
+      pc && { id: 'listen', icon: 'headphones', title: 'Listening to documents', sections: [
+        s('Hearing a document', ['CoffeeTalk can read a PDF, an article, a report or any text aloud, in a natural voice made on the CoffeeTalk computer.',
+          ol('Open [Listen](#/listen), above your chats, and press **Add something**.',
+            'Choose a file, or paste a web address or some text, and press **Read it aloud**.',
+            'It starts playing after a few seconds, while the rest is still being made.'),
+          'In a chat, press the headphones on an attached document or under a reply to hear it. On an Android phone, tap Share on a page or PDF in another app, choose CoffeeTalk, and press the headphones.',
+          c.admin ? 'It needs a natural voice, which you download once in [Settings → Voice](#/settings/voice).' : 'It needs a natural voice, which an admin downloads once in Settings → Voice.'], 'read aloud audiobook pdf article web page text to speech tts podcast narrate'),
+        s('While you listen', [ul('The player stays at the bottom while you use the rest of CoffeeTalk. It has a speed, a sleep timer, and buttons to go back 15 seconds or forward 30.',
+          'Press the name to see the words, with the paragraph being read marked. Press any paragraph to play from there.',
+          'CoffeeTalk remembers your place, on every device you’re signed in on.',
+          'In the Android app it keeps playing with the screen off, with buttons on the lock screen.')], 'player speed faster sleep timer background lock screen headphones resume'),
+        s('Saving a sound file', ['When it’s finished, press **Save as a sound file** for an MP3, which plays in any music app, in the car or without a connection. An hour is about 28 MB. In the Android app it’s saved in Downloads.'], 'mp3 download export offline car'),
+        s('What it leaves out', ['Pictures, page numbers, repeated headers, code and long web addresses are skipped. Scanned pages have no text to read, and pages you have to sign in to can’t be opened. For those, save the page as a PDF and add that.'], 'scanned skipped missing'),
+      ] },
       { id: 'voice', icon: 'mic', title: 'Talking to CoffeeTalk', sections: [
         s('Before you start', ['CoffeeTalk needs a speech model to understand you. An admin downloads one, once, in [Settings → Voice](#/settings/voice). To speak another language than English, choose one that isn’t English only.'], 'whisper speech recognition setup language'),
         s('Three ways to talk', [
@@ -315,7 +329,7 @@
           c.admin && pc ? 'Press **Bring back** beside a saved backup, or **Choose a file…** to pick one. This works on another computer too.' : 'Press **Choose a file…** and pick the backup. This works on another device with CoffeeTalk too.',
           'It only adds what’s missing. The chats you have now aren’t changed or removed.'], 'restore recover move new computer'),
         s('Importing one chat', ['**Choose a file…** also takes a chat saved as JSON or Markdown from **⋯ Chat options**. If you still have that chat but it has changed since, the saved one comes in beside it. Markdown holds only the text, so use JSON to keep pictures.'], 'json markdown restore'),
-        s('What isn’t in a backup', ['Scheduled tasks, downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
+        s('What isn’t in a backup', ['Scheduled tasks, sound made from your documents, downloaded models, accounts and passwords, who your chats are shared with, tool servers and CoffeeTalk’s settings. Each person backs up their own chats.'], 'missing included'),
       ] },
 
       c.admin && pc && { id: 'updates', icon: 'refresh', title: 'Updates and folders', sections: [
@@ -392,7 +406,7 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/listen', 'listen'],
       ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
