@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="kp_teal">#2F6B69</color>
-    <style name="Theme.Kaffeprat" parent="android:Theme.Material.Light.NoActionBar">
+    <style name="Theme.CoffeeTalk" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/kp_teal</item>
         <item name="android:colorAccent">@color/kp_teal</item>
         <item name="android:colorPrimary">@color/kp_teal</item>
