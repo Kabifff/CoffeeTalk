@@ -154,6 +154,10 @@ func fakeLlama() {
 			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
 			return
 		}
+		if p := req.Messages[0]["content"]; p == cardsPrompt || p == checkPrompt {
+			fakeStudy(w, r, question)
+			return
+		}
 		if p, _ := req.Messages[0]["content"].(string); p == tidyPrompt || strings.HasPrefix(p, editRules) {
 			fakeEdit(w, question)
 			return

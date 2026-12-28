@@ -54,7 +54,7 @@ Goals the owner has set (keep to them):
 | `internal/pictures` | Installs and runs stable-diffusion.cpp (`sd-server`) for making and changing pictures |
 | `internal/anywhere` | Dictating and rewriting in other Windows programs: shortcuts, microphone, clipboard, keys |
 | `internal/remote`, `voice`, `report`, `storage`, `desktop`, `proc`, `auth`, `config`, `download` | as named |
-| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `voice.js` |
+| `web/static` | The whole interface: `app.js` (one big IIFE, hyperscript helper `h()`), `styles.css`, `i18n.js` + `i18n-strings.js`, `help.js` (what Help says), `cards.js` (the opening cards), `study.js` (flashcards and quizzes), `voice.js` |
 | `android/app`, `android/wear`, `android/reports` | Kotlin apps |
 | `windows` | Inno Setup script, portable files |
 | `.github/workflows/build.yml` | CI: gofmt, vet (Linux + Windows), tests, `node --check` of the scripts, builds, releases |
@@ -97,10 +97,11 @@ Goals the owner has set (keep to them):
 go test ./...
 go vet ./... && GOOS=windows go vet ./...
 test -z "$(gofmt -l cmd internal web)"
-for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
+for f in web/static/app.js web/static/help.js web/static/cards.js web/static/share.js web/static/recording.js web/static/study.js web/static/voice.js web/static/audio-worklet.js android/app/src/main/assets/start.js; do node --check "$f"; done
 node web/tests/math.test.js
 node web/tests/help.test.js
 node web/tests/cards.test.js
+node web/tests/study.test.js
 go build -o coffeetalk ./cmd/coffeetalk && ./coffeetalk --data /tmp/ct --listen 127.0.0.1:11500 serve   # options go before the command
 ```
 
@@ -330,7 +331,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 ### 5.5d Backups and importing chats
 - `internal/server/api_backup.go`, `backupfile.go`, `internal/store/backup.go`, and `drawBackup()` in
   app.js (Settings → Backup and import). A backup is one person's chats, projects, assistants,
-  knowledge bases, opening cards and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
+  knowledge bases, flashcards, opening cards and memories: a zip with one JSON file each, chats as `export?format=json` writes them. With a
   password the whole zip is encrypted (`.ctbackup`; the format is described in `backupfile.go`).
 - Not in it: scheduled tasks, models, accounts, sharing, tool servers, settings. Say so wherever backups are described.
 - Admins save to a folder on the computer (`backup.folder`), where only their own backups are
@@ -588,6 +589,28 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   puts a real file through it in capitals. Tried on Linux with Gemma 3 4B on the processor: a two-page guide into Spanish and
   Arabic, opened in LibreOffice. Small models sometimes choose odd words. Not tried: Word itself, the Windows app, a real
   graphics card or phone, and long documents.
+
+### 5.5r Flashcards and quizzes
+- The **Flashcards** page (`#/study`, `web/static/study.js`) and `internal/server/api_study.go`,
+  `internal/server/study.go`, `internal/store/study.go`. Decks are made from a knowledge base; files picked
+  in **New flashcards** become one first, so more cards can be made later and a chat can use them too.
+- `writeCards()` goes through the passages one by one (`studyPassages()`: spread over the documents, or
+  the best match for a topic) and saves each card as it's written. It's a job in `jobs.go`, so it goes on when
+  the page goes away, and Stop or deleting the deck ends it. How far it has got is only in memory.
+- Small models get questions wrong, so a card is kept only if its answer is in the passage (`goodCard()`)
+  and the model picks that same answer when asked its own question with the answers mixed up
+  (`checkPrompt`). The parts of a card are written in the order of their names (Go sorts a map's keys), so
+  `fact` comes before `question`: keep that when renaming them.
+- The parts of a card can't have double quotes in them (`cardString`), and the model gets the passage
+  without them (`plainQuotes`): Gemma 3 4B ended its strings with a curly quote, which doesn't end them, and
+  filled the rest of the answer with spaces.
+- One card serves both ways: on its own, or in a quiz when it has two or more wrong answers. Known cards
+  come back after 1, 3, 7, 14, 30, 60 and 120 days at 4 in the morning, missed ones at once
+  (`NextStudy()`). Knowing a card before it's due changes nothing.
+- What decks and cards say is encrypted with the account key; when they come back isn't. They're in backups.
+- `/api/events` sends `study` when cards change, with `kind` `done` or `failed` when a deck is finished.
+- Tests: `study_test.go` in `internal/server` and `internal/store`, `web/tests/study.test.js` (also that every
+  string in `study.js` is translated).
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

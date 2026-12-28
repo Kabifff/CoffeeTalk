@@ -196,6 +196,17 @@
         s('Who can see them', ['Only you. Knowledge bases are encrypted like your chats.'], 'private'),
       ] },
 
+      { id: 'flashcards', icon: 'cards', title: 'Flashcards and quizzes', sections: [
+        s('Making them', [
+          'CoffeeTalk can write questions from your documents, to help you learn what’s in them.',
+          ol('Open [Flashcards](#/study), above your chats, and press **New flashcards**.',
+            'Choose a [knowledge base](help:knowledge), or files on this device. Files are kept as a new knowledge base.',
+            'Choose how many cards you want, and press **Make them**. You can also say what the questions should be about.'),
+          'It takes a few minutes. You can leave the page meanwhile, or start on the cards that are ready. There may be fewer than you asked for, because questions that don’t hold up when checked against the document are left out.'], 'study learn exam school flash cards test create'),
+        s('Going over cards', ['**Go over cards** shows a question. Think of the answer, press **Show the answer**, and say whether you knew it. A card you missed comes up again until you know it, and then the next day. One you know comes back after 1 day, then 3, 7, 14, 30, 60 and 120 days. The number beside Flashcards in the menu is how many are waiting.'], 'spaced repetition review missed anki memorize'),
+        s('Quizzes', ['**Quiz** asks up to 10 questions with answers to choose from. The ones you get wrong come back when you go over your cards.'], 'multiple choice test score'),
+        s('When a card is wrong', ['The model can make mistakes. The book button shows the passage a card is from. Press the pencil to fix a card or the trash can to delete it. You can write your own cards too. Bigger models write better questions.'], 'mistake edit fix incorrect source'),
+      ] },
       pc && { id: 'anywhere', icon: 'edit', title: 'Dictating and rewriting in other apps', sections: [
         s('Before you start', [
           c.admin ? 'This works in the CoffeeTalk app for Windows, on the computer itself. Turn it on in [Settings → Dictate and rewrite in other apps](#/settings/dictate). Dictating needs a speech model from [Settings → Voice](#/settings/voice), and rewriting needs a chat model.'
@@ -348,7 +359,7 @@
 
       { id: 'backup', icon: 'down', title: 'Backup and import', sections: [
         s('Making a backup', [
-          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, opening cards and memories.',
+          'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
             '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
           'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
@@ -434,7 +445,7 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/study', 'flashcards'],
       ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/dictate', 'anywhere'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));

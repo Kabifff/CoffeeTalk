@@ -788,3 +788,45 @@ dialog.help .help-head h2 { margin: 0; }
 .toast.sending { background: var(--accent-deep); color: var(--on-accent); display: grid; gap: .5em; }
 .toast.sending .progress { height: 6px; background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
 .toast.sending .progress > i { --fill: currentColor; }
+
+/* ---------- flashcards and quizzes ---------- */
+#study-box .section-title { flex-wrap: wrap; } /* the button goes under the title on a narrow phone */
+.study-deck { display: grid; gap: .7em; align-content: start; }
+.study-deck h3, .study-deck p { margin: 0; overflow-wrap: anywhere; }
+.study-making { display: grid; gap: .6em; margin: 0 0 1rem; justify-items: start; }
+.study-making > * { width: 100%; }
+.study-making > .btn { width: auto; }
+.study-deck .study-making { margin: 0; }
+.study-go { margin: 0 0 1.2rem; }
+.study-row { flex-wrap: nowrap; }
+.study-row .grow { min-width: 0; overflow-wrap: anywhere; }
+.study-wrong { display: grid; gap: .5em; }
+.study-round { max-width: 720px; margin: 0 auto; }
+.study-round > .progress { margin: .6rem 0 1.2rem; }
+.study-card { min-height: 11rem; display: grid; align-content: center; justify-items: center; gap: .8em; text-align: center; border-top: 0; position: relative; overflow: hidden; }
+.study-card::before { content: ""; position: absolute; inset: 0 0 auto; height: 9px; background: var(--stripes); }
+.study-q { font-family: var(--display); font-size: 1.35rem; font-weight: 600; line-height: 1.35; margin: 0; overflow-wrap: anywhere; }
+.study-answer { width: 100%; outline: 0; }
+.study-card .study-answer { border-top: 2px dashed var(--line); padding-top: 1em; }
+.study-a { font-size: 1.2rem; font-weight: 700; margin: 0 0 .8em; color: var(--accent-deep); overflow-wrap: anywhere; }
+.study-from { display: grid; gap: .5em; text-align: left; }
+.study-from q { color: var(--muted); overflow-wrap: anywhere; }
+.study-buttons { justify-content: center; margin: 1.1rem 0 .6rem; }
+.study-buttons .btn { flex: 0 1 15em; min-height: 3em; justify-content: center; }
+.study-keys { text-align: center; }
+.study-choices { display: grid; gap: .6rem; margin: 1rem 0; }
+.study-choice { display: flex; align-items: center; gap: .8em; width: 100%; min-height: 3.2em; padding: .6em .9em; text-align: left; font: inherit; color: inherit; background: var(--card); border: 1.5px solid var(--line); border-radius: 10px; box-shadow: 0 3px 0 var(--key); cursor: pointer; }
+.study-choice .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.study-choice .n { flex: none; display: grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 50%; background: var(--bg2); font-weight: 700; font-size: .85rem; }
+.study-choice svg { width: 1.4em; height: 1.4em; flex: none; }
+.study-choice:not(:disabled):hover { border-color: var(--accent); }
+.study-choice:disabled { cursor: default; box-shadow: none; }
+.study-choice.right { border-color: var(--accent); background: var(--accent-soft); }
+.study-choice.right svg { color: var(--accent-deep); }
+.study-choice.wrong { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 14%, var(--card)); }
+.study-choice.wrong svg { color: var(--danger); }
+.study-end { text-align: center; }
+.study-missed { text-align: left; display: grid; gap: .7em; overflow-wrap: anywhere; }
+.source-text mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inherit; }
+@media (hover: none) { .study-keys { display: none; } }
+@media (max-width: 480px) { .study-buttons .btn { flex: 1 1 8em; } .study-q { font-size: 1.2rem; } }

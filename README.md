@@ -236,7 +236,7 @@ Tap a group to open it.
 </details>
 
 <details>
-<summary>📚&nbsp; <b>Documents and knowledge</b> · attachments, meeting notes, knowledge bases with citations</summary>
+<summary>📚&nbsp; <b>Documents and knowledge</b> · attachments, meeting notes, knowledge bases with citations, flashcards</summary>
 
 - **Chat about documents:** attach or drop in PDF, text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them. Scanned PDF pages go to models that can see as pictures.
 - **Recordings and meeting notes:** drop in a recording of a meeting, lecture or voice note (MP3, M4A, WAV, MP4 and more) and get a transcript with times, a summary, the main points and a to-do list. Then ask about it in the same chat. It all runs on your own computer, with no limit on minutes.
@@ -244,6 +244,7 @@ Tap a group to open it.
 - **Share from other Android apps:** open a web page, photo, recording or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question. Up to 10 files at once.
 - **Research reports:** press **Research** by the message box and ask. CoffeeTalk searches the web, reads up to 16 pages, and your own model writes a report that cites them like [1]. It takes several minutes, needs no account or key, and works with any chat model.
 - **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
+- **Flashcards and quizzes:** have your model write questions from a knowledge base or a file, then go over them as cards or take a multiple-choice quiz. The ones you miss come back until you know them, and each card shows the passage it's from. CoffeeTalk checks every question against the document and leaves out the ones that don't hold up.
 
 </details>
 
@@ -501,7 +502,7 @@ The Android apps have a new ID, so Android sees them as new apps: version 0.7.0 
 <details>
 <summary><b>Backups and importing chats</b> · one file with everything you made</summary>
 
-- **Settings → Backup and import → Back up now** saves your chats, projects, assistants, knowledge bases, opening cards and memories in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
+- **Settings → Backup and import → Back up now** saves your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
 - Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.

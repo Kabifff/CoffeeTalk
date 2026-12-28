@@ -226,6 +226,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("adding knowledge bases: %w", err)
 	}
+	if _, err := db.Exec(studySchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("adding flashcards: %w", err)
+	}
 	return st, nil
 }
 
