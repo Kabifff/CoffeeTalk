@@ -203,6 +203,7 @@ Tap a group to open it.
 
 - **Chat about documents:** attach or drop in PDF, text, Markdown, code, CSV, Word (.docx), OpenDocument and PowerPoint files, and ask about them. Scanned PDF pages go to models that can see as pictures.
 - **Recordings and meeting notes:** drop in a recording of a meeting, lecture or voice note (MP3, M4A, WAV, MP4 and more) and get a transcript with times, a summary, the main points and a to-do list. Then ask about it in the same chat. It all runs on your own computer, with no limit on minutes.
+- **Listen to documents:** have a PDF, article, report or any text read aloud in a natural voice, on the computer or on your phone with the screen off. It remembers your place, shows the words as it reads, and saves as an MP3 file. The voice runs on your own computer, with no monthly limit.
 - **Share from other Android apps:** open a web page, photo, recording or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question.
 - **Research reports:** press **Research** by the message box and ask. CoffeeTalk searches the web, reads up to 16 pages, and your own model writes a report that cites them like [1]. It takes several minutes, needs no account or key, and works with any chat model.
 - **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
@@ -444,14 +445,14 @@ The Android apps have a new ID, so Android sees them as new apps: version 0.7.0 
 - Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.
-- Not in a backup: scheduled tasks (their answers are, as chats), downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
+- Not in a backup: scheduled tasks (their answers are, as chats), sound made from documents, downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
 
 </details>
 
 <details>
 <summary><b>Encryption and passwords</b></summary>
 
-- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls, memories and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
+- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls, memories, documents read aloud and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
 - Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used CoffeeTalk since it was last started, in which case nothing is lost).
 - Passwords are stored as Argon2id hashes. After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes. Each signed-in device can be signed out from **Account**, which also lists recent sign-in attempts; admins see everyone's under **Settings → Accounts**.
 
@@ -567,6 +568,7 @@ The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (s
 | `internal/models` | Free model catalog, Hugging Face search and downloads, Ollama import |
 | `internal/remote` | Home Wi-Fi, Tailscale and Cloudflare Tunnel access |
 | `internal/voice` | Speech recognition with whisper.cpp, and natural voices with Piper |
+| `internal/listen` | Reading documents aloud: the text, and MP3 files |
 | `internal/mcp` | MCP tool servers (programs and web addresses) |
 | `internal/update` | Checking for, downloading and installing updates |
 | `internal/report` | Crash and bug reports |

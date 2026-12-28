@@ -27,6 +27,7 @@ It builds on these open-source projects, each under its own license:
 | [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | Pairing QR codes | MIT |
 | [Piper](https://github.com/OHF-Voice/piper1-gpl) (`piper-tts`, not bundled: uv downloads it when an admin adds a natural voice) | Natural voices | GPL-3.0 |
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices) (not bundled: downloaded when chosen) | Kristin, John and Cori (public domain), Dave, Talesyntese, Thorsten and Kerstin (CC0), Ald (Unlicense), Siwis (CC BY 4.0) | As listed |
+| [shine-mp3](https://github.com/braheezy/shine-mp3) (braheezy, from [shine](https://github.com/toots/shine)) | Saving documents read aloud as MP3 files. A changed copy, with its license, in `internal/shine` | LGPL-2.0 |
 | [PDF.js](https://github.com/mozilla/pdf.js) (Mozilla), with its character maps (Adobe), JBIG2 decoder (from PDFium) and OpenJPEG decoder | Reading PDF files, in `web/static/vendor/pdfjs` with their license files | Apache-2.0; character maps BSD-3-Clause; JBIG2 BSD-3-Clause; OpenJPEG BSD-2-Clause |
 | [KaTeX](https://github.com/KaTeX/KaTeX) (Khan Academy) | Drawing math in replies, with its fonts | MIT |
 | [Jost*](https://github.com/indestructible-type/Jost) (The Jost Project Authors) and [Oleo Script](https://fonts.google.com/specimen/Oleo+Script) (Soytutype) | Lettering in the app, in `web/static/vendor/fonts` and the phone app, with their license files | OFL-1.1 |
