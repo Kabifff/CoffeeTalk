@@ -7,7 +7,8 @@ what's still to do.
 Repository: https://github.com/Kabifff/CoffeeTalk (AGPL-3.0-or-later). Owner: Kabifff (Chris,
 Saint Paul, MN). The app was called Kaffeprat before; Android package names still say
 `org.kaffeprat.*` and some JS globals say `kaffeprat…`. Leave those as they are (changing a
-package name breaks updates for installed phones).
+package name breaks updates for installed phones). Don't name anything new Kaffeprat, and don't publish
+files under that name, unless the owner asks for it.
 
 ---
 
@@ -72,6 +73,9 @@ Goals the owner has set (keep to them):
   only makes test builds; it never publishes a release. A release sets its version in
   `android/version.properties` in a commit that only its tag holds, not `main`
   (`.github/scripts/tag-release.sh`); F-Droid builds from the tags.
+- **Release files:** one each for the Windows installer, the portable zip, the phone and the watch, plus
+  `SHA256SUMS.txt`; the build stops if there's anything else. Keep the version number in their names: the
+  updaters in installed copies only look for names that have it.
 - **F-Droid edition** (`-Pkp.fdroid=true`, recipe in `store/fdroid/`): keep anything that uses Google
   Play services or installs updates in `android/app/src/github` and `android/app/github.gradle`,
   with a stand-in of the same name in `android/app/src/fdroid`. The programs in the APK are built
