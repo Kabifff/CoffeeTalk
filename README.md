@@ -410,6 +410,16 @@ Press **🩺 Troubleshoot** (at the top of Tool servers, or on one server's card
 
 Updates come from this page's [Releases](https://github.com/Kabifff/CoffeeTalk/releases). Nothing happens by itself until you say so: the first time an admin opens CoffeeTalk it asks whether to keep itself up to date. Only official releases are offered, never test builds. Android also checks that every update is signed with the same key as the app you have.
 
+### Moving from 0.7.0 or older on a phone or watch
+
+The Android apps have a new ID, so Android sees them as new apps: version 0.7.0 and older can't update to them. Do this once, on the phone and the watch together. After that, updates work as before.
+
+1. **If you chat with models on the phone itself:** in the old app, make a backup with **Settings → Backup and import → Download to this device**. Removing the old app deletes the chats kept on the phone. Chats on your computer aren't affected.
+2. Install the new phone app from [Releases](https://github.com/Kabifff/CoffeeTalk/releases/latest). It goes in beside the old one.
+3. Link your computers again in the new app. If you made a backup, bring it back with **Settings → Backup and import → Choose a file…**, and check that your chats are there. Downloaded models aren't in the backup, so download those again.
+4. Remove the old app from the phone.
+5. On the watch, remove the old app, install the new one ([Galaxy Watch](#galaxy-watch)), and set it up again from the phone.
+
 <details>
 <summary><b>How updates work on each device</b> · Windows, Android, Galaxy Watch, Linux and macOS</summary>
 
@@ -542,7 +552,7 @@ GitHub Actions builds the Windows installer, the portable zip and both APKs on e
 
 ### F-Droid
 
-The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.kaffeprat.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source. F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`; without it, the wake word runs on `web/static/onnx-lite.js` (a small model runner in plain JavaScript, with the same results) and PDF.js reads JPEG 2000 and JBIG2 pictures with its JavaScript decoders, so the F-Droid edition does everything the phone app does, apart from the watch. See `store/RELEASING.md` for submitting to F-Droid.
+The phone app has an F-Droid edition, built with `-Pkp.fdroid=true` from the recipe in `store/fdroid/org.coffeetalk.app.yml`. It's the same app without the two parts F-Droid doesn't allow: the watch link (it needs Google Play services, so the Wear OS app isn't on F-Droid) and self-updates (F-Droid delivers updates). Everything it runs is built from source. F-Droid's build leaves out the prebuilt WebAssembly in `web/static/vendor`; without it, the wake word runs on `web/static/onnx-lite.js` (a small model runner in plain JavaScript, with the same results) and PDF.js reads JPEG 2000 and JBIG2 pictures with its JavaScript decoders, so the F-Droid edition does everything the phone app does, apart from the watch. See `store/RELEASING.md` for submitting to F-Droid.
 
 The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (see the notes at the top of that file).
 

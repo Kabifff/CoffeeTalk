@@ -5,9 +5,12 @@ project, how it's put together, the rules the code follows, what was changed mos
 what's still to do.
 
 Repository: https://github.com/Kabifff/CoffeeTalk (AGPL-3.0-or-later). Owner: Kabifff (Chris,
-Saint Paul, MN). The app was called Kaffeprat before; Android package names still say
-`org.kaffeprat.*` and some JS globals say `kaffeprat…`. Leave those as they are (changing a
-package name breaks updates for installed phones). Don't name anything new Kaffeprat, and don't publish
+Saint Paul, MN). The app was called Kaffeprat before. The phone and watch apps' ID is
+`org.coffeetalk.app` (`org.kaffeprat.app` up to 0.7.0). Never change it again, and keep it the same in
+both: another ID is another app to Android, so installed copies can't update to it, and the phone and
+watch only link when their IDs match. The Kotlin packages still say `org.kaffeprat.*`, and some JS
+globals, headers and links say `kaffeprat…`. Leave those as they are: phones, watches and computers on
+different versions use them to talk to each other. Don't name anything new Kaffeprat, and don't publish
 files under that name, unless the owner asks for it.
 
 ---

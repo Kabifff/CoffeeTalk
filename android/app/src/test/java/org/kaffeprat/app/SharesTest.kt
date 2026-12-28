@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
-package org.kaffeprat.app
+package org.coffeetalk.app
 
 import android.app.Application
 import android.content.Context
@@ -44,7 +44,7 @@ class SharesTest {
         assertNull(Shares.read(ctx, Intent(Intent.ACTION_MAIN)))
         assertNull(Shares.read(ctx, text("  ")))
         // Another app can't have CoffeeTalk read its own files, or a path.
-        for (u in listOf("file:///data/data/org.kaffeprat.app/shared_prefs/kaffeprat.xml", "content://${ctx.packageName}.files/a", "content://0@${ctx.packageName}/a")) {
+        for (u in listOf("file:///data/data/org.coffeetalk.app/shared_prefs/kaffeprat.xml", "content://${ctx.packageName}.files/a", "content://0@${ctx.packageName}/a")) {
             assertNull(u, Shares.read(ctx, Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, Uri.parse(u))))
         }
     }

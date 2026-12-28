@@ -255,7 +255,7 @@ jobs:
             cp wear/build/outputs/apk/debug/wear-debug.apk "../dist/CoffeeTalk-$KP_VERSION-wear-os-test.apk"
           fi
       - name: Check the F-Droid edition
-        # The build F-Droid makes from store/fdroid/org.kaffeprat.app.yml: the same steps, unsigned,
+        # The build F-Droid makes from store/fdroid/org.coffeetalk.app.yml: the same steps, unsigned,
         # without the files its recipe deletes. Last in this job, as it deletes them here too.
         working-directory: android
         run: |
@@ -320,6 +320,7 @@ jobs:
           **Windows:** download `CoffeeTalk-Setup-…exe` (installer) or `CoffeeTalk-Portable-…zip` (no install; runs from any folder or USB stick).
           **Android:** download the `…-android.apk` on your phone and open it.
           **Galaxy Watch / Wear OS:** install the `…-wear-os.apk` on your watch (see the README for the steps).
+          **Phone or watch app 0.7.0 or older?** It can't update to this version by itself: install this one once by hand on both, then remove the old app. [Do these steps first](https://github.com/Kabifff/CoffeeTalk#moving-from-070-or-older-on-a-phone-or-watch), so you don't lose chats kept on the phone.
           Already have CoffeeTalk? It updates itself (Settings → Updates on the computer, the Updates card on the phone).
           Free and open source (AGPL-3.0). No ads, no accounts with outside companies, no payments.
 
