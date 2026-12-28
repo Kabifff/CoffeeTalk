@@ -108,7 +108,10 @@ jobs:
           go-version-file: go.mod
       - name: Windows-only tests
         shell: bash
-        run: go test -v ./internal/proc/ ./internal/anywhere/
+        run: mkdir -p shots && KP_SHOTS="$(cygpath -w "$PWD/shots")" go test -v ./internal/proc/ ./internal/anywhere/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
       - name: Icon and version details
         shell: bash
         run: |
