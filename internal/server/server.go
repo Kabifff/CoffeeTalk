@@ -64,6 +64,7 @@ type Server struct {
 	jobs        replyJobs
 	asks        askResults
 	recordings  recordings // being turned into text
+	study       studyJobs  // flashcards being written
 	kbs         knowledgeCache
 	learn       learner         // things to remember about people (memory.go)
 	downloads   downloadTickets // backups about to be downloaded
@@ -190,6 +191,18 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/knowledge/{id}/docs/{doc}", s.user(s.handleDeleteKnowledgeDoc))
 	m.HandleFunc("POST /api/knowledge/{id}/embed", s.user(s.handleEmbedKnowledge))
 	m.HandleFunc("GET /api/knowledge/{id}/search", s.user(s.handleSearchKnowledge))
+	// Flashcards and quizzes
+	m.HandleFunc("GET /api/study", s.user(s.handleDecks))
+	m.HandleFunc("POST /api/study", s.user(s.handleNewDeck))
+	m.HandleFunc("GET /api/study/{id}", s.user(s.handleDeck))
+	m.HandleFunc("PATCH /api/study/{id}", s.user(s.handleRenameDeck))
+	m.HandleFunc("DELETE /api/study/{id}", s.user(s.handleDeleteDeck))
+	m.HandleFunc("POST /api/study/{id}/more", s.user(s.handleMoreCards))
+	m.HandleFunc("POST /api/study/{id}/stop", s.user(s.handleStopCards))
+	m.HandleFunc("POST /api/study/{id}/cards", s.user(s.handleSaveStudyCard))
+	m.HandleFunc("PUT /api/study/{id}/cards/{card}", s.user(s.handleSaveStudyCard))
+	m.HandleFunc("DELETE /api/study/{id}/cards/{card}", s.user(s.handleDeleteStudyCard))
+	m.HandleFunc("POST /api/study/{id}/cards/{card}/answer", s.user(s.handleStudyAnswer))
 	// Models (everyone can see and use; admins install and remove)
 	m.HandleFunc("GET /api/models", s.user(s.handleListModels))
 	m.HandleFunc("GET /api/catalog", s.user(s.handleCatalog))

@@ -141,6 +141,10 @@ func fakeLlama() {
 			fakeLearn(w, r, question)
 			return
 		}
+		if p := req.Messages[0]["content"]; p == cardsPrompt || p == checkPrompt {
+			fakeStudy(w, r, question)
+			return
+		}
 		if strings.HasPrefix(question, "count") {
 			fakeCount(w, r, req.Messages, req.Max)
 			return
