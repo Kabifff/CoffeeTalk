@@ -70,3 +70,22 @@ test('scheduled refreshes never overlap and resume after completion', async () =
   finish();
   await last;
 });
+
+test('a stalled background model poll releases its slot after abort', async () => {
+  const code = src.slice(src.indexOf('  let modelPolling'), src.indexOf('  function modelsShown'));
+  let expire, calls = 0, renders = 0;
+  const poll = Function('state','document','refreshModels','modelsShown','setTimeout','clearTimeout',
+    'offlineNote','checking',code+'; return pollModels;')(
+    {models:[{loading:true}]}, {getElementById:()=>true,querySelector:()=>true},
+    signal => {
+      if (++calls === 1) return new Promise(resolve => signal.addEventListener('abort',resolve));
+    }, () => renders++, fn => { expire = fn; }, () => {}, null, null);
+  const first = poll(false);
+  await poll(false);
+  assert.equal(calls,1);
+  expire();
+  await first;
+  await poll(false);
+  assert.equal(calls,2);
+  assert.equal(renders,1);
+});

@@ -170,10 +170,11 @@
   class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; this.fromServer = true; } }
   // Each open page names itself, so live updates about what it did itself can be skipped.
   const clientId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
-  async function api(method, path, body) {
+  async function api(method, path, body, signal) {
     const opt = { method, headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId }, credentials: 'same-origin' };
     if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     let res;
+    if (signal) opt.signal = signal;
     try {
       res = await fetch(path, opt);
     } catch (e) {
@@ -450,9 +451,10 @@
     state.chats = chats; state.projects = projects; renderChatList();
   }
   let modelsAsked = 0, modelsGot = 0;
-  async function refreshModels() {
+  async function refreshModels(signal) {
     const n = ++modelsAsked;
-    const m = await api('GET', '/api/models');
+    const m = await api('GET', '/api/models', undefined, signal);
+    if (signal?.aborted) return;
     if (n < modelsGot) return; // a later answer came first
     modelsGot = n;
     state.models = m.models; state.defaultModel = m.default;
@@ -1116,12 +1118,17 @@
     if (!force && ((!document.querySelector('.model-bar') && !mine) || (document.hidden && !loading))) return;
     if (!force && !loading && (modelPollTick++ % 5)) return;
     if (!force && (modelPolling || offlineNote || checking)) return;
-    if (!force) modelPolling = true;
+    const controller = force ? null : new AbortController();
+    if (controller) modelPolling = true;
+    const timeout = controller && setTimeout(() => controller.abort(), 15000);
     try {
-      await refreshModels();
-      modelsShown();
+      await refreshModels(controller?.signal);
+      if (!controller?.signal.aborted) modelsShown();
     } finally {
-      if (!force) modelPolling = false;
+      if (controller) {
+        clearTimeout(timeout);
+        modelPolling = false;
+      }
     }
   }
   function modelsShown() {
