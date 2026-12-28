@@ -134,23 +134,37 @@
   // When CoffeeTalk can't be reached (it's restarting, updating, or was stopped), one notice says
   // so instead of a "Failed to fetch" from every part of the page, and it goes away by itself when
   // CoffeeTalk answers again. A CoffeeTalk that started again meanwhile reloads the page.
-  let offlineNote = null;
+  let offlineNote = null, checking = null;
   function connectionLost() {
-    if (offlineNote) return;
-    offlineNote = h('div', { class: 'toast err' }, tr('Can’t reach CoffeeTalk. Trying again…'));
-    $('#toasts').append(offlineNote);
-    const boot = state.status && state.status.boot;
-    const t = setInterval(async () => {
+    if (checking) return checking;
+    if (offlineNote) return Promise.resolve(true);
+    const bootId = state.status && state.status.boot;
+    async function probe() {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
       try {
-        const res = await fetch('api/status', { credentials: 'same-origin', cache: 'no-store' });
-        if (!res.ok) return;
-        const st = await res.json();
-        clearInterval(t);
-        if (boot && st.boot && st.boot !== boot) { location.reload(); return; }
-        offlineNote.remove();
-        offlineNote = null;
-      } catch (_) { /* still away */ }
-    }, 2000);
+        const res = await fetch('/api/status', {
+          credentials: 'same-origin', cache: 'no-store', signal: controller.signal
+        });
+        if (res.ok) {
+          const st = await res.json();
+          if (bootId && st.boot && st.boot !== bootId) location.reload();
+          offlineNote?.remove();
+          offlineNote = null;
+          return false;
+        }
+      } catch (_) { /* status unavailable */ }
+      finally { clearTimeout(timeout); }
+      if (!offlineNote) {
+        offlineNote = h('div', { class: 'toast err' }, tr('Can’t reach CoffeeTalk. Trying again…'));
+        $('#toasts').append(offlineNote);
+      }
+      // Schedule only after completion, even if the server is slow.
+      setTimeout(probe, 2000);
+      return true;
+    }
+    checking = probe().finally(() => { checking = null; });
+    return checking;
   }
 
   class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; this.fromServer = true; } }
@@ -164,8 +178,8 @@
       res = await fetch(path, opt);
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
-      connectionLost();
-      e.offline = true;
+      // Never replay a write whose outcome is unknown.
+      e.offline = await connectionLost();
       throw e;
     }
     let data = null;
@@ -360,7 +374,16 @@
     pics: null, picture: null, // making pictures: what the computer can do, and the choices while it's on
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
-  const every = (ms, fn) => { fn(); state.timers.push(setInterval(fn, ms)); };
+  const every = (ms, fn) => {
+    let busy = false;
+    const tick = async () => {
+      if (busy || offlineNote || checking) return;
+      busy = true;
+      try { await fn(); } finally { busy = false; }
+    };
+    state.timers.push(setInterval(tick, ms));
+    tick();
+  };
 
   // ---------- start ----------
   async function boot() {
@@ -1086,14 +1109,20 @@
   // seconds, and otherwise every 10 in case the live connection is down. While the page is hidden
   // (minimized, say) a load is still followed, so its progress doesn't look stuck; anything else
   // waits until it's back.
-  let modelPollTick = 0, modelsSig = '';
+  let modelPolling = false, modelPollTick = 0, modelsSig = '';
   async function pollModels(force) {
     const mine = document.getElementById('my-models');
     const loading = state.models.some((m) => m.loading);
     if (!force && ((!document.querySelector('.model-bar') && !mine) || (document.hidden && !loading))) return;
     if (!force && !loading && (modelPollTick++ % 5)) return;
-    await refreshModels();
-    modelsShown();
+    if (!force && (modelPolling || offlineNote || checking)) return;
+    if (!force) modelPolling = true;
+    try {
+      await refreshModels();
+      modelsShown();
+    } finally {
+      if (!force) modelPolling = false;
+    }
   }
   function modelsShown() {
     drawModelState();

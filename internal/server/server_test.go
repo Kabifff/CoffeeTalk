@@ -893,6 +893,8 @@ func TestReports(t *testing.T) {
 }
 
 func TestMoveData(t *testing.T) {
+	config.IsolateFoldersForTest(t)
+	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	h := newHarness(t)
@@ -968,6 +970,8 @@ func TestMoveData(t *testing.T) {
 }
 
 func TestFolders(t *testing.T) {
+	config.IsolateFoldersForTest(t)
+	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	h := newHarness(t)
