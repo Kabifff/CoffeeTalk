@@ -207,7 +207,7 @@
           'For something longer, press the shortcut quickly instead of holding it. CoffeeTalk listens until you press it again, for up to 5 minutes. **Esc** stops without writing anything.',
           'Say “new paragraph” to start one. That, and leaving out “um”, needs a chat model that’s already loaded.'], 'speech to text talk type voice typing wispr'),
         s('Fix or reword text in any app', [
-          ol('Select the text.', 'Press **Ctrl+Alt+R**.', 'Pick **Fix spelling and grammar**, **Friendlier**, **More formal** or **Shorter**, with the mouse or the underlined letter.'),
+          ol('Select the text.', 'Press **Ctrl+Alt+R**.', 'Pick **Fix spelling and grammar**, **Friendlier**, **More formal** or **Shorter**, with the mouse, or by pressing F, R, M or S.'),
           'The new text takes the place of the old. **Ctrl+Z** brings the old text back in most programs. Read it before you send it: a small model can get things wrong.',
           'Bold, links and other formatting inside the selection are lost. If no model is loaded, the first time takes as long as loading one.'], 'grammar spelling correct rewrite friendlier formal shorter grammarly'),
         s('If the words don’t appear', [
