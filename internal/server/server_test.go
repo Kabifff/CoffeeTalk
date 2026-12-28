@@ -154,6 +154,10 @@ func fakeLlama() {
 			fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", b)
 			return
 		}
+		if p, _ := req.Messages[0]["content"].(string); p == tidyPrompt || strings.HasPrefix(p, editRules) {
+			fakeEdit(w, question)
+			return
+		}
 		if strings.HasPrefix(question, "count") {
 			fakeCount(w, r, req.Messages, req.Max)
 			return
@@ -273,6 +277,12 @@ func fakeWhisper() {
 			// What a recording's piece says is in its sound (see TestRecording).
 			_, said, _ := strings.Cut(string(b), "said:")
 			json.NewEncoder(w).Encode(map[string]any{"language": "english", "segments": []any{map[string]any{"start": 0.5, "end": 3.0, "text": " " + said}}})
+			return
+		}
+		f, _, _ := r.FormFile("file")
+		b, _ := io.ReadAll(f)
+		if _, said, ok := strings.Cut(string(b), "said:"); ok {
+			json.NewEncoder(w).Encode(map[string]string{"text": said})
 			return
 		}
 		w.Write([]byte(`{"text":" [BLANK_AUDIO] what time is it in Saint Paul"}`))
@@ -906,6 +916,8 @@ func TestReports(t *testing.T) {
 }
 
 func TestMoveData(t *testing.T) {
+	config.IsolateFoldersForTest(t)
+	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	h := newHarness(t)
@@ -981,6 +993,8 @@ func TestMoveData(t *testing.T) {
 }
 
 func TestFolders(t *testing.T) {
+	config.IsolateFoldersForTest(t)
+	t.Setenv("APPDATA", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("HOME", t.TempDir())
 	h := newHarness(t)
