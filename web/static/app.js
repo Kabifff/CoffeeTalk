@@ -4519,6 +4519,7 @@
     kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
     if (u.isAdmin) {
       kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
+      if (state.status.otherApps) kids.push(sectionTitle('Dictate and rewrite in other apps'), h('div', { id: 'anywhere-box' }));
       if (!state.status.mobile) kids.push(sectionTitle('Pictures'), h('div', { id: 'pictures-box' }));
       if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
       kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
@@ -4537,11 +4538,74 @@
     safe(drawBackup)();
     if (u.isAdmin) {
       drawEngine(); drawUsers(); drawGeneral();
+      if (state.status.otherApps) safe(drawAnywhere)();
       every(2000, safe(drawUpdates));
       if (!state.status.mobile) { every(2000, safe(drawStorage)); every(2000, safe(drawPictures)); }
       every(2000, safe(drawEngineProgress));
       every(2500, safe(drawRemote));
     }
+  }
+  // Settings → Dictate and rewrite in other apps (the Windows app; see internal/anywhere).
+  async function drawAnywhere() {
+    const box = $('#anywhere-box');
+    if (!box) return;
+    const show = (r) => {
+      const v = r.settings;
+      const save = (change) => safe(async () => {
+        try { show(await api('PUT', '/api/anywhere', change)); toast('Saved', 'good'); } catch (e) { show(r); throw e; }
+      })();
+      const flip = (key, label) => {
+        const c = h('input', { type: 'checkbox', checked: v[key] });
+        c.addEventListener('change', () => save({ [key]: c.checked }));
+        return h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, c, label);
+      };
+      const row = (key, label, hint) => [field(label, shortcutButton(v[key], label, (keys) => save({ [key]: keys })), hint),
+        r.problems[key] ? h('p', { class: 'error-text' }, r.problems[key]) : null];
+      box.replaceChildren(h('div', { class: 'card' },
+        flip('on', 'Use CoffeeTalk in other apps on this computer'),
+        h('p', { class: 'hint' }, 'Talk instead of typing, or have text corrected, in any Windows program. It all happens on this computer, and nothing is saved. The microphone is only on while you dictate.'),
+        v.on ? [
+          !r.voice ? h('p', { class: 'callout' }, 'Dictating needs a speech model. Download one under Voice, on this page.') : null,
+          !r.model ? h('p', { class: 'callout' }, 'Rewriting needs a model. Download one on the Models page.') : null,
+          row('dictate', 'Dictate', 'Hold it while you talk. Or press it quickly, talk, and press it again.'),
+          row('rewrite', 'Change selected text', 'Select text first. Then pick: fix it, or make it friendlier, more formal or shorter.'),
+          flip('tidy', 'Leave out “um” and false starts'),
+          h('p', { class: 'hint' }, 'A chat model does this, when one is loaded. Otherwise your words are written as you said them.'),
+        ] : null));
+    };
+    show(await api('GET', '/api/anywhere'));
+  }
+  // A button that shows a shortcut, and takes a new one from the keyboard. The names of the keys are
+  // the ones in internal/anywhere/keys.go.
+  const SHORTCUT_KEYS = { 32: 'Space', 33: 'PageUp', 34: 'PageDown', 35: 'End', 36: 'Home', 45: 'Insert', 19: 'Pause', 145: 'ScrollLock' };
+  function shortcutButton(now, label, done) {
+    const b = h('button', { class: 'btn', type: 'button' });
+    const off = h('button', { class: 'btn ghost', type: 'button', onclick: () => done('') }, 'Turn off');
+    let waiting = false;
+    const draw = () => {
+      b.textContent = waiting ? tr('Press the new shortcut…') : now || tr('No shortcut');
+      b.setAttribute('aria-label', tr(label) + ': ' + b.textContent);
+      off.hidden = waiting || !now;
+    };
+    const stop = () => { waiting = false; draw(); };
+    b.addEventListener('click', () => { waiting = true; draw(); });
+    b.addEventListener('blur', stop);
+    b.addEventListener('keydown', (e) => {
+      if (!waiting || e.key === 'Tab') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') return stop();
+      const c = e.keyCode;
+      const key = c >= 48 && c <= 57 || c >= 65 && c <= 90 ? String.fromCharCode(c) : c >= 112 && c <= 135 ? 'F' + (c - 111) : SHORTCUT_KEYS[c];
+      if (!key) return; // Ctrl and such by themselves: the rest is coming
+      const keys = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Win', key].filter(Boolean).join('+');
+      stop();
+      if (keys !== now) done(keys);
+    });
+    // Space and Enter press a button when they're let go.
+    b.addEventListener('keyup', (e) => { if (e.key === ' ') e.preventDefault(); });
+    draw();
+    return h('div', { class: 'row' }, b, off);
   }
   // Settings → Pictures: getting the picture model, and removing it.
   async function drawPictures() {

@@ -23,3 +23,6 @@ func Visible() bool { return false }
 
 // Quit has nothing to close outside Windows.
 func Quit() {}
+
+// AddTrayItem does nothing outside Windows.
+func AddTrayItem(title, tip string, click func()) (show func()) { return func() {} }

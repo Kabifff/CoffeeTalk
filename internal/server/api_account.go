@@ -32,6 +32,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		"chooseFolders": s.chooseFolders() && IsLocal(r), // the portable version's first run
 		"local":         IsLocal(r),
 		"user":          u,
+		"otherApps":     s.OtherApps != nil, // the Windows app: dictating in other programs
 	}
 	writeJSON(w, http.StatusOK, out)
 }

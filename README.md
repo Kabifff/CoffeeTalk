@@ -273,6 +273,8 @@ Tap a group to open it.
 - **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp), the wake word and natural voices (Piper) all run on your own devices.
 - **Natural voices:** replies can be read in voices recorded from real people instead of the robot voices most devices have, in English, Spanish, French, Norwegian and German, on the computer, phone and watch. A reply in another language gets a voice for that language. An admin downloads them in Settings → Voice (about 60 MB each, plus Piper itself the first time).
 - **Dictate** a message, or have a spoken back-and-forth in **talk mode**.
+- **Dictate in any Windows program:** hold a shortcut, talk, and your words appear where the cursor is, without the “um”s.
+- **Fix or reword text in any Windows program:** select it, press another shortcut, and pick **Fix spelling and grammar**, **Friendlier**, **More formal** or **Shorter**. An admin turns both on in **Settings → Dictate and rewrite in other apps**.
 - More in [Talk to it](#talk-to-it).
 
 </details>
@@ -627,6 +629,7 @@ The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (s
 | `internal/research` | Web search and page reading for research reports |
 | `internal/schedule` | When scheduled tasks run |
 | `internal/remote` | Home Wi-Fi, Tailscale and Cloudflare Tunnel access |
+| `internal/anywhere` | Dictating and rewriting in other Windows programs |
 | `internal/voice` | Speech recognition with whisper.cpp, and natural voices with Piper |
 | `internal/mcp` | MCP tool servers (programs and web addresses) |
 | `internal/update` | Checking for, downloading and installing updates |
