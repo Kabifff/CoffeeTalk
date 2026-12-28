@@ -1331,6 +1331,7 @@
     const drawAttach = () => { attachRow.replaceChildren(
       ...state.attachments.map((src, i) => h('div', { class: 'thumb' }, h('img', { src, alt: 'Attached picture' }), h('button', { 'aria-label': 'Remove picture', onclick: () => { state.attachments.splice(i, 1); drawAttach(); } }, '×'))),
       ...state.docs.map((d, i) => h('div', { class: 'doc-chip', title: d.name }, icon('file'), h('span', { class: 'doc-name' }, d.name), h('small', {}, fmtBytes(d.text.length)),
+        d.file ? h('button', { class: 'doc-translate', type: 'button', onclick: safe(() => translateDialog(d.file, () => { state.docs = state.docs.filter((x) => x !== d); drawAttach(); })) }, icon('globe'), 'Translate') : null,
         h('button', { 'aria-label': 'Remove document', onclick: () => { state.docs.splice(i, 1); drawAttach(); } }, '×')))); drawPictureButton(); };
     const submit = async () => {
       const nothing = () => !ta.value.trim() && !state.attachments.length && !state.docs.length;
@@ -1438,7 +1439,7 @@
       if (!text) { toast(tr('No text found in {0}', file.name), 'err'); return; }
       if (text.length > MAX_DOC) { text = text.slice(0, MAX_DOC); toast(tr('{0} is long, so only the first part was added.', file.name), 'err'); }
       else if (text.length > 60000) toast(tr('{0} is long. Give the model a big “Memory for conversation” in its settings, or it may not see all of it.', file.name), 'good');
-      state.docs.push({ name: file.name, text });
+      state.docs.push({ name: file.name, text, file: ext === 'docx' ? file : null });
       done();
     }).catch(() => toast(tr('Couldn’t read {0}. Try saving it as a .txt file.', file.name), 'err'));
   }
@@ -1691,6 +1692,66 @@
     kids.push(text.slice(last).replace(/^\n+/, ''));
     return kids;
   }
+  // ---------- translating a Word document ----------
+  // The computer translates it a paragraph at a time and gives the document back with its layout, in a
+  // chat of its own. The list is the same as the server's (api_translate.go).
+  const LANGS = 'ar bg ca zh-Hans zh-Hant hr cs da nl en et fi fr de el he hi hu id it ja ko lv lt nb fa pl pt-BR pt-PT ro ru sr sk sl es sv th tr uk vi';
+  function languageList() {
+    let names = null;
+    try { names = new Intl.DisplayNames([window.KPI18N?.locale || 'en'], { type: 'language' }); } catch (_) { /* codes, then */ }
+    const nice = (c) => { const n = names?.of(c) || c; return n.charAt(0).toLocaleUpperCase() + n.slice(1); };
+    return LANGS.split(' ').map((c) => [c, nice(c)]).sort((a, b) => a[1].localeCompare(b[1]));
+  }
+  async function translateDialog(file, taken) {
+    if (!chatModels().length) { toast('Download a model first, on the Models page.', 'err'); return; }
+    const mine = { no: 'nb' }[window.KPI18N?.lang] || window.KPI18N?.lang;
+    const last = localStorage.getItem('kp_translate_to') || (mine && mine !== 'en' ? mine : 'es');
+    const to = h('select', { class: 'input', translate: 'no' }, languageList().map(([c, name]) => h('option', { value: c, selected: c === last }, name)));
+    const wishes = h('textarea', { class: 'input', rows: 2, maxlength: 1000, placeholder: 'For example: write informally, and keep product names in English' });
+    const go = h('button', { class: 'btn primary' }, icon('globe'), 'Translate');
+    const d = dialog(h('h2', {}, 'Translate a document'),
+      h('p', { class: 'doc-title', translate: 'no' }, icon('file'), h('b', {}, file.name)),
+      field('Translate into', to),
+      field('Anything to keep in mind? (optional)', wishes),
+      h('p', { class: 'hint' }, 'You get a Word file that looks the same. Words inside pictures and charts aren’t translated. A long document can take a while, and you can close this page meanwhile.'),
+      h('div', { class: 'row end' }, h('button', { class: 'btn', onclick: () => d.close() }, 'Cancel'), go));
+    go.addEventListener('click', safe(async () => {
+      go.disabled = true;
+      try {
+        if (!(await okToSend())) return;
+        localStorage.setItem('kp_translate_to', to.value);
+        taken();
+        d.close();
+        const chat = await ownChat();
+        if (chat) await sendDocument(chat, file, to.value, wishes.value);
+      } finally { go.disabled = false; }
+    }));
+    to.focus();
+  }
+  async function sendDocument(chat, file, to, wishes) {
+    const form = new FormData();
+    form.append('to', to); form.append('wishes', wishes); form.append('file', file, file.name);
+    phoneReply(true);
+    try {
+      const res = await fetch('/api/chats/' + chat.id + '/translate', { method: 'POST', body: form, credentials: 'same-origin', headers: { 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId } })
+        .catch(() => { throw new Error(tr('Couldn’t send the document to CoffeeTalk.')); });
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) || {}).error || tr('Couldn’t send the document to CoffeeTalk.'));
+    } catch (e) {
+      phoneReply(false);
+      if (viewing(chat.id) && !state.messages.length) { state.docs.push({ name: file.name, text: await readDocument(file, 'docx').catch(() => ''), file }); $('.composer-wrap')?._drawAttach?.(); } // to try again
+      throw e;
+    }
+    if (viewing(chat.id)) {
+      adopted = chat.id; // it's this page's own, not another device's
+      await showChat(chat.id);
+    } else phoneReply(false);
+  }
+  // Files that belong to a message: the document, or its translation.
+  function fileCards(m, main) {
+    return (m.files || []).map((f) => h('div', { class: 'file-card' }, icon('file'),
+      h('span', { class: 'grow' }, h('b', { translate: 'no' }, f.name), h('small', {}, fmtBytes(f.size))),
+      h('button', { class: 'btn small' + (main ? ' primary' : ''), onclick: () => saveLink('/api/chats/' + state.chat.id + '/files/' + f.id) }, icon('down'), tr('Save'))));
+  }
   // ---------- recordings ----------
   // A meeting, a lecture or a voice note: this page opens the file and sends its sound (see
   // recording.js), and the computer writes it down, then a summary and a to-do list, in a chat.
@@ -1732,12 +1793,12 @@
       d.querySelector('.btn.primary').focus();
     });
     if (!choice || (choice === 'notes' && !(await okToSend()))) return;
-    const chat = await recordingChat();
+    const chat = await ownChat();
     if (chat) sendRecording(chat, file.name, rec, choice === 'notes').catch((e) => { if (!e.offline) toast(e.message, 'err'); });
   }
-  // A new chat, in the same project and with the same model as the open one. An empty chat, or a
-  // temporary one (leaving it would delete it), takes the recording itself.
-  async function recordingChat() {
+  // A chat for a recording or a document: a new one, in the same project and with the same model as the open
+  // one. An empty chat, or a temporary one (leaving it would delete it), takes it itself.
+  async function ownChat() {
     const c = state.chat;
     if (c && c.access >= 2 && !replyBusy() && (c.temporary || !state.messages.length)) return c;
     if (c) {
@@ -2301,9 +2362,9 @@
     if (m.role === 'user') {
       return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
         h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author || tr('Someone else'))),
-        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), messageBody(m.content)),
+        h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), fileCards(m), messageBody(m.content)),
         state.chat && !state.streaming ? h('div', { class: 'tools' },
-          state.chat.access >= 2 ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
+          state.chat.access >= 2 && !m.files?.length ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
           h('button', { class: 'btn ghost small', title: 'Copy', 'aria-label': 'Copy', onclick: () => copyText(m.content) }, icon('copy')),
           h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch'))) : null);
     }
@@ -2317,6 +2378,7 @@
     if (m.reasoning) bubble.append(h('details', { class: 'thinking' }, h('summary', {}, isReport(m) ? tr('🔎 How it was researched') : '💭 Thought it through'), h('div', {}, m.reasoning)));
     if (!onlyPicture) bubble.append(body);
     (m.images || []).forEach((src, i) => { if (src.startsWith('data:image/')) bubble.append(madePicture(m, src, i)); });
+    bubble.append(...fileCards(m, true));
     const srcList = sourcesList(m.sources, cited);
     if (srcList) bubble.append(srcList);
     if (tools.length) {
