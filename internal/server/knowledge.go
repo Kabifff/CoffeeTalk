@@ -463,7 +463,7 @@ func searchText(history []store.Message) string {
 	return q
 }
 
-var docBlocks = regexp.MustCompile(`(?s)<document name="[^"]*">\n.*?\n</document>\n*`)
+var docBlocks = regexp.MustCompile(`(?s)<document name="[^"]*"(?: type="recording")?>\n.*?\n</document>\n*`)
 
 // chatSources finds the passages to give with a chat's newest question, from the knowledge
 // bases it uses. A knowledge base that can't be opened or searched by meaning right now is

@@ -62,6 +62,7 @@ assert.strictEqual(first('pdf'), 'chat');
 assert.strictEqual(first('dark mode'), 'look');
 assert.strictEqual(first('WIFI'), 'phone');
 assert.strictEqual(first('microphone'), 'voice');
+assert.strictEqual(first('meeting'), 'recordings');
 assert.strictEqual(first('zzzz'), undefined);
 assert(!search(pc, 'backup').some((x) => x.section.title === 'Importing one chat'), 'a topic’s name alone isn’t a match');
 assert.strictEqual(first('cut off'), 'chat');

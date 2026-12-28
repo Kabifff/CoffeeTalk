@@ -583,6 +583,9 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
 		return nil, errors.New("there's no message to answer")
 	}
+	if transcript := notesWanted(history); transcript != "" {
+		return s.writeNotes(ctx, c, mod, transcript, emit)
+	}
 	emit(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
 	runner, err := s.ensureShowing(ctx, mod, emit)
 	if err != nil {
@@ -597,6 +600,7 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	if json.Unmarshal([]byte(c.Params), &cp) == nil && chatFormat(cp) != nil {
 		tools = nil // a reply held to a JSON shape can't stop to call tools
 	}
+	history = fitTranscripts(ctx, runner, history)
 	sources := s.chatSources(ctx, c, history, func(t string) { emit(event{Type: "status", Text: t}) })
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)

@@ -1166,6 +1166,25 @@ Object.assign(window.KP_STRINGS, {
   'Also read, not cited': ['También leídas, sin citar', 'Également lues, non citées', 'Også lest, ikke sitert', 'Auch gelesen, nicht zitiert'],
   'What the model noted from this page:': ['Lo que el modelo anotó de esta página:', 'Ce que le modèle a noté de cette page :', 'Dette noterte modellen fra siden:', 'Was das Modell zu dieser Seite notiert hat:'],
   'Open the page': ['Abrir la página', 'Ouvrir la page', 'Åpne siden', 'Seite öffnen'],
+  // Recordings and meeting notes
+  'Attach a picture, document or recording': ['Adjuntar una imagen, un documento o una grabación', 'Joindre une image, un document ou un enregistrement', 'Legg ved et bilde, dokument eller opptak', 'Bild, Dokument oder Aufnahme anhängen'],
+  'Attach pictures (for models that can see), documents (PDF, text, code, Word, OpenDocument and PowerPoint files) or a recording to write down': ['Adjunta imágenes (para modelos que ven), documentos (PDF, texto, código, Word, OpenDocument y PowerPoint) o una grabación para transcribir', 'Joignez des images (pour les modèles qui voient), des documents (PDF, texte, code, Word, OpenDocument et PowerPoint) ou un enregistrement à transcrire', 'Legg ved bilder (for modeller som kan se), dokumenter (PDF, tekst, kode, Word, OpenDocument og PowerPoint) eller et opptak som skal skrives ned', 'Hänge Bilder (für Modelle, die sehen können), Dokumente (PDF, Text, Code, Word, OpenDocument und PowerPoint) oder eine Aufnahme zum Mitschreiben an'],
+  'Transcript': ['Transcripción', 'Transcription', 'Utskrift', 'Mitschrift'],
+  'Copy the transcript': ['Copiar la transcripción', 'Copier la transcription', 'Kopier utskriften', 'Mitschrift kopieren'],
+  'Save as text': ['Guardar como texto', 'Enregistrer en texte', 'Lagre som tekst', 'Als Text speichern'],
+  '{0} min': ['{0} min', '{0} min', '{0} min', '{0} Min.'],
+  '{0} h {1} min': ['{0} h {1} min', '{0} h {1} min', '{0} t {1} min', '{0} Std. {1} Min.'],
+  '🎙️ Recordings need one more step': ['🎙️ Las grabaciones necesitan un paso más', '🎙️ Les enregistrements demandent encore une étape', '🎙️ Opptak trenger ett steg til', '🎙️ Für Aufnahmen fehlt noch ein Schritt'],
+  'Opening the recording…': ['Abriendo la grabación…', 'Ouverture de l’enregistrement…', 'Åpner opptaket…', 'Aufnahme wird geöffnet…'],
+  'CoffeeTalk writes down what was said, then a summary and a to-do list, in a chat where you can ask more about it. It all happens on your own computer.': ['CoffeeTalk escribe lo que se dijo, y después un resumen y una lista de tareas, en un chat donde puedes preguntar más. Todo ocurre en tu propia computadora.', 'CoffeeTalk écrit ce qui a été dit, puis un résumé et une liste de tâches, dans une discussion où vous pouvez en demander plus. Tout se passe sur votre propre ordinateur.', 'CoffeeTalk skriver ned det som ble sagt, og så et sammendrag og en gjøreliste, i en samtale der du kan spørre om mer. Alt skjer på din egen datamaskin.', 'CoffeeTalk schreibt auf, was gesagt wurde, dann eine Zusammenfassung und eine Aufgabenliste, in einem Chat, in dem du mehr dazu fragen kannst. Alles passiert auf deinem eigenen Computer.'],
+  'Your speech model understands English only.': ['Tu modelo de voz solo entiende inglés.', 'Votre modèle vocal ne comprend que l’anglais.', 'Talemodellen din forstår bare engelsk.', 'Dein Sprachmodell versteht nur Englisch.'],
+  'Change it': ['Cambiarlo', 'Le changer', 'Bytt den', 'Ändern'],
+  'Only the transcript': ['Solo la transcripción', 'La transcription seule', 'Bare utskriften', 'Nur die Mitschrift'],
+  'Write notes': ['Escribir notas', 'Écrire les notes', 'Skriv notater', 'Notizen schreiben'],
+  'Sending the recording. Keep CoffeeTalk open until it’s done.': ['Enviando la grabación. Deja CoffeeTalk abierto hasta que termine.', 'Envoi de l’enregistrement. Gardez CoffeeTalk ouvert jusqu’à la fin.', 'Sender opptaket. Hold CoffeeTalk åpen til det er ferdig.', 'Die Aufnahme wird gesendet. Lass CoffeeTalk offen, bis sie fertig ist.'],
+  'Couldn’t send the recording to CoffeeTalk.': ['No se pudo enviar la grabación a CoffeeTalk.', 'Impossible d’envoyer l’enregistrement à CoffeeTalk.', 'Kunne ikke sende opptaket til CoffeeTalk.', 'Die Aufnahme konnte nicht an CoffeeTalk gesendet werden.'],
+  'The whole recording is sent. You can close this page now, and the work goes on.': ['Se envió toda la grabación. Ya puedes cerrar esta página; el trabajo continúa.', 'Tout l’enregistrement est envoyé. Vous pouvez fermer cette page ; le travail continue.', 'Hele opptaket er sendt. Du kan lukke denne siden nå; arbeidet fortsetter.', 'Die ganze Aufnahme ist gesendet. Du kannst diese Seite jetzt schließen; die Arbeit geht weiter.'],
+  'Recordings and meeting notes': ['Grabaciones y notas de reuniones', 'Enregistrements et notes de réunion', 'Opptak og møtenotater', 'Aufnahmen und Besprechungsnotizen'],
 });
 Object.assign(window.KP_STRINGS, {
   // The opening cards (cards.js)

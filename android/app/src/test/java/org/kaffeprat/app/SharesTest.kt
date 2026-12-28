@@ -75,6 +75,17 @@ class SharesTest {
         assertTrue(Shares.all().isEmpty())
     }
 
+    @Test fun recordings() {
+        val memo = Uri.parse("content://recorder.app/1")
+        shadowOf(ctx.contentResolver).registerInputStream(memo, ByteArrayInputStream(ByteArray(51 * 1024 * 1024))) // more than a document may be
+        val s = prepare(Intent(Intent.ACTION_SEND).setType("audio/mp4").putExtra(Intent.EXTRA_STREAM, memo))
+        val item = s.items.single()
+        assertEquals(listOf("file", "audio/mp4", ""), listOf(item.kind, item.type, item.error))
+        assertTrue(item.name, item.name.startsWith("Recording"))
+        assertEquals(51L * 1024 * 1024, item.file!!.length())
+        Shares.done(s.id)
+    }
+
     /** One answer for each path, with a connection each. */
     private fun site(answers: Map<String, String>): ServerSocket {
         val server = ServerSocket(0)

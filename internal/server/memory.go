@@ -9,7 +9,6 @@ import (
 	"errors"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -344,9 +343,6 @@ func (s *Server) compareMemory(ctx context.Context, r *engine.Runner, userID int
 	return &list[i], got.Verdict == "known", nil
 }
 
-// documentBlock is a document attached to a message, as the page writes it (docBlock in app.js).
-var documentBlock = regexp.MustCompile(`(?s)<document name="[^"]*">\n.*?\n</document>\n*`)
-
 const (
 	learnMessages    = 8    // the newest messages read at once
 	learnMessageSize = 1500 // characters of each: longer ones are mostly pasted text
@@ -367,7 +363,7 @@ func newWords(history []store.Message, userID, from int64) string {
 			continue
 		}
 		added = false
-		text := strings.TrimSpace(documentBlock.ReplaceAllString(m.Content, ""))
+		text := strings.TrimSpace(docBlocks.ReplaceAllString(m.Content, ""))
 		if m.Role == "user" && m.UserID == userID && m.ID >= from && text != "" {
 			line := "Person: " + clip(text, learnMessageSize)
 			if asked != "" {

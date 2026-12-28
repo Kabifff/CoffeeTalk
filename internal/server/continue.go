@@ -72,7 +72,8 @@ func (s *Server) continueReply(ctx context.Context, c *store.Chat, mod *store.Mo
 	if err != nil {
 		return nil, err
 	}
-	am := &history[len(history)-1]
+	last := history[len(history)-1]
+	am := &last
 	emit(event{Type: "status", Text: "Waking up " + mod.Name + "…"})
 	runner, err := s.ensureShowing(ctx, mod, emit)
 	if err != nil {
@@ -84,7 +85,7 @@ func (s *Server) continueReply(ctx context.Context, c *store.Chat, mod *store.Mo
 	defer s.Eng.Use(runner)()
 
 	// The question with what the reply was based on, then the reply so far as the last message.
-	body := s.buildRequest(c, mod, history[:len(history)-1], false, false)
+	body := s.buildRequest(c, mod, fitTranscripts(ctx, runner, history[:len(history)-1]), false, false)
 	msgs, _ := body["messages"].([]map[string]any)
 	msgs = s.withMemory(msgs, c, o.User, runner)
 	if am.Cut != store.CutFull || !fromWeb(am.Sources) { // notes from many pages leave no room either

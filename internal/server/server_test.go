@@ -93,7 +93,11 @@ func fakeLlama() {
 		json.NewEncoder(w).Encode(map[string]any{"data": data})
 	})
 	mux.HandleFunc("/props", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"default_generation_settings":{"n_ctx":` + strconv.Itoa(fakeContext) + `}}`))
+		room := fakeContext
+		if strings.HasPrefix(filepath.Base(*modelFile), "roomy") {
+			room = 4096
+		}
+		w.Write([]byte(`{"default_generation_settings":{"n_ctx":` + strconv.Itoa(room) + `}}`))
 	})
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -110,6 +114,17 @@ func fakeLlama() {
 		lastMsg := req.Messages[len(req.Messages)-1]
 		last := fmt.Sprint(lastMsg["content"])
 		reply := "You said: " + last
+		if strings.HasPrefix(last, "Here is ") { // notes on a recording; see TestRecording
+			about, _, _ := strings.Cut(strings.TrimPrefix(last, "Here is "), ".")
+			switch {
+			case strings.Contains(last, "Make a to-do list"):
+				reply = "## To-do\n- **Task** from " + about + "\n- Nothing to do came up"
+			case strings.HasPrefix(about, "part "):
+				reply = "- Read " + about
+			case strings.Contains(last, "Make one to-do list"):
+				reply = "- **All the tasks** " + strconv.Itoa(strings.Count(last, "**Task**"))
+			}
+		}
 		// Exercise templates that return thinking or tool calls but no answer.
 		var question string
 		for _, msg := range req.Messages {
@@ -237,6 +252,14 @@ func fakeWhisper() {
 	mux.HandleFunc("/inference", func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseMultipartForm(1 << 20); err != nil || r.MultipartForm.File["file"] == nil {
 			http.Error(w, "no file", 400)
+			return
+		}
+		if r.FormValue("response_format") == "verbose_json" {
+			f, _, _ := r.FormFile("file")
+			b, _ := io.ReadAll(f)
+			// What a recording's piece says is in its sound (see TestRecording).
+			_, said, _ := strings.Cut(string(b), "said:")
+			json.NewEncoder(w).Encode(map[string]any{"language": "english", "segments": []any{map[string]any{"start": 0.5, "end": 3.0, "text": " " + said}}})
 			return
 		}
 		w.Write([]byte(`{"text":" [BLANK_AUDIO] what time is it in Saint Paul"}`))

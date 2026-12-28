@@ -769,3 +769,10 @@ dialog.help .help-head h2 { margin: 0; }
 .memory-note { display: inline-flex; align-items: flex-start; gap: .45em; margin: .3em .3em 0; font-size: .82rem; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
 .memory-note:hover { text-decoration: underline; }
 .memory-note svg { width: 1.1em; height: 1.1em; flex: none; margin-top: .15em; }
+
+/* ---------- recordings ---------- */
+.doc-card .doc-tools { padding: .5em .7em .7em; }
+.msg.user .doc-card .doc-tools .btn { color: var(--ink); }
+.toast.sending { background: var(--accent-deep); color: var(--on-accent); display: grid; gap: .5em; }
+.toast.sending .progress { height: 6px; background: transparent; box-shadow: inset 0 0 0 1px currentColor; }
+.toast.sending .progress > i { --fill: currentColor; }
