@@ -5,13 +5,15 @@ project, how it's put together, the rules the code follows, what was changed mos
 what's still to do.
 
 Repository: https://github.com/Kabifff/CoffeeTalk (AGPL-3.0-or-later). Owner: Kabifff (Chris,
-Saint Paul, MN). The app was called Kaffeprat before. The phone and watch apps' ID is
-`org.coffeetalk.app` (`org.kaffeprat.app` up to 0.7.0). Never change it again, and keep it the same in
-both: another ID is another app to Android, so installed copies can't update to it, and the phone and
-watch only link when their IDs match. The Kotlin packages still say `org.kaffeprat.*`, and some JS
-globals, headers and links say `kaffeprat…`. Leave those as they are: phones, watches and computers on
-different versions use them to talk to each other. Don't name anything new Kaffeprat, and don't publish
-files under that name, unless the owner asks for it.
+Saint Paul, MN). The phone and watch apps' ID is `org.coffeetalk.app`. Never change it, and keep it
+the same in both: another ID is another app to Android, so installed copies can't update to it, and the
+phone and watch only link when their IDs match. The Kotlin packages are `org.coffeetalk.*`.
+
+Some JS globals, request headers, link and watch paths, encryption labels, saved-settings names and the
+report relay's address still use the app's first name (see `internal/config/legacy.go`). Leave those as
+they are: phones, watches and computers on different versions use them to talk to each other, and saved
+chats can't be opened without the encryption labels. Don't use that name for files, in documentation or
+for anything new, unless the owner asks for it.
 
 ---
 
@@ -352,7 +354,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   last computer used and puts what was shared in a new chat, or in the message box when something is already
   waiting there. The person still writes and sends the message.
 - `Shares.kt` copies and reads it at once, then keeps it until a page takes it: `shareReady()` from
-  the page → `kaffepratShared({id, items})` → the page fetches `/kaffeprat-shared/<id>/<n>` (answered
+  the page → the app hands the page `{id, items}` → the page fetches each item from `Shares.PATH` (answered
   by the app, never asked of the computer) → `shareDone(id)`. The start screen shows what's waiting.
 - The phone reads shared web pages itself, so there's no address-fetching route on the computer to
   misuse. `web/static/share.js` picks the words out of the HTML. Pages that need signing in, or are
@@ -388,7 +390,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Addresses like `#/settings/updates` or `#/account/two-step` go to that part of the page
   (`goToSection()`, by the start of the section's title).
 - The Android start screen has its own short help in `start.html`. The back button asks
-  `kaffepratBack()` there too, and closes the app only when that says false.
+  the page there too (see `MainActivity.kt`), and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).
 
 ### 5.5h Research reports
@@ -461,7 +463,7 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   `cards` event. Backups include them.
 - Which cards are on screen is kept in each browser (`kp_cards_<user id>`).
 - "Every time CoffeeTalk opens" means the page loading, the window coming back from the tray (`show()`
-  in `desktop_windows.go` calls `kaffepratOpened()`), or coming back after more than 5 minutes away
+  in `desktop_windows.go` tells the page), or coming back after more than 5 minutes away
   (`catchUp()`).
 - `cardsDialog()` in app.js saves each change as it's made. Card colors are names of the variables in
   `styles.css`, so they follow the look.

@@ -20,7 +20,7 @@ val appVersionCode = rootProject.extra["appVersionCode"] as Int
 val fdroid = providers.gradleProperty("kp.fdroid").orNull == "true"
 
 android {
-    namespace = "org.kaffeprat.app"
+    namespace = "org.coffeetalk.app"
     compileSdk = 36
 
     defaultConfig {

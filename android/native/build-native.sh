@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Kabifff and the CoffeeTalk contributors
 #
 # Builds the programs the Android app runs, from source, into app/src/main/jniLibs/arm64-v8a:
-#   libkaffeprat.so       the CoffeeTalk server (Go)
+#   libcoffeetalk.so      the CoffeeTalk server (Go)
 #   libllama_server.so    llama.cpp's server, with the lib*.so files it loads (one CPU library per
 #                         generation of ARM processor; llama.cpp picks the best one at run time)
 #   libwhisper_server.so  whisper.cpp's server, for speech recognition
@@ -86,7 +86,7 @@ if wants go; then
   echo "Building the CoffeeTalk server $v (Go)"
   (cd "$root" && CGO_ENABLED=0 GOOS=android GOARCH=arm64 go build -tags notailscale -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid= -X github.com/Kabifff/CoffeeTalk/internal/config.Version=$v" \
-    -o "$out/libkaffeprat.so" ./cmd/coffeetalk)
+    -o "$out/libcoffeetalk.so" ./cmd/coffeetalk)
 fi
 
 if wants llama || wants whisper; then

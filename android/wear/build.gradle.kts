@@ -15,7 +15,7 @@ val appVersion = rootProject.extra["appVersion"] as String
 val appVersionCode = rootProject.extra["appVersionCode"] as Int
 
 android {
-    namespace = "org.kaffeprat.wear"
+    namespace = "org.coffeetalk.wear"
     compileSdk = 36
     defaultConfig {
         applicationId = "org.coffeetalk.app"
