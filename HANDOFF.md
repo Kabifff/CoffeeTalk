@@ -562,7 +562,10 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
 - Files belong to messages (`internal/store/files.go`, table `message_files`), encrypted with the chat's key,
   and go when the message does. They're in backups, JSON exports and branches. `Data` is only filled in when asked for.
 - Chat models can't see such a document later in the chat; `unseenFile` tells them so.
-- Tests: `docx_test.go`, `translate_test.go`. TESTED
+- Tests: `docx_test.go`, `translate_test.go`. `DOCX_IN=a.docx DOCX_OUT=b.docx go test -run TestRealFile ./internal/docx`
+  puts a real file through it in capitals. Tried on Linux with Gemma 3 4B on the processor: a two-page guide into Spanish and
+  Arabic, opened in LibreOffice. Small models sometimes choose odd words. Not tried: Word itself, the Windows app, a real
+  graphics card or phone, and long documents.
 
 ### 5.6 Home Wi-Fi gives phones the real network address
 - A computer with WSL, Hyper-V or a VPN has several private addresses, and the first one in number

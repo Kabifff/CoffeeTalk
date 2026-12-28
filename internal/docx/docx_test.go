@@ -198,6 +198,14 @@ func TestRightToLeft(t *testing.T) {
 	}
 }
 
+func TestRightToLeftNumbers(t *testing.T) {
+	d := open(t, `<w:p/><w:p><w:r><w:t>8:00–10:00</w:t></w:r></w:p>`, Language{Tag: "ar-SA", RTL: true})
+	want := `<w:p/><w:p><w:pPr><w:bidi/></w:pPr><w:r><w:t>8:00–10:00</w:t></w:r></w:p>`
+	if got := saved(t, d, "word/document.xml"); got != want {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestNotWord(t *testing.T) {
 	if _, err := Open([]byte("hello"), spanish); !errors.Is(err, ErrNotWord) {
 		t.Error(err)

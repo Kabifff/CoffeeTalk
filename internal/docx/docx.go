@@ -137,7 +137,11 @@ func (d *Doc) find(n *node) {
 	n.each(func(k *node) bool {
 		switch k.name {
 		case "w:p":
+			had := len(d.Passages)
 			d.paragraph(k)
+			if len(d.Passages) == had && d.lang.RTL && len(k.kids) > 0 {
+				(&paragraph{p: k}).direction(d.lang) // nothing to translate, such as a time in a table
+			}
 		case "w:tblPr":
 			// The first column goes on the right.
 			k.kids = without(k.kids, "w:bidiVisual")
