@@ -87,7 +87,10 @@ type Manager struct {
 	handler   http.Handler
 	localPort int
 
-	mu       sync.Mutex
+	tsApply sync.Mutex // held while Tailscale starts or stops; taken before mu
+	startTS func(dir, hostname, authKey string, handler http.Handler) (tsRunner, error)
+
+	mu       sync.Mutex // never held while waiting for the network
 	ts       tsRunner
 	tsStatus TSStatus
 	cf       *exec.Cmd
@@ -109,7 +112,7 @@ type lanListener struct {
 
 // New makes a remote-access manager. handler is the CoffeeTalk web app.
 func New(st *store.Store, dataDir, toolsDir string, handler http.Handler, localPort int) *Manager {
-	return &Manager{st: st, dataDir: dataDir, toolsDir: toolsDir, handler: handler, localPort: localPort, addrs: lanAddrs}
+	return &Manager{st: st, dataDir: dataDir, toolsDir: toolsDir, handler: handler, localPort: localPort, addrs: lanAddrs, startTS: startTailscale}
 }
 
 // Apply starts or stops each method to match the settings.
@@ -123,17 +126,18 @@ func (m *Manager) Apply() {
 // Stop shuts everything down.
 func (m *Manager) Stop() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.lanWatch != nil && !m.stopped {
 		close(m.lanWatch)
 	}
 	m.stopped = true
-	if m.ts != nil {
-		m.ts.Close()
-		m.ts = nil
-	}
+	r := m.ts
+	m.ts = nil
 	m.stopCFLocked()
 	m.stopLANLocked()
+	m.mu.Unlock()
+	if r != nil {
+		r.Close()
+	}
 }
 
 // Status reports both methods.
@@ -193,35 +197,55 @@ type tsRunner interface {
 	Status(ctx context.Context) (TSStatus, error)
 }
 
-// ApplyTailscale starts or stops Tailscale to match the settings.
+// ApplyTailscale starts or stops Tailscale to match the settings. Both can take long, so m.mu isn't
+// held meanwhile: the settings page, the home network and quitting need it.
 func (m *Manager) ApplyTailscale() {
-	want := m.st.GetSetting("remote.tailscale.enabled", "") == "1"
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if !want {
-		if m.ts != nil {
-			m.ts.Close()
-			m.ts = nil
-		}
-		m.tsStatus = TSStatus{State: "Stopped"}
+	m.tsApply.Lock()
+	defer m.tsApply.Unlock()
+	if m.st.GetSetting("remote.tailscale.enabled", "") != "1" {
+		m.closeTailscale()
 		return
 	}
-	if m.ts != nil {
+	m.mu.Lock()
+	if m.ts != nil || m.stopped {
+		m.mu.Unlock()
 		return
 	}
 	if !tailscaleAvailable {
 		m.tsStatus = TSStatus{State: "Error", Error: "this build doesn't include Tailscale"}
+		m.mu.Unlock()
 		return
 	}
-	r, err := startTailscale(filepath.Join(m.dataDir, "tailscale"), m.hostname(), m.st.GetSetting("remote.tailscale.authkey", ""), m.handler)
+	m.tsStatus = TSStatus{State: "Starting"}
+	m.mu.Unlock()
+	r, err := m.startTS(filepath.Join(m.dataDir, "tailscale"), m.hostname(), m.st.GetSetting("remote.tailscale.authkey", ""), m.handler)
+	m.mu.Lock()
 	if err != nil {
 		m.tsStatus = TSStatus{State: "Error", Error: err.Error()}
+		m.mu.Unlock()
+		return
+	}
+	if m.stopped { // CoffeeTalk is closing
+		m.mu.Unlock()
+		r.Close()
 		return
 	}
 	m.ts = r
-	m.tsStatus = TSStatus{State: "Starting"}
+	m.mu.Unlock()
 	// An auth key is only needed once; don't keep it around.
 	_ = m.st.SetSetting("remote.tailscale.authkey", "")
+}
+
+// closeTailscale stops Tailscale. The caller holds m.tsApply.
+func (m *Manager) closeTailscale() {
+	m.mu.Lock()
+	r := m.ts
+	m.ts = nil
+	m.tsStatus = TSStatus{State: "Stopped"}
+	m.mu.Unlock()
+	if r != nil {
+		r.Close()
+	}
 }
 
 func (m *Manager) applyTSStatus() {
@@ -235,7 +259,9 @@ func (m *Manager) applyTSStatus() {
 	defer cancel()
 	s, err := r.Status(ctx)
 	m.mu.Lock()
-	if err != nil {
+	if m.ts != r {
+		// Turned off while it was answering.
+	} else if err != nil {
 		m.tsStatus.Error = err.Error()
 	} else {
 		m.tsStatus = s
@@ -245,13 +271,10 @@ func (m *Manager) applyTSStatus() {
 
 // LogoutTailscale forgets this computer's Tailscale identity.
 func (m *Manager) LogoutTailscale() error {
-	m.mu.Lock()
-	if m.ts != nil {
-		m.ts.Close()
-		m.ts = nil
-	}
-	m.mu.Unlock()
 	_ = m.st.SetSetting("remote.tailscale.enabled", "0")
+	m.tsApply.Lock()
+	defer m.tsApply.Unlock()
+	m.closeTailscale()
 	return os.RemoveAll(filepath.Join(m.dataDir, "tailscale"))
 }
 

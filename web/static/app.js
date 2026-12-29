@@ -4717,11 +4717,12 @@
       const waiting = () => $('#' + id + ' > .not-loaded');
       draws.push(() => every(live || 2500, async () => {
         if (!live && !waiting()) return;
+        const slow = setTimeout(() => { const note = waiting(); if (note) note.textContent = tr('CoffeeTalk hasn’t answered for this part yet. Still waiting…'); }, 10000);
         try { await draw(); } catch (e) {
           const note = waiting();
           if (note) note.textContent = tr('Couldn’t load this part. Trying again…') + (e.fromServer ? ' (' + e.message + ')' : '');
           else if (!e.offline) toast(e.message, 'err');
-        }
+        } finally { clearTimeout(slow); }
       }));
     };
     kids.push(settingsPart('Opening cards', h('div', { class: 'card' },
