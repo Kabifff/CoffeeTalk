@@ -271,7 +271,8 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   computer (the request's context ended, so `Ensure` lost its last waiter and cancelled it), and
   it started over when the phone came back. `handleLoadModel` (`internal/server/api_models.go`)
   now loads with `context.WithoutCancel(r.Context())`, like replies (`jobs.go`): only Stop/Unload,
-  choosing another model, or CoffeeTalk closing ends a load.
+  choosing another model, or CoffeeTalk closing ends a load (choosing another waits if a
+  reply needs the first: 5.5a).
 - `web/static/app.js` → `loadModel()` / `followLoad()`: both Load buttons share them. When the
   answer is cut off but the computer is still loading, the page follows the load in the model
   list and says "… is ready" instead of showing a connection error.
@@ -282,6 +283,23 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   It now goes on asking while a model is loading, and `catchUp()` asks at once when the page is back.
 - `proc.StayAwake()` (`internal/proc/awake.go`) keeps Windows from going to sleep while a reply is
   written or a model loads; it counts who is asking. Test: `awake_test.go`.
+
+### 5.5a Replies go on whatever is on screen
+- The computer always finished replies, but `app.js` had one `state.streaming` for the whole page. After
+  leaving a chat and coming back, its reply stood still, and other chats looked busy. Now `replies`
+  holds each reply this page asked for, by chat, and `writingHere()` is about the open chat only.
+- `sendMessage()` goes on reading while another screen is open and draws only when `here()`. `drawChat()`
+  puts the reply back with `reply.show()`. Compare chats by ID: `state.chat` is a new object after each load.
+- `adopted` is a set of chats whose reply is followed through `/api/events` instead (a dropped
+  connection, a recording, a document). `fetchChat()` asks again if news came in meanwhile.
+- Queued messages also go while their chat isn't open (`sendQueuedAway()`). Dots in the chat list show
+  where a reply is being written, and a reply waiting to be allowed a tool says so on any screen.
+- Leaving a temporary chat still stops its reply and deletes it.
+- **Another model**: with one model loaded at a time, a message to another model, or Load, used to close the
+  model that was writing. `Manager.EnsureReply()` marks a model as needed for a reply, and `ensure()`
+  waits for it (`Loading.Waiting`, "Waiting for another reply to be finished…"). Of the models chosen
+  with Load meanwhile, only the newest is loaded. Unload and Stop still work at once.
+- Tests: `TestSwitchWaitsForAReply`, `TestLoadForAReplyIsKept`, `TestReplyGoesOnWhileAnotherModelIsWanted`.
 
 ### 5.5b The model menu
 - `web/static/app.js` → `modelPicker()` / `openModelMenu()`: the menu at the top of a chat is a

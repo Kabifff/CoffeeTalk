@@ -368,7 +368,7 @@ func (s *Server) modelsState() string {
 		ids = append(ids, "loaded "+id)
 	}
 	for id, l := range loading {
-		ids = append(ids, fmt.Sprintf("loading %s %t", id, l.Freeing))
+		ids = append(ids, fmt.Sprintf("loading %s %t %t", id, l.Freeing, l.Waiting))
 	}
 	slices.Sort(ids)
 	return strings.Join(ids, "\n")

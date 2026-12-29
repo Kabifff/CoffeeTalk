@@ -7,6 +7,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,5 +104,45 @@ func TestSwitchWaitsForTheOldModel(t *testing.T) {
 	case <-old.exited:
 	default:
 		t.Fatal("the new model started before the old one closed")
+	}
+}
+
+// A model that's writing a reply stays until the reply is finished, whatever else is chosen
+// meanwhile; the other model says it's waiting, and loads after it.
+func TestSwitchWaitsForAReply(t *testing.T) {
+	m, model := fakeEngine(t, readingEngine, 64<<10)
+	ra, err := m.EnsureReply(context.Background(), model("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished := m.Use(ra)
+	chosen := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), model("b")); chosen <- err }()
+	soon(t, "b to wait", func() bool { l, ok := m.LoadState("b"); return ok && l.Waiting })
+
+	// Choosing yet another model takes the place of the one chosen before.
+	loaded := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), model("c")); loaded <- err }()
+	if err := <-chosen; !errors.Is(err, errSwitched) {
+		t.Fatalf("b: %v", err)
+	}
+	// Someone who stops waiting leaves nothing behind.
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	if _, err := m.EnsureReply(ctx, model("d")); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("d: %v", err)
+	}
+	if _, ok := m.LoadState("d"); ok {
+		t.Fatal("d still waits after its reply was stopped")
+	}
+	if now, _ := m.Snapshot(); !now["a"] {
+		t.Fatal("the model writing a reply was closed")
+	}
+	finished()
+	if err := <-loaded; err != nil {
+		t.Fatalf("c: %v", err)
+	}
+	if now, _ := m.Snapshot(); now["a"] || !now["c"] {
+		t.Fatalf("loaded: %v", now)
 	}
 }

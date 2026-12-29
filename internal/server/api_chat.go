@@ -556,13 +556,16 @@ func (s *Server) ensureShowing(ctx context.Context, mod *store.Model, emit func(
 			}
 		}
 	}()
-	return s.Eng.Ensure(ctx, mod)
+	return s.Eng.EnsureReply(ctx, mod)
 }
 
 // LoadingText says how a model's load is going.
 func LoadingText(l engine.Loading) string {
 	if l.Picture {
 		return "Waiting for a picture to be finished…"
+	}
+	if l.Waiting {
+		return "Waiting for another reply to be finished…"
 	}
 	if l.Freeing {
 		return "Closing the last model to make room for " + l.Name + "…"

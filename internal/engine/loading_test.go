@@ -160,3 +160,31 @@ func TestEmbeddingModelLoadsBeside(t *testing.T) {
 		t.Fatalf("loading chat=%v chat2=%v embed=%v", chat, c2, e)
 	}
 }
+
+// A model being loaded for a reply isn't given up when another one is chosen, and Stop ends the wait.
+func TestLoadForAReplyIsKept(t *testing.T) {
+	m, model := slowEngine(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go m.EnsureReply(ctx, model("a"))
+	soon(t, "a to load", func() bool { l, ok := m.LoadState("a"); return ok && !l.Waiting })
+	chosen := make(chan error, 1)
+	go func() { _, err := m.Ensure(context.Background(), model("b")); chosen <- err }()
+	soon(t, "b to wait", func() bool { l, ok := m.LoadState("b"); return ok && l.Waiting })
+	if l, ok := m.LoadState("a"); !ok || l.Waiting {
+		t.Fatal("the load a reply waits for was given up")
+	}
+	m.Stop("b")
+	if err := <-chosen; !errors.Is(err, errUnloaded) {
+		t.Fatalf("b: %v", err)
+	}
+}
+
+func soon(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for end := time.Now().Add(5 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("waited too long for %s", what)
+		}
+	}
+}
