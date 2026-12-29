@@ -765,6 +765,9 @@ dialog.help .help-head h2 { margin: 0; }
 .chat-item .grow { flex: 1; }
 .chat-item.unread .t { font-weight: 800; }
 .chat-item.unread::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--gold); flex: none; }
+.chat-item .dots { flex: none; gap: 3px; }
+.chat-item .dots i { width: 6px; height: 6px; background: var(--gold); }
+.chat-item.active .dots i { background: var(--accent); }
 .chat-item > svg { width: 1em; height: 1em; flex: none; }
 .project-item .count.new { background: var(--gold); color: var(--sun-ink); border-radius: 99px; padding: .1em .6em; }
 .task-card { display: grid; gap: .7em; }

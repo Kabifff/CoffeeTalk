@@ -207,13 +207,14 @@ func (s *Server) handleModelFit(w http.ResponseWriter, r *http.Request, u *store
 // belongs to the computer: it carries on when the page that asked goes away (the phone app
 // switching to another app, a window minimized, a dropped connection, a proxy giving up on a long
 // wait), and that page catches up when it's back. Only Stop, choosing another model, or CoffeeTalk
-// closing ends it early.
+// closing ends it early. A reply being written by another model is finished first.
 func (s *Server) handleLoadModel(w http.ResponseWriter, r *http.Request, u *store.User) {
 	m, err := s.St.GetModel(r.PathValue("id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "model not found")
 		return
 	}
+	s.learn.interrupt() // looking for things to remember can wait; it isn't a reply
 	if _, err := s.Eng.Ensure(context.WithoutCancel(r.Context()), m); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

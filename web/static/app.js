@@ -371,7 +371,7 @@
   // ---------- state ----------
   const state = {
     status: null, user: null, chats: [], models: [], defaultModel: '', assistants: [],
-    chat: null, messages: [], streaming: false, abort: null, pendingModel: '', pendingAssistant: '',
+    chat: null, messages: [], pendingModel: '', pendingAssistant: '',
     attachments: [], docs: [], timers: [], search: '', engine: null,
     projects: [], pendingProject: '', pendingTemporary: false, research: false, queue: loadQueue(),
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
@@ -705,6 +705,7 @@
     const item = (c, snippet) => h('a', { class: 'chat-item' + (c.id === activeId ? ' active' : '') + (fresh(c) ? ' unread' : ''), href: '#/c/' + c.id, onclick: closeNav },
       c.pinned ? icon('pin') : c.taskId && c.access === 3 ? icon('clock') : null,
       h('span', { class: 't' }, c.title, snippet ? h('div', { class: 'hint', style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, snippet) : null),
+      replies.has(c.id) || adopted.has(c.id) ? h('span', { class: 'dots', role: 'img', title: tr('A reply is being written'), 'aria-label': tr('A reply is being written') }, h('i'), h('i'), h('i')) : null,
       c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: tr('Shared by {0}', c.ownerName) }, initials(c.ownerName)) : null);
     const kids = [];
     if (hits) {
@@ -759,7 +760,6 @@
   // ---------- router ----------
   function route() {
     clearTimers();
-    if (state.abort && !state.streaming) state.abort = null;
     const hash = location.hash || '#/';
     study.stop();
     state.picture = null;
@@ -1117,6 +1117,7 @@
   function loadingText(l) {
     if (!l) return '';
     if (l.picture) return tr('Waiting for a picture to be finished…');
+    if (l.waiting) return tr('Waiting for another reply to be finished…');
     if (l.freeing) return tr('Closing the last model to make room for {0}…', l.name);
     return tr('Loading {0}…', l.name) + (l.percent >= 0 ? ' ' + l.percent + '%' : l.seconds >= 5 ? ' ' + l.seconds + ' s' : '');
   }
@@ -1147,7 +1148,7 @@
   }
   function modelsShown() {
     drawModelState();
-    const sig = JSON.stringify(state.models.map((m) => [m.id, m.loaded, m.loading && m.loading.percent, m.loading && m.loading.freeing]));
+    const sig = JSON.stringify(state.models.map((m) => [m.id, m.loaded, m.loading && m.loading.percent, m.loading && m.loading.freeing, m.loading && m.loading.waiting]));
     if (sig === modelsSig) return;
     modelsSig = sig;
     const mine = document.getElementById('my-models');
@@ -1394,7 +1395,7 @@
       if (picture && state.attachments.length > 4) { toast('Attach up to 4 pictures at a time.', 'err'); return; }
       // Asked before the box is emptied, so the message is still there when the answer is no.
       const chat = state.chat;
-      if (!picture && !replyBusy() && (!(await okToSend()) || state.chat !== chat || nothing())) return;
+      if (!picture && !replyBusy() && (!(await okToSend()) || state.chat?.id !== chat?.id || nothing())) return;
       let text = ta.value.trim();
       if (state.docs.length) text = state.docs.map(docBlock).join('\n\n') + (text ? '\n\n' + text : '');
       const imgs = state.attachments.slice();
@@ -1789,14 +1790,12 @@
         .catch(() => { throw new Error(tr('Couldn’t send the document to CoffeeTalk.')); });
       if (!res.ok) throw new Error(((await res.json().catch(() => null)) || {}).error || tr('Couldn’t send the document to CoffeeTalk.'));
     } catch (e) {
-      phoneReply(false);
+      phoneRest();
       if (viewing(chat.id) && !state.messages.length) { state.docs.push({ name: file.name, text: await readDocument(file, 'docx').catch(() => ''), file }); $('.composer-wrap')?._drawAttach?.(); } // to try again
       throw e;
     }
-    if (viewing(chat.id)) {
-      adopted = chat.id; // it's this page's own, not another device's
-      await showChat(chat.id);
-    } else phoneReply(false);
+    adopted.add(chat.id); // it's this page's own, not another device's
+    if (viewing(chat.id)) await showChat(chat.id);
   }
   // Files that belong to a message: the document, or its translation.
   function fileCards(m, main) {
@@ -1871,11 +1870,9 @@
     let job;
     try {
       job = await api('POST', '/api/chats/' + chat.id + '/recording', { name, seconds: rec.seconds, notes });
-    } catch (e) { phoneReply(false); throw e; }
-    if (viewing(chat.id)) {
-      adopted = chat.id; // it's this page's own, not another device's
-      await showChat(chat.id);
-    }
+    } catch (e) { phoneRest(); throw e; }
+    adopted.add(chat.id); // it's this page's own, not another device's
+    if (viewing(chat.id)) await showChat(chat.id);
     $('#toasts').append(note);
     sendingRecordings++;
     let n = 0, problem = '', over = false;
@@ -1909,7 +1906,7 @@
     } finally {
       sendingRecordings--;
       note.remove();
-      if (adopted !== chat.id) phoneReply(false);
+      phoneRest();
     }
   }
   function addImage(file, done) {
@@ -2081,7 +2078,7 @@
   }
   const isReport = (m) => (m.sources || []).some((x) => x.url);
   // A reply is being written in the open chat: by this page, or one it's following live.
-  const replyBusy = () => state.streaming || !!(watching && state.chat && watching.chatId === state.chat.id);
+  const replyBusy = () => writingHere() || !!(watching && state.chat && watching.chatId === state.chat.id);
   function setSendButton() {
     const b = $('#send-btn');
     const busy = replyBusy();
@@ -2143,6 +2140,14 @@
       sendMessage(next.text, next.images, false, { research: next.research, picture: next.picture });
     }, 600);
   }
+  // The same for a chat that isn't open: its messages go on being sent while the person is elsewhere.
+  function sendQueuedAway(chatId) {
+    const list = state.queue[chatId] || [], chat = state.chats.find((c) => c.id === chatId);
+    if (!list.length || !chat || state.chat?.id === chatId || replies.has(chatId)) return;
+    const next = list.shift();
+    saveQueue();
+    sendMessage(next.text, next.images, false, { research: next.research, picture: next.picture, chat });
+  }
 
   // ---------- temporary chats ----------
   // A temporary chat is deleted as soon as its page leaves it (the computer also clears away any
@@ -2150,6 +2155,8 @@
   function leaveTemporary(c) {
     state.chats = state.chats.filter((x) => x.id !== c.id);
     delete state.queue[c.id]; saveQueue();
+    if (replies.has(c.id)) replies.get(c.id).left = true;
+    adopted.delete(c.id);
     (async () => {
       await api('POST', '/api/chats/' + c.id + '/stop').catch(() => {});
       await api('DELETE', '/api/chats/' + c.id).catch(() => {});
@@ -2255,10 +2262,9 @@
     name.focus();
   }
   // Stop: the computer ends the reply (whichever device started it) and keeps what was written.
-  function stopReply() {
-    const c = state.chat;
-    if (!c) return;
-    api('POST', '/api/chats/' + c.id + '/stop').catch((e) => toast(e.message, 'err'));
+  function stopReply(id = state.chat?.id) {
+    if (!id) return;
+    api('POST', '/api/chats/' + id + '/stop').catch((e) => toast(e.message, 'err'));
   }
 
   // Tell the phone before the first request, including new-chat creation.
@@ -2266,12 +2272,17 @@
   function phoneReply(active) {
     try { window.KaffepratApp?.replyActive?.(active); } catch (_) { /* the server still saves the reply */ }
   }
+  // Nothing this page asked for is being written any more (in any chat).
+  function phoneRest() {
+    if (!replies.size && !adopted.size && !sendingRecordings) phoneReply(false);
+  }
   let startingChat = false; // a second tap mustn't make a second chat
   async function startChat(text, images, opts = {}) {
     if (startingChat) return;
     if (!state.models.length && !opts.picture) { toast('Download a model first (Models page).', 'err'); return; }
     startingChat = true;
     phoneReply(true);
+    const from = location.hash;
     try {
       const proj = state.projects.find((p) => p.id === state.pendingProject);
       const knowledge = chatKBs();
@@ -2281,6 +2292,10 @@
       state.pendingKnowledge = [];
       state.chatKnowledge = knowledge;
       if (!c.temporary) state.chats.unshift(c);
+      if (location.hash !== from && !opts.noSend && !c.temporary) { // another screen was opened meanwhile: stay there
+        sendMessage(text, images, false, { ...opts, chat: c });
+        return;
+      }
       state.chat = c;
       state.messages = [];
       history.replaceState(null, '', '#/c/' + c.id);
@@ -2288,27 +2303,42 @@
       renderChatList();
       if (opts.noSend) return c;
       sendMessage(text, images, false, opts);
-    } catch (e) { phoneReply(false); toast(e.message, 'err'); } finally { startingChat = false; }
+    } catch (e) { phoneRest(); toast(e.message, 'err'); } finally { startingChat = false; }
   }
 
   async function showChat(id) {
-    if (state.chat && state.chat.id === id && state.streaming) return drawChat();
+    if (state.chat && state.chat.id === id && writingHere()) return drawChat();
+    const still = () => (location.hash || '').slice(4) === id; // or another screen was opened meanwhile
     let d;
     try {
-      d = await api('GET', '/api/chats/' + id);
-    } catch (e) { toast(e.message, 'err'); location.hash = '#/'; return; }
+      d = await fetchChat(id);
+    } catch (e) { if (still()) { toast(e.message, 'err'); location.hash = '#/'; } return; }
+    if (!still()) return;
     showChatData(d);
     renderChatList();
+  }
+  // Loads a chat; again if a message or a finished reply came in while it was on its way.
+  const chatNews = new Map();
+  const newsIn = (id) => chatNews.set(id, (chatNews.get(id) || 0) + 1);
+  async function fetchChat(id) {
+    for (;;) {
+      const before = chatNews.get(id);
+      const d = await api('GET', '/api/chats/' + id);
+      if (chatNews.get(id) === before) return d;
+    }
   }
   // Draws a chat as the server sent it, including a reply another device is waiting on.
   function showChatData(d) {
     state.chat = d.chat;
     state.chatKnowledge = d.knowledge || [];
-    state.messages = d.live ? d.messages.filter((m) => m.id !== d.live.messageId) : d.messages;
+    // The reply being written comes after them: drawn by drawChat() if this page asked for it.
+    const mine = replies.get(d.chat.id);
+    const unfinished = [mine?.messageId, d.live?.messageId];
+    state.messages = d.messages.filter((m) => !unfinished.includes(m.id));
     watching = null;
-    if (!d.live) adopted = null; // finished while this page was away: it's all in the messages
+    if (!d.live && adopted.delete(d.chat.id)) phoneRest(); // finished while this page was away: it's all in the messages
     drawChat();
-    if (d.live) {
+    if (d.live && !mine) {
       const w = watchReply(d.chat.id, d.live.model);
       Object.assign(w, { messageId: d.live.messageId, content: d.live.content || '', reasoning: d.live.reasoning || '', tools: d.live.tools || [], status: d.live.status || '' });
       drawWatched();
@@ -2336,6 +2366,8 @@
       composer(!canWrite)].filter(Boolean));
     state.messages.forEach((m) => list.append(msgEl(m)));
     if (!state.messages.length) list.append(h('div', { class: 'empty' }, h('img', { src: 'icon.svg', alt: '' }), h('p', {}, 'Say hello!')));
+    const mine = replies.get(c.id); // still being written: it carries on where it is now
+    if (mine) { list.querySelector('.empty')?.remove(); mine.show(); }
     scrollDown(true);
   }
   function scrollDown(force) {
@@ -2415,7 +2447,7 @@
       return h('div', { class: 'msg user' + (mine ? '' : ' other'), 'data-id': m.id },
         h('div', { class: 'meta' }, mine ? null : h('b', {}, m.author || tr('Someone else'))),
         h('div', { class: 'bubble' }, (m.images || []).map((src) => h('img', { src, alt: 'Attached picture' })), fileCards(m), messageBody(m.content)),
-        state.chat && !state.streaming ? h('div', { class: 'tools' },
+        state.chat && !writingHere() ? h('div', { class: 'tools' },
           state.chat.access >= 2 && !m.files?.length ? h('button', { class: 'btn ghost small', title: 'Edit and resend', 'aria-label': 'Edit and resend', onclick: () => editMessage(m) }, icon('edit')) : null,
           h('button', { class: 'btn ghost small', title: 'Copy', 'aria-label': 'Copy', onclick: () => copyText(m.content) }, icon('copy')),
           h('button', { class: 'btn ghost small', title: 'Branch: a new chat with everything up to here', 'aria-label': 'Branch from here', onclick: () => branchFrom(m) }, icon('branch'))) : null);
@@ -2512,19 +2544,24 @@
     sendMessage('', [], true, { research: isReport(m), picture });
   }
 
-  let resumeStream = null;
+  // The replies this page asked for that are still being written, by chat. Each goes on whatever is on
+  // screen (another chat, Models, Settings), and is shown again when its chat is opened.
+  const replies = new Map();
+  const writingHere = () => !!state.chat && replies.has(state.chat.id);
+  // Sends a message in the open chat, or in opts.chat.
   async function sendMessage(text, images, regenerate, opts = {}) {
-    const chat = state.chat;
-    let final = null, dropped = false, answered = false;
+    const chat = opts.chat || state.chat;
+    const here = () => state.chat?.id === chat.id;
+    let final = null, dropped = false, answered = false, cutShort = false;
     const startedAt = performance.now();
     let firstText = null;
-    state.streaming = true;
-    setSendButton();
-    document.querySelectorAll('.model-bar').forEach(drawModelBar);
     const ctrl = new AbortController();
-    state.abort = ctrl;
-    const list = $('#msgs');
-    list?.querySelector('.empty')?.remove();
+    const reply = { ctrl, messageId: 0, resume: null, show: null, left: false };
+    replies.set(chat.id, reply);
+    setSendButton();
+    renderChatList();
+    document.querySelectorAll('.model-bar').forEach(drawModelBar);
+    if (here()) $('#msgs')?.querySelector('.empty')?.remove();
     // A placeholder reply that fills in as words arrive.
     const meta = h('div', { class: 'meta' }, h('b', {}, opts.picture ? state.pics?.model || 'Assistant' : (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, opts.picture ? 'Getting ready to draw…' : 'Thinking…'));
@@ -2533,20 +2570,25 @@
     const body = h('div', { class: 'md' });
     const details = h('div');
     const pending = h('div', { class: 'msg assistant' }, meta, h('div', { class: 'bubble' }, think, statusLine, body, details));
-    let content = '', reasoning = '', drawQueued = false, pendingAdded = false, liveSources = [];
+    let content = '', reasoning = '', drawQueued = false, liveSources = [];
     const tools = new Map();
-    const addPending = () => { if (!pendingAdded) { $('#msgs')?.append(pending); pendingAdded = true; } };
-    if (regenerate) addPending();
+    const addPending = () => { if (here() && !pending.isConnected) $('#msgs')?.append(pending); };
+    const paint = () => {
+      renderMD(body, content, true);
+      citeSources(body, liveSources);
+      thinkBox.textContent = reasoning;
+    };
     const draw = () => {
-      if (drawQueued) return;
+      if (drawQueued || !here()) return; // drawn when its chat is opened again
       drawQueued = true;
       requestAnimationFrame(() => {
         drawQueued = false;
-        renderMD(body, content, true);
-        citeSources(body, liveSources);
-        thinkBox.textContent = reasoning; scrollDown();
+        if (!here()) return;
+        paint(); scrollDown();
       });
     };
+    reply.show = () => { addPending(); paint(); };
+    if (regenerate) addPending();
     phoneReply(true);
     try {
       await modelSaved;
@@ -2561,7 +2603,7 @@
       const reader = res.body.getReader();
       // A suspended WebView can leave read() pending forever. On return,
       // detach only this reader and follow the saved/live reply. Never resend.
-      if (!opts.voice) resumeStream = () => { if (!final) reader.cancel().catch(() => {}); };
+      if (!opts.voice) reply.resume = () => { if (!final) reader.cancel().catch(() => {}); };
       const dec = new TextDecoder();
       let buf = '';
       for (;;) {
@@ -2584,11 +2626,17 @@
             }
           }
           if (ev.type === 'error' && opts.onError) opts.onError(ev.text);
-          if (state.chat !== chat) continue; // the person switched chats; the server still saves it
           switch (ev.type) {
-            case 'user': state.messages.push(ev.message); $('#msgs')?.append(msgEl(ev.message)); addPending(); scrollDown(true); break;
+            case 'user':
+              newsIn(chat.id);
+              if (!here()) break;
+              if (!state.messages.some((m) => m.id === ev.message.id)) {
+                state.messages.push(ev.message);
+                if (pending.isConnected) pending.before(msgEl(ev.message)); else $('#msgs')?.append(msgEl(ev.message));
+              }
+              addPending(); scrollDown(true); break;
             case 'status': statusLine.style.display = ''; statusLine.lastChild.textContent = ev.text; break;
-            case 'start': if (ev.message) dropMessage(ev.message.id); statusLine.lastChild.textContent = 'Thinking…'; liveSources = (ev.message && ev.message.sources) || []; break;
+            case 'start': if (ev.message) { reply.messageId = ev.message.id; if (here()) dropMessage(ev.message.id); } statusLine.lastChild.textContent = 'Thinking…'; liveSources = (ev.message && ev.message.sources) || []; break;
             case 'reasoning': reasoning += ev.text; think.style.display = ''; statusLine.style.display = 'none'; draw(); break;
             // Words written just before a tool call were the model thinking out loud: they move
             // to the thinking (a reasoning event follows), so the reply is only the written answer.
@@ -2603,13 +2651,16 @@
               renderTools(details, [...tools.values()], chat.id, true);
               statusLine.style.display = ['asking', 'running'].includes(ev.tool.status) ? 'none' : '';
               statusLine.lastChild.textContent = 'Writing the answer…';
-              if (ev.tool.status === 'asking') toast('CoffeeTalk wants to use a tool. Check the chat to allow it.', 'good');
+              if (ev.tool.status === 'asking') toast(here() ? 'CoffeeTalk wants to use a tool. Check the chat to allow it.' : tr('A reply is waiting: CoffeeTalk wants to use a tool. Open the chat “{0}” to allow it.', chat.title), 'good');
               draw(); break;
             }
             case 'done':
-              state.messages.push(ev.message);
+              newsIn(chat.id);
+              if (ev.text) chat.title = ev.text;
+              if (!here()) break;
+              if (!state.messages.some((m) => m.id === ev.message.id)) state.messages.push(ev.message);
               pending.replaceWith(msgEl(ev.message));
-              if (ev.text && ev.text !== chat.title) { chat.title = ev.text; $('.topbar .title') && ($('.topbar .title').textContent = ev.text); }
+              if (ev.text && ($('.topbar .title')?.textContent !== ev.text)) { state.chat.title = ev.text; $('.topbar .title') && ($('.topbar .title').textContent = ev.text); }
               break;
             case 'error': throw new ApiError(ev.text, 500);
           }
@@ -2622,42 +2673,47 @@
       if (e.fromServer) {
         statusLine.style.display = 'none';
         body.append(h('div', { class: 'callout', style: { marginTop: '.5em' } }, h('b', {}, 'Something went wrong: '), e.message));
-        toast(e.message, 'err');
+        if (!reply.left) toast(here() ? e.message : tr('“{0}”: {1}', chat.title, e.message), 'err');
       } else if (e.name !== 'AbortError' || document.hidden) {
         dropped = true; // not a problem: see below
-      }
-      if (dropped && !answered && !document.hidden) {
+      } else cutShort = true;
+      if (dropped && !answered && !document.hidden && !reply.left) {
         // It may never have reached the computer: check below, and give the words back if not.
         toast('Couldn’t reach CoffeeTalk. Check the connection and try again.', 'err');
       }
     } finally {
-      resumeStream = null;
-      if (!dropped || !answered || state.chat !== chat) phoneReply(false);
-      // Only this reply's own state: another one may have started since.
-      if (!state.abort || state.abort === ctrl) { state.streaming = false; state.abort = null; }
+      if (replies.get(chat.id) === reply) replies.delete(chat.id);
+      newsIn(chat.id);
       // Carry on following the reply live, as written on the computer, instead of an error.
-      if (dropped) adopted = chat.id;
+      if ((dropped || cutShort) && !reply.left) adopted.add(chat.id);
+      phoneRest();
       setSendButton();
       pollModels(true).catch(() => {});
-      if (state.chat === chat) {
-        const d = await api('GET', '/api/chats/' + chat.id).catch(() => null);
-        if (d && state.chat === chat && !state.streaming) {
-          // The message never arrived: put the words and pictures back so nothing's lost.
-          const last = d.messages.filter((m) => m.role === 'user').pop();
-          const giveBack = dropped && !answered && (text || images.length) && (!last || last.content !== text);
+      if ((here() || dropped || cutShort) && !reply.left) {
+        const d = await fetchChat(chat.id).catch((e) => { if (e.fromServer) adopted.delete(chat.id); return null; });
+        if (d && !d.live) adopted.delete(chat.id);
+        // The message never arrived: put the words and pictures back so nothing's lost.
+        const last = d && d.messages.filter((m) => m.role === 'user').pop();
+        const giveBack = d && dropped && !answered && !regenerate && (text || images.length) && (!last || last.content !== text);
+        if (d && here() && !writingHere()) {
           if (giveBack && images.length && !state.attachments.length) state.attachments = images.slice();
           if (giveBack && opts.picture) state.picture = { ...opts.picture };
           showChatData(d);
-          if (dropped && !d.live) phoneReply(false);
           const ta = $('.composer textarea');
           if (giveBack && text && ta && !ta.value) { ta.value = text; ta.dispatchEvent(new Event('input')); }
-        } else if (!d && dropped && answered && state.chat === chat) {
+        } else if (giveBack) {
+          // Its chat isn't open: the message waits there, and goes when the chat is opened.
+          (state.queue[chat.id] ||= []).unshift({ text, images, research: !!opts.research, picture: opts.picture });
+          saveQueue();
+        } else if (!d && dropped && answered && here()) {
           // Not reachable right now; live sync catches up when the connection is back.
           phoneReply(false);
           statusLine.style.display = '';
           statusLine.lastChild.textContent = 'Still writing on the computer. Reconnecting…';
         }
+        phoneRest();
       }
+      if (final) sendQueuedAway(chat.id);
       refreshChats();
       refreshModels().catch(() => {});
     }
@@ -2670,9 +2726,9 @@
   const LIVE_TITLES = { on: 'Live: changes on your other devices show up here straight away', wait: 'Reconnecting…', off: 'Not connected' };
   let events = null, liveState = 'off', syncTimer = null, hiddenAt = 0, helloCount = 0;
   let watching = null; // a reply another device is waiting on, in the open chat
-  // A reply this page asked for whose connection dropped (the app went to the background): it's
-  // followed live like one from another device, until it's done.
-  let adopted = null;
+  // Chats with a reply this page asked for whose connection dropped (the app went to the background),
+  // or that has none (a recording): it's followed live like one from another device, until it's done.
+  const adopted = new Set();
   function setLiveState(v) {
     liveState = v;
     const d = $('#live-dot');
@@ -2710,9 +2766,9 @@
   // Loads the open chat again (after missing something, or a change made elsewhere).
   async function reloadChat() {
     const c = state.chat;
-    if (!c || state.streaming) return;
-    const d = await api('GET', '/api/chats/' + c.id).catch(() => null);
-    if (!d || state.chat !== c || state.streaming) return;
+    if (!c || writingHere()) return;
+    const d = await fetchChat(c.id).catch(() => null);
+    if (!d || state.chat !== c || writingHere()) return;
     const s = $('#scroller');
     const atBottom = !s || s.scrollHeight - s.scrollTop - s.clientHeight < 160;
     const top = s ? s.scrollTop : 0;
@@ -2724,6 +2780,8 @@
     switch (ev.type) {
       case 'hello':
         setLiveState('on');
+        for (const id of adopted) if (!(ev.live || []).includes(id)) adopted.delete(id); // finished meanwhile
+        phoneRest();
         // Back after a gap: catch up on anything missed.
         if (helloCount++ > 0) { chatsChanged(); reloadChat(); pollModels(true).catch(() => {}); refreshCards().catch(() => {}); study.changed({}); listen.onSync(); }
         return;
@@ -2741,8 +2799,15 @@
         if (window.kpLinked) window.kpLinked(ev.text);
         return;
     }
-    if (ev.type === 'reply' && adopted === ev.chatId && !state.streaming && ['done', 'error', 'end'].includes(ev.kind)) phoneReply(false);
-    if ((ev.origin === clientId && adopted !== ev.chatId) || !viewing(ev.chatId) || state.streaming) return;
+    const over = ev.type === 'reply' && ['done', 'error', 'end'].includes(ev.kind);
+    if (over || ev.type === 'message') newsIn(ev.chatId);
+    const followed = adopted.has(ev.chatId);
+    if (over && followed && !replies.has(ev.chatId)) {
+      adopted.delete(ev.chatId);
+      phoneRest();
+      if (ev.kind === 'done') sendQueuedAway(ev.chatId);
+    }
+    if ((ev.origin === clientId && !followed) || !viewing(ev.chatId) || writingHere()) return;
     if (ev.type === 'chat') {
       if (ev.deleted) { watching = null; toast('This chat was deleted on another device.', 'err'); location.hash = '#/'; return; }
       reloadChat();
@@ -2760,7 +2825,7 @@
   function watchReply(chatId, model) {
     if (watching && watching.chatId === chatId) return watching;
     const meta = h('div', { class: 'meta' }, h('b', {}, (state.models.find((x) => x.id === model || x.id === state.chat?.model) || {}).name || 'Assistant'),
-      adopted === chatId ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, state.chat?.taskId && state.messages.length < 2 ? 'scheduled task' : 'from another device'));
+      adopted.has(chatId) ? null : h('span', { class: 'pill', style: { marginLeft: '.4em' } }, state.chat?.taskId && state.messages.length < 2 ? 'scheduled task' : 'from another device'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, 'Thinking…'));
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', style: { display: 'none' } }, h('summary', {}, '💭 Thinking…'), thinkBox);
@@ -2799,7 +2864,6 @@
   }
   function endWatching() {
     watching = null;
-    adopted = null;
     setSendButton();
   }
   function watchedEvent(ev) {
@@ -2861,7 +2925,7 @@
   let phonePaused = false;
   window.kaffepratPaused = () => { phonePaused = true; hiddenAt = Date.now(); };
   window.kaffepratResumed = () => {
-    if (phonePaused && resumeStream) resumeStream();
+    if (phonePaused) replies.forEach((r) => r.resume?.());
     phonePaused = false;
     if (hiddenAt) { catchUp(); hiddenAt = 0; }
   };
@@ -2987,7 +3051,11 @@
     if (!ready) return;
     KPVoice.pauseWake();
     const keep = KPVoice.listen(() => {}); // keep the microphone open between turns
-    const ctrl = { active: true, rec: null, speaker: null, interrupt: false };
+    const ctrl = { active: true, rec: null, speaker: null, interrupt: false, chatId: '' };
+    const stopTalking = () => {
+      const r = replies.get(ctrl.chatId);
+      if (r) { r.ctrl.abort(); stopReply(ctrl.chatId); }
+    };
     const orb = h('button', { class: 'orb', 'aria-label': 'Tap to interrupt or talk' }, h('span', { class: 'orb-core' }));
     const statusEl = h('div', { class: 'voice-status' }, 'Listening…');
     const youEl = h('div', { class: 'voice-you' });
@@ -2997,7 +3065,7 @@
       ctrl.active = false;
       ctrl.rec && ctrl.rec.abort();
       ctrl.speaker && ctrl.speaker.stop();
-      if (state.streaming && state.abort) { state.abort.abort(); stopReply(); }
+      stopTalking();
       overlay.remove();
       keep();
       voiceOpen = false;
@@ -3014,7 +3082,7 @@
       if (overlay.dataset.mode === 'speaking' || overlay.dataset.mode === 'thinking') {
         ctrl.interrupt = true;
         ctrl.speaker && ctrl.speaker.stop();
-        if (state.streaming && state.abort) { state.abort.abort(); stopReply(); }
+        stopTalking();
       } else if (overlay.dataset.mode === 'listening') {
         ctrl.rec && ctrl.rec.abort(); // finish now
       }
@@ -3052,6 +3120,7 @@
         }
         setMode('thinking', 'Thinking…');
         const sp = (ctrl.speaker = KPVoice.speaker(opts));
+        ctrl.chatId = state.chat.id;
         await sendMessage(text, [], false, {
           voice: true,
           onDelta: (t) => { replyEl.textContent += t; if (!ctrl.interrupt) { setMode('speaking', 'Speaking…'); sp.push(t); } },
@@ -4061,7 +4130,7 @@
       if (ev.origin !== clientId && !forgetting && !typing) showMemory().catch(() => {});
       return;
     }
-    if (!ev.text || !viewing(ev.chatId) || state.streaming) return;
+    if (!ev.text || !viewing(ev.chatId) || writingHere()) return;
     const last = [...document.querySelectorAll('#msgs .msg.assistant')].pop();
     if (!last) return;
     last.querySelector('.memory-note')?.remove();

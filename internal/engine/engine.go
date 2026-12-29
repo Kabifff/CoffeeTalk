@@ -100,6 +100,8 @@ type Runner struct {
 	// Context is how many tokens a conversation can hold, as the engine set it up (0: not known).
 	Context int
 	users   int // requests using it right now (see Use), so it isn't unloaded as idle
+	// claimed is when a reply was last given this model, and is about to say so with Use.
+	claimed time.Time
 }
 
 // Base is the runner's local URL.
@@ -124,6 +126,7 @@ type Manager struct {
 	mu      sync.Mutex
 	runners map[string]*Runner
 	loading map[string]*loadCall
+	queued  map[string]*queuedLoad // loads waiting for a reply that another model is writing
 	install InstallState
 }
 
@@ -136,6 +139,7 @@ type loadCall struct {
 	err     error
 	cancel  context.CancelCauseFunc
 	waiters int
+	replies int  // how many of the waiters are replies (see EnsureReply)
 	embed   bool // an embedding model, which has its own place (see Runner.Embedding)
 	pid     int  // its engine, once that's started
 	// What the load is doing, for the screens (guarded by Manager.mu).
@@ -146,12 +150,24 @@ type loadCall struct {
 	started     time.Time
 }
 
+// queuedLoad is a load that can't start yet: its place is taken by a model that's writing a reply,
+// or being loaded for one.
+type queuedLoad struct {
+	name    string
+	since   time.Time
+	waiters int
+	replies int           // how many of the waiters are replies
+	stop    chan struct{} // closed when the load is given up, after err is set
+	err     error
+}
+
 // Loading describes a model being loaded, for the screens.
 type Loading struct {
 	ModelID string `json:"modelId"`
 	Name    string `json:"name"`
 	Freeing bool   `json:"freeing"` // waiting for other models to close first
 	Picture bool   `json:"picture"` // waiting for a picture that's being made
+	Waiting bool   `json:"waiting"` // waiting for a reply that another model is writing
 	Percent int    `json:"percent"` // -1 when it isn't known
 	Seconds int    `json:"seconds"`
 }
@@ -160,6 +176,10 @@ func (m *Manager) infoOf(lc *loadCall, id string) Loading {
 	l := lc.info(id)
 	l.Picture = lc.held && m.Drawing != nil && m.Drawing()
 	return l
+}
+
+func (q *queuedLoad) info(id string) Loading {
+	return Loading{ModelID: id, Name: q.name, Waiting: true, Percent: -1, Seconds: int(time.Since(q.since).Seconds())}
 }
 
 func (lc *loadCall) info(id string) Loading {
@@ -182,6 +202,11 @@ func (m *Manager) Snapshot() (loaded map[string]bool, loading map[string]Loading
 	for id, lc := range m.loading {
 		loading[id] = m.infoOf(lc, id)
 	}
+	for id, q := range m.queued {
+		if _, ok := loading[id]; !ok {
+			loading[id] = q.info(id)
+		}
+	}
 	return loaded, loading
 }
 
@@ -191,6 +216,9 @@ func (m *Manager) LoadState(id string) (Loading, bool) {
 	defer m.mu.Unlock()
 	if lc, ok := m.loading[id]; ok {
 		return m.infoOf(lc, id), true
+	}
+	if q, ok := m.queued[id]; ok {
+		return q.info(id), true
 	}
 	return Loading{}, false
 }
@@ -579,39 +607,78 @@ func ParseSettings(js string) ModelSettings {
 	return s
 }
 
-// Ensure makes sure the model is loaded and returns its runner. It gives up as soon as ctx ends
-// (the Stop button); the load itself stops too when nobody else is waiting for it.
+// Ensure returns the running engine for a model, loading it first if needed. It never closes a model
+// that's writing a reply, nor stops one being loaded for a reply: it waits for them instead.
 func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, error) {
-	m.mu.Lock()
-	if r, ok := m.runners[model.ID]; ok {
-		r.LastUsed = time.Now()
-		m.mu.Unlock()
-		return r, nil
-	}
-	lc, ok := m.loading[model.ID]
+	return m.ensure(ctx, model, false)
+}
+
+// EnsureReply is Ensure for a reply. Choosing another model meanwhile (the Load button, a message in
+// another chat) waits for the reply, instead of taking the model away from it. Call Use straight after.
+func (m *Manager) EnsureReply(ctx context.Context, model *store.Model) (*Runner, error) {
+	return m.ensure(ctx, model, true)
+}
+
+func (m *Manager) ensure(ctx context.Context, model *store.Model, reply bool) (*Runner, error) {
+	embed := ParseSettings(model.Settings).Embedding
+	// Chat models and embedding models each have their own places: looking something up in a
+	// knowledge base mustn't push the chat model out (it would reload for every question).
+	var q *queuedLoad
 	var gone []<-chan struct{}
-	if ok && lc.waiters == 0 {
-		// Everyone gave up on this load a moment ago, so it's stopping: start afresh once it has,
-		// instead of being told it was stopped.
-		gone = append(gone, lc.done)
-		delete(m.loading, model.ID)
-		ok = false
+	m.mu.Lock()
+	for {
+		if r, ok := m.runners[model.ID]; ok {
+			r.LastUsed = time.Now()
+			if reply {
+				r.claimed = time.Now()
+			}
+			m.unqueue(model.ID, q, reply)
+			m.mu.Unlock()
+			return r, nil
+		}
+		lc, ok := m.loading[model.ID]
+		if ok && lc.waiters == 0 {
+			// Everyone gave up on this load a moment ago, so it's stopping: start afresh once it has,
+			// instead of being told it was stopped.
+			gone = append(gone, lc.done)
+			delete(m.loading, model.ID)
+			ok = false
+		}
+		if ok || m.canMakeRoom(embed) {
+			break
+		}
+		if q == nil {
+			q = m.queue(model, reply)
+		}
+		m.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			m.mu.Lock()
+			m.unqueue(model.ID, q, reply)
+			m.mu.Unlock()
+			return nil, ctx.Err()
+		case <-q.stop:
+			return nil, q.err
+		case <-time.After(200 * time.Millisecond):
+		}
+		m.mu.Lock()
+		select {
+		case <-q.stop: // given up just now
+			m.mu.Unlock()
+			return nil, q.err
+		default:
+		}
 	}
+	m.unqueue(model.ID, q, reply)
+	lc, ok := m.loading[model.ID]
 	if !ok {
 		lctx, cancel := context.WithCancelCause(context.Background())
-		embed := ParseSettings(model.Settings).Embedding
 		lc = &loadCall{done: make(chan struct{}), cancel: cancel, name: model.Name, started: time.Now(), embed: embed}
 		lc.held = m.BeforeLoad != nil && !embed // embedding models run on the processor
 		m.loading[model.ID] = lc
 		// Make room. Models still loading count too: switching models while one is loading
 		// used to start a second engine beside the first, and both crawled for want of memory.
-		// Chat models and embedding models each have their own places: looking something up in
-		// a knowledge base mustn't push the chat model out (it would reload for every question).
-		limit := m.MaxLoaded
-		if embed {
-			limit = 1
-		}
-		for m.countLoaded(embed) > limit {
+		for m.countLoaded(embed) > m.places(embed) {
 			if other := m.otherLoad(model.ID, embed); other != nil {
 				other.cancel(errSwitched)
 				gone = append(gone, other.done)
@@ -620,7 +687,7 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 			}
 			var oldest *Runner
 			for _, r := range m.runners {
-				if r.Embedding == embed && (oldest == nil || r.LastUsed.Before(oldest.LastUsed)) {
+				if r.Embedding == embed && !r.busy() && (oldest == nil || r.LastUsed.Before(oldest.LastUsed)) {
 					oldest = r
 				}
 			}
@@ -634,6 +701,9 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 		go m.load(lctx, model, lc, gone)
 	}
 	lc.waiters++
+	if reply {
+		lc.replies++
+	}
 	m.mu.Unlock()
 
 	select {
@@ -642,11 +712,89 @@ func (m *Manager) Ensure(ctx context.Context, model *store.Model) (*Runner, erro
 	case <-ctx.Done():
 		m.mu.Lock()
 		lc.waiters--
+		if reply {
+			lc.replies--
+		}
 		if lc.waiters == 0 {
 			lc.cancel(errUnloaded)
 		}
 		m.mu.Unlock()
 		return nil, ctx.Err()
+	}
+}
+
+// busy reports whether a model is needed for a reply right now. Call with Manager.mu held.
+func (r *Runner) busy() bool { return r.users > 0 || time.Since(r.claimed) < time.Second }
+
+// places is how many chat models (or embedding models) may be loaded at once.
+func (m *Manager) places(embed bool) int {
+	if embed {
+		return 1
+	}
+	return m.MaxLoaded
+}
+
+// canMakeRoom reports whether one more model fits in without disturbing a reply. Call with m.mu held.
+func (m *Manager) canMakeRoom(embed bool) bool {
+	over := m.countLoaded(embed) + 1 - m.places(embed)
+	for _, r := range m.runners {
+		if r.Embedding == embed && !r.busy() {
+			over--
+		}
+	}
+	for _, lc := range m.loading {
+		if lc.embed == embed && lc.replies == 0 {
+			over--
+		}
+	}
+	return over <= 0
+}
+
+// queue notes that a model waits for its place. Of the models chosen with a Load button, only the
+// newest goes on waiting. Call with m.mu held.
+func (m *Manager) queue(model *store.Model, reply bool) *queuedLoad {
+	if !reply {
+		for id, other := range m.queued {
+			if id != model.ID && other.replies == 0 {
+				m.dropQueued(id, errSwitched)
+			}
+		}
+	}
+	q := m.queued[model.ID]
+	if q == nil {
+		q = &queuedLoad{name: model.Name, since: time.Now(), stop: make(chan struct{})}
+		if m.queued == nil {
+			m.queued = map[string]*queuedLoad{}
+		}
+		m.queued[model.ID] = q
+	}
+	q.waiters++
+	if reply {
+		q.replies++
+	}
+	return q
+}
+
+// unqueue takes one waiter off a queued load (q nil: it never had to wait). Call with m.mu held.
+func (m *Manager) unqueue(id string, q *queuedLoad, reply bool) {
+	if q == nil {
+		return
+	}
+	q.waiters--
+	if reply {
+		q.replies--
+	}
+	if q.waiters == 0 && m.queued[id] == q {
+		delete(m.queued, id)
+	}
+}
+
+// dropQueued gives up a queued load, for everyone waiting for it. Call with m.mu held.
+func (m *Manager) dropQueued(id string, why error) {
+	if q := m.queued[id]; q != nil {
+		q.err = why
+		close(q.stop)
+		delete(m.queued, id)
 	}
 }
 
@@ -668,10 +816,10 @@ func (m *Manager) countLoaded(embed bool) int {
 }
 
 // otherLoad is a load in progress for a model other than id of the same kind (chat or
-// embedding), or nil. Call with m.mu held.
+// embedding), which no reply waits for, or nil. Call with m.mu held.
 func (m *Manager) otherLoad(id string, embed bool) *loadCall {
 	for oid, lc := range m.loading {
-		if oid != id && lc.embed == embed {
+		if oid != id && lc.embed == embed && lc.replies == 0 {
 			return lc
 		}
 	}
@@ -731,6 +879,9 @@ func (m *Manager) load(ctx context.Context, model *store.Model, lc *loadCall, go
 	}
 	if err == nil {
 		r.LastUsed = time.Now()
+		if lc.replies > 0 {
+			r.claimed = time.Now()
+		}
 		m.runners[model.ID] = r
 	}
 	m.mu.Unlock()
@@ -964,6 +1115,7 @@ func (m *Manager) Touch(id string) {
 func (m *Manager) Use(r *Runner) (done func()) {
 	m.mu.Lock()
 	r.users++
+	r.claimed = time.Time{}
 	r.LastUsed = time.Now()
 	m.mu.Unlock()
 	return sync.OnceFunc(func() {
@@ -988,6 +1140,7 @@ func (m *Manager) StopUnused(id string) {
 func (m *Manager) Stop(id string) {
 	m.mu.Lock()
 	m.stopLocked(id)
+	m.dropQueued(id, errUnloaded)
 	if lc, ok := m.loading[id]; ok {
 		lc.cancel(errUnloaded)
 		delete(m.loading, id)
@@ -1011,6 +1164,9 @@ func (m *Manager) StopAll() {
 	m.mu.Lock()
 	for id := range m.runners {
 		m.stopLocked(id)
+	}
+	for id := range m.queued {
+		m.dropQueued(id, errUnloaded)
 	}
 	for id, lc := range m.loading {
 		lc.cancel(errUnloaded)
@@ -1053,7 +1209,7 @@ func (m *Manager) FreeCard(ctx context.Context) error {
 		}
 		for _, r := range m.runners {
 			// Just loaded or asked for counts as in use: a reply is about to start on it.
-			busy = busy || !r.Embedding && (r.users > 0 || time.Since(r.LastUsed) < time.Second)
+			busy = busy || !r.Embedding && (r.busy() || time.Since(r.LastUsed) < time.Second)
 		}
 		if !busy {
 			for id, r := range m.runners {

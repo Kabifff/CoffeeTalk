@@ -82,15 +82,11 @@ func (m *Manager) Fit(model *store.Model) Fit {
 func (m *Manager) afterLoading(model *store.Model) (stay []string, freed int64, here bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.runners[model.ID] != nil || m.loading[model.ID] != nil {
+	if m.runners[model.ID] != nil || m.loading[model.ID] != nil || m.queued[model.ID] != nil {
 		return nil, 0, true
 	}
 	embed := ParseSettings(model.Settings).Embedding
-	limit := m.MaxLoaded
-	if embed {
-		limit = 1
-	}
-	over := m.countLoaded(embed) + 1 - limit
+	over := m.countLoaded(embed) + 1 - m.places(embed)
 	for id, lc := range m.loading {
 		if lc.embed == embed && over > 0 {
 			over--
@@ -105,7 +101,13 @@ func (m *Manager) afterLoading(model *store.Model) (stay []string, freed int64, 
 	for _, r := range m.runners {
 		loaded = append(loaded, r)
 	}
-	sort.Slice(loaded, func(i, j int) bool { return loaded[i].LastUsed.Before(loaded[j].LastUsed) })
+	// The ones writing a reply go last: Ensure waits for them if it has to.
+	sort.Slice(loaded, func(i, j int) bool {
+		if a, b := loaded[i].busy(), loaded[j].busy(); a != b {
+			return b
+		}
+		return loaded[i].LastUsed.Before(loaded[j].LastUsed)
+	})
 	for _, r := range loaded {
 		if r.Embedding == embed && over > 0 {
 			over--
