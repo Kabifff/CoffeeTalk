@@ -367,6 +367,7 @@
       ] },
 
       { id: 'look', icon: 'sun', title: 'Looks and language', sections: [
+        s('Opening and closing parts of Settings', ['Press a title in [Settings](#/settings) to close that part or open it again. **Open all** and **Close all** are at the top. Each device remembers which parts you closed.'], 'collapse expand fold hide sections'),
         s('Theme and color', ['Choose light, dark or the device’s own setting, and an accent color, in [Settings → Look and feel](#/settings/look).'], 'dark mode appearance'),
         s('Language', ['CoffeeTalk’s menus come in English, Español, Français, Norsk and Deutsch. Change it in [Settings → Look and feel](#/settings/look). Models can answer in many more languages: just ask in the one you want.'], 'translate spanish french norwegian german'),
       ] },

@@ -3375,9 +3375,11 @@
     const want = location.hash.split('/')[2];
     const target = want && $('.section-title[data-section^="' + CSS.escape(want) + '"]');
     if (!target) return;
+    const part = target.closest('details');
+    if (part) part.open = true;
     const go = () => target.scrollIntoView({ block: 'start' });
     const watch = new ResizeObserver(go);
-    watch.observe(target.parentElement);
+    watch.observe(target.closest('.page-inner'));
     const stop = () => { watch.disconnect(); events.forEach((ev) => removeEventListener(ev, stop, true)); };
     const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
     events.forEach((ev) => addEventListener(ev, stop, true));
@@ -4635,47 +4637,69 @@
     const themeRow = h('div', { class: 'row' }, ['auto', 'light', 'dark'].map((t) => h('button', { class: 'btn small' + ((localStorage.getItem('kp_theme') || 'auto') === t ? ' primary' : ''), onclick: () => { localStorage.setItem('kp_theme', t); applyTheme(); showSettings(); } }, icon(t === 'dark' ? 'moon' : 'sun'), t === 'auto' ? 'Match device' : t[0].toUpperCase() + t.slice(1))));
     const accentRow = h('div', { class: 'accent-dots' }, ACCENTS.map((a) => h('button', { class: (localStorage.getItem('kp_accent') || 'como') === a.id ? 'on' : '', title: a.name, 'aria-label': a.name, style: { background: a.light }, onclick: () => { localStorage.setItem('kp_accent', a.id); applyTheme(); showSettings(); } })));
     const kids = [
-      sectionTitle('Look and feel'),
-      h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
-        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, matchMedia('(max-width: 820px)').matches ? 'Tap the ? at the top of any page for Help.' : 'Press F1 any time for Help.')),
+      settingsPart('Look and feel', h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
+        state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, matchMedia('(max-width: 820px)').matches ? 'Tap the ? at the top of any page for Help.' : 'Press F1 any time for Help.'))),
     ];
-    kids.push(sectionTitle('Opening cards'), h('div', { class: 'card' },
+    // A part that asks CoffeeTalk what to show. It says so until draw() has filled it, and tries again
+    // when that didn't work, so no part stays empty. With live, it's also drawn again every so often.
+    const draws = [];
+    const part = (title, id, draw, live) => {
+      kids.push(settingsPart(title, h('div', { id }, h('p', { class: 'hint not-loaded' }, 'Loading…'))));
+      const waiting = () => $('#' + id + ' > .not-loaded');
+      draws.push(() => every(live || 2500, async () => {
+        if (!live && !waiting()) return;
+        try { await draw(); } catch (e) {
+          const note = waiting();
+          if (note) note.textContent = tr('Couldn’t load this part. Trying again…') + (e.fromServer ? ' (' + e.message + ')' : '');
+          else if (!e.offline) toast(e.message, 'err');
+        }
+      }));
+    };
+    kids.push(settingsPart('Opening cards', h('div', { class: 'card' },
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Ideas on the New chat page. Pick what they say, how many there are, and when they change. Your choices follow you to your other devices.'),
-      h('button', { class: 'btn', onclick: () => cardsDialog() }, icon('edit'), 'Customize the cards')));
-    const memory = h('div', { class: 'card' });
-    api('GET', '/api/memory').then((d) => memory.replaceChildren(memorySwitch(d.on),
-      h('p', { class: 'hint' }, 'CoffeeTalk picks up lasting facts from what you write and uses them in your other chats.'),
-      h('a', { class: 'btn', href: '#/assistants/memory' }, icon('bookmark'), 'See what it remembers'))).catch(() => {});
-    kids.push(sectionTitle('Memory'), memory);
-    kids.push(sectionTitle('Backup and import'), h('div', { id: 'backup-box' }));
-    kids.push(sectionTitle('Voice'), window.KPVoice ? h('div', { id: 'voice-slot' }) : h('p', {}, 'Voice isn’t available in this browser.'));
+      h('button', { class: 'btn', onclick: () => cardsDialog() }, icon('edit'), 'Customize the cards'))));
+    part('Memory', 'memory-box', drawMemory);
+    part('Backup and import', 'backup-box', drawBackup);
+    if (window.KPVoice) part('Voice', 'voice-slot', async () => { const b = await voiceSettings(); $('#voice-slot')?.replaceChildren(b); });
+    else kids.push(settingsPart('Voice', h('p', {}, 'Voice isn’t available in this browser.')));
     if (u.isAdmin) {
-      kids.push(sectionTitle('Engine'), h('div', { id: 'engine-box' }));
-      if (state.status.otherApps) kids.push(sectionTitle('Dictate and rewrite in other apps'), h('div', { id: 'anywhere-box' }));
-      if (!state.status.mobile) kids.push(sectionTitle('Pictures'), h('div', { id: 'pictures-box' }));
-      if (!state.status.mobile) kids.push(sectionTitle('Reach this computer from anywhere'), h('div', { id: 'remote-box' }));
-      kids.push(sectionTitle('Accounts'), h('div', { id: 'users-box' }));
-      kids.push(sectionTitle('General'), h('div', { id: 'general-box' }));
-      kids.push(sectionTitle('Updates'), h('div', { id: 'update-box' }));
-      if (!state.status.mobile) kids.push(sectionTitle('Folders'), h('div', { id: 'storage-box' }));
+      const pc = !state.status.mobile;
+      part('Engine', 'engine-box', drawEngine);
+      if (state.status.otherApps) part('Dictate and rewrite in other apps', 'anywhere-box', drawAnywhere);
+      if (pc) part('Pictures', 'pictures-box', drawPictures, 2000);
+      if (pc) part('Reach this computer from anywhere', 'remote-box', drawRemote, 2500);
+      part('Accounts', 'users-box', drawUsers);
+      part('General', 'general-box', drawGeneral);
+      part('Updates', 'update-box', drawUpdates, 2000);
+      if (pc) part('Folders', 'storage-box', drawStorage, 2000);
     } else {
       kids.push(h('p', { class: 'hint' }, 'Engine, remote access and accounts are managed by an admin.'));
     }
-    kids.push(sectionTitle('Crash and bug reports'), h('div', { id: 'reports-box' }));
-    kids.push(sectionTitle('About'), aboutCard());
-    page('Settings', ...kids);
+    part('Crash and bug reports', 'reports-box', drawReports);
+    kids.push(settingsPart('About', aboutCard()));
+    const all = (open) => () => document.querySelectorAll('.settings-part').forEach((d) => { d.open = open; rememberPart(d.dataset.part, open); });
+    page('Settings', h('div', { class: 'row end' }, h('button', { class: 'btn small ghost', onclick: all(true) }, 'Open all'), h('button', { class: 'btn small ghost', onclick: all(false) }, 'Close all')), ...kids);
     goToSection();
-    if (window.KPVoice && $('#voice-slot')) voiceSettings().then((b) => $('#voice-slot')?.replaceWith(b));
-    drawReports().catch(() => {});
-    safe(drawBackup)();
-    if (u.isAdmin) {
-      drawEngine(); drawUsers(); drawGeneral();
-      if (state.status.otherApps) safe(drawAnywhere)();
-      every(2000, safe(drawUpdates));
-      if (!state.status.mobile) { every(2000, safe(drawStorage)); every(2000, safe(drawPictures)); }
-      every(2000, safe(drawEngineProgress));
-      every(2500, safe(drawRemote));
-    }
+    draws.forEach((start) => start());
+    if (u.isAdmin) every(2000, safe(drawEngineProgress));
+  }
+  // A part of Settings: its title opens and closes it, and this device remembers which are closed.
+  const closedParts = () => { try { return JSON.parse(localStorage.getItem('kp_closedSettings')) || []; } catch (_) { return []; } };
+  function rememberPart(name, open) {
+    localStorage.setItem('kp_closedSettings', JSON.stringify(closedParts().filter((x) => x !== name).concat(open ? [] : name)));
+  }
+  function settingsPart(title, ...content) {
+    const head = sectionTitle(title);
+    const name = head.dataset.section;
+    const d = h('details', { class: 'settings-part', 'data-part': name, open: !closedParts().includes(name) },
+      h('summary', { class: head.className, 'data-section': name, onclick: () => rememberPart(name, !d.open) }, ...head.childNodes), ...content);
+    return d;
+  }
+  async function drawMemory() {
+    const d = await api('GET', '/api/memory');
+    $('#memory-box')?.replaceChildren(h('div', { class: 'card' }, memorySwitch(d.on),
+      h('p', { class: 'hint' }, 'CoffeeTalk picks up lasting facts from what you write and uses them in your other chats.'),
+      h('a', { class: 'btn', href: '#/assistants/memory' }, icon('bookmark'), 'See what it remembers')));
   }
   // Settings → Dictate and rewrite in other apps (the Windows app; see internal/anywhere).
   async function drawAnywhere() {
@@ -4771,9 +4795,9 @@
             }) }, icon('trash'), 'Remove') : null,
           !p.ready && !g.active ? h('button', { class: 'btn primary', onclick: go('POST', '/api/pictures/download') }, icon('down'), tr('Download ({0})', fmtBytes(p.left))) : null)]));
   }
-  async function drawUpdates() {
+  async function drawUpdates(now) {
     const box = $('#update-box');
-    if (!box || box.querySelector('input:focus')) return;
+    if (!box || now !== true && box.querySelector('input:focus')) return;
     const u = await api('GET', '/api/update');
     if (u.kind === 'none' || u.kind === 'android') { box.replaceChildren(h('div', { class: 'card' }, h('p', { style: { margin: 0 } }, 'The CoffeeTalk app updates itself on this phone.'))); return; }
     const latest = u.latest;
@@ -4786,7 +4810,7 @@
     else if (latest) line = 'You have the newest version.';
     else line = tr('Last checked: {0}', when);
     // Each automatic step is opt-in, and needs the one before it.
-    const auto = async (body) => { await api('PUT', '/api/update', body); toast('Saved', 'good'); drawUpdates(); };
+    const auto = async (body) => { await api('PUT', '/api/update', body); toast('Saved', 'good'); await drawUpdates(true); };
     const step = (key, label, hint, enabled) => {
       const cb = h('input', { type: 'checkbox', checked: !!u[key], disabled: !enabled });
       cb.addEventListener('change', safe(() => auto({ [key]: cb.checked })));
@@ -4866,16 +4890,15 @@
     }, 2500);
   }
 
-  let storageDrawn = '';
   async function drawStorage() {
     const box = $('#storage-box');
     if (!box || box.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
     const s = await api('GET', '/api/storage');
     const mv = s.move || {};
     const key = JSON.stringify([s.dir, s.temp.dir, s.program.dir, mv.state, mv.step, mv.state === 'copying' ? Math.round((mv.done / (mv.total || 1)) * 50) : 0, s.oldDir, s.temp.size > 0]);
-    if (key === storageDrawn && box.firstChild) return;
-    storageDrawn = key;
-    const redraw = () => { storageDrawn = ''; drawStorage(); };
+    if (key === box._drawn) return;
+    box._drawn = key;
+    const redraw = () => { box._drawn = ''; drawStorage(); };
     const moving = mv.state === 'copying' || mv.state === 'done';
     const kids = [];
     if (mv.state === 'copying') kids.push(h('div', { class: 'callout blue', style: { marginBottom: '1rem' } }, moveProgress(mv)));
@@ -5367,15 +5390,18 @@
     q.make();
     return h('div', { class: 'qr' }, h('img', { src: q.createDataURL(6, 2), alt: 'QR code for ' + text }));
   }
-  let remoteSig = '';
   let twoStepRule = null; // the admin's two-step sign-in rule, once the Accounts card has read it
-  async function drawRemote() {
+  // Drawn again when something changed (or with now, after the person changed something), but not
+  // under someone typing. What was drawn is kept with the box: it's a new, empty one each time
+  // Settings opens.
+  async function drawRemote(now) {
     const box = $('#remote-box');
     if (!box) return;
     const r = await api('GET', '/api/remote');
-    const sig = JSON.stringify(r) + twoStepRule + (document.activeElement && box.contains(document.activeElement) ? 'focus' : '');
-    if (sig === remoteSig || (document.activeElement && box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON')) return;
-    remoteSig = sig;
+    const sig = JSON.stringify(r) + twoStepRule;
+    if (!now && (sig === box._drawn || box.querySelector('input:not([type=checkbox]):focus, select:focus'))) return;
+    box._drawn = sig;
+    const optionsOpen = !!box.querySelector('details[open]');
     const ts = r.tailscale, cf = r.cloudflare;
     const pairLink = (url) => 'kaffeprat://connect?url=' + encodeURIComponent(url);
     const urlBlock = (url) => h('div', { class: 'row', style: { alignItems: 'flex-start', marginTop: '.8rem' } }, qrImg(pairLink(url)),
@@ -5384,7 +5410,7 @@
         h('button', { class: 'btn small', onclick: () => copyText(url) }, icon('copy'), 'Copy address')));
 
     const lanOn = h('input', { type: 'checkbox', checked: r.lan.enabled });
-    lanOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { lan: { enabled: lanOn.checked } }); remoteSig = ''; drawRemote(); }));
+    lanOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { lan: { enabled: lanOn.checked } }); await drawRemote(true); }));
     const lanCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🏠 Home Wi-Fi'), h('label', { class: 'switch' }, lanOn, r.lan.enabled ? 'On' : 'Off')),
       h('p', { class: 'hint' }, 'Lets phones and laptops on your own network connect with no extra apps. If Windows asks about the firewall, allow CoffeeTalk on private networks.'),
@@ -5404,11 +5430,11 @@
       ts.state === 'Running' && ts.https ? h('p', { class: 'hint' }, '🔒 Secure (https), with a certificate from Tailscale. Devices set up with ' + ts.plainUrl + ' keep working.') : null,
       ts.state === 'Running' && ts.httpsHint ? h('p', { class: 'hint' }, 'For a secure https address, turn on HTTPS certificates for your tailnet: ',
         h('a', { href: 'https://login.tailscale.com/admin/dns', target: '_blank', rel: 'noopener' }, 'Tailscale admin console → DNS'), ' → HTTPS Certificates → Enable. CoffeeTalk picks it up within a minute.') : null,
-      h('details', { style: { marginTop: '.8rem' } }, h('summary', { class: 'hint' }, 'Options'), h('div', { style: { marginTop: '.6rem' } },
+      h('details', { style: { marginTop: '.8rem' }, open: optionsOpen }, h('summary', { class: 'hint' }, 'Options'), h('div', { style: { marginTop: '.6rem' } },
         field('Device name', tsHost, 'Your address becomes https://' + (ts.hostname || 'coffeetalk') + '.<your-tailnet>.ts.net'),
         field('Auth key (optional)', tsKey, 'Only needed if you can’t open the sign-in link on this computer.'),
-        h('button', { class: 'btn small danger', onclick: safe(async () => { if (await confirmDialog('Sign this computer out of Tailscale?', 'You can sign in again later.', 'Sign out', true)) { await api('POST', '/api/remote/tailscale/logout'); remoteSig = ''; drawRemote(); } }) }, 'Sign out of Tailscale'))));
-    tsOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { tailscale: { enabled: tsOn.checked, hostname: tsHost.value, authKey: tsKey.value } }); remoteSig = ''; toast(tsOn.checked ? 'Starting Tailscale…' : 'Tailscale off', 'good'); setTimeout(drawRemote, 800); }));
+        h('button', { class: 'btn small danger', onclick: safe(async () => { if (await confirmDialog('Sign this computer out of Tailscale?', 'You can sign in again later.', 'Sign out', true)) { await api('POST', '/api/remote/tailscale/logout'); await drawRemote(true); } }) }, 'Sign out of Tailscale'))));
+    tsOn.addEventListener('change', safe(async () => { await api('PUT', '/api/remote', { tailscale: { enabled: tsOn.checked, hostname: tsHost.value, authKey: tsKey.value } }); toast(tsOn.checked ? 'Starting Tailscale…' : 'Tailscale off', 'good'); setTimeout(safe(drawRemote), 800, true); }));
 
     const cfOn = h('input', { type: 'checkbox', checked: cf.enabled });
     const mode = h('select', { class: 'input' }, h('option', { value: 'quick' }, 'Quick link (no account needed, address changes each restart)'), h('option', { value: 'token' }, 'My own domain (Cloudflare account, address stays the same)'));
@@ -5422,7 +5448,7 @@
         h('li', {}, 'Add a public hostname such as ai.stpaulmesh.com pointing to the service ', h('code', {}, 'http://localhost:' + r.localPort), '.')),
       field('Tunnel token', token), field('Your public address', pub));
     mode.addEventListener('change', () => { tokenFields.style.display = mode.value === 'token' ? '' : 'none'; });
-    const save = safe(async () => { await api('PUT', '/api/remote', { cloudflare: { enabled: cfOn.checked, mode: mode.value, token: token.value, url: pub.value } }); remoteSig = ''; toast(cfOn.checked ? 'Starting Cloudflare tunnel…' : 'Tunnel off', 'good'); setTimeout(drawRemote, 1200); });
+    const save = safe(async () => { await api('PUT', '/api/remote', { cloudflare: { enabled: cfOn.checked, mode: mode.value, token: token.value, url: pub.value } }); toast(cfOn.checked ? 'Starting Cloudflare tunnel…' : 'Tunnel off', 'good'); setTimeout(safe(drawRemote), 1200, true); });
     cfOn.addEventListener('change', save);
     const cfCard = h('div', { class: 'card' },
       h('div', { class: 'row' }, h('h3', { style: { margin: 0, flex: 1 } }, '🌐 Cloudflare Tunnel (web address)'), h('label', { class: 'switch' }, cfOn, cf.enabled ? 'On' : 'Off')),

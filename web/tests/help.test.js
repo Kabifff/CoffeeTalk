@@ -11,7 +11,7 @@ const slug = (s) => s.toLowerCase().replace(/[^a-z]+/g, '-');
 const sectionsIn = (fn) => {
   const from = app.indexOf('async function ' + fn + '(');
   const body = app.slice(from, app.indexOf('\n  }\n', from));
-  return [...body.matchAll(/sectionTitle\('([^']+)'/g)].map((m) => slug(m[1]));
+  return [...body.matchAll(/\b(?:sectionTitle|settingsPart|part)\('([^']+)'/g)].map((m) => slug(m[1]));
 };
 const sections = { settings: sectionsIn('showSettings'), account: sectionsIn('showAccount') };
 assert(sections.settings.length > 5 && sections.account.length > 5, 'app.js: section titles not found');

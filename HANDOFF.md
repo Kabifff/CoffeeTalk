@@ -392,7 +392,11 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   before signing in and over other windows), the ? in the menu, and on narrow screens the ? in
   `topbar()`. It opens at the topic for the page (`topicFor()`). `#/help/<topic>` still works.
 - Addresses like `#/settings/updates` or `#/account/two-step` go to that part of the page
-  (`goToSection()`, by the start of the section's title).
+  (`goToSection()`, by the start of the section's title), and open it if it's closed.
+- Every part of Settings opens and closes (`settingsPart()`; the closed ones are in this device's
+  `kp_closedSettings`). Add one that asks the server with `part()` in `showSettings()`: it says Loading…,
+  and tries again until `draw()` has filled the box. Keep "what did I draw last" on the box
+  (`box._drawn`), never in a variable outside: the box is new and empty each time Settings opens.
 - The Android start screen has its own short help in `start.html`. The back button asks
   the page there too (see `MainActivity.kt`), and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).

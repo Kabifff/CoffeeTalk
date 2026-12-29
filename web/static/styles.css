@@ -370,6 +370,14 @@ dialog.wide { width: min(1100px, calc(100vw - 1rem)); }
 .section-title { display: flex; align-items: center; gap: .6em; margin: 1.8rem 0 .8rem; }
 .section-title:first-child { margin-top: 0; }
 .section-title .bar { width: 26px; height: 26px; flex: none; background: var(--brick); -webkit-mask: var(--star) center / contain no-repeat; mask: var(--star) center / contain no-repeat; }
+.settings-part { margin: 0 0 .5rem; }
+.settings-part[open] { margin-bottom: 1.8rem; }
+.settings-part > summary { list-style: none; padding: .35em .2em; margin: 0; }
+.settings-part[open] > summary { margin-bottom: .45rem; }
+.settings-part > summary::-webkit-details-marker { display: none; }
+.settings-part > summary::after { content: "▸"; color: var(--muted); font-size: 1.3rem; line-height: 1; width: 1.2em; text-align: center; flex: none; }
+.settings-part[open] > summary::after { content: "▾"; }
+.settings-part > summary:hover h2 { color: var(--accent-deep); }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: .35em 1em; font-size: .9rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
