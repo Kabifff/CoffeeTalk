@@ -415,6 +415,8 @@ Branch `tools-updates-and-model-search` (pull request into `main`). Each item li
   `kp_closedSettings`). Add one that asks the server with `part()` in `showSettings()`: it says Loading…,
   and tries again until `draw()` has filled the box. Keep "what did I draw last" on the box
   (`box._drawn`), never in a variable outside: the box is new and empty each time Settings opens.
+- `internal/remote`: never hold `Manager.mu` while Tailscale starts or stops. `GET /api/remote` needs it, and
+  Tailscale can wait forever for someone to sign in (`tsnet`'s `ListenTLS` does). Test: `TestSettingsAnswerWhileTailscaleWaits`.
 - The Android start screen has its own short help in `start.html`. The back button asks
   the page there too (see `MainActivity.kt`), and closes the app only when that says false.
 - Test: `node web/tests/help.test.js` (every link leads somewhere, and searching finds things).

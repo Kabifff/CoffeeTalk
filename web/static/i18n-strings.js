@@ -1545,4 +1545,5 @@ Object.assign(window.KP_STRINGS, {
   'Open all': ['Abrir todo', 'Tout ouvrir', 'Åpne alle', 'Alle öffnen'],
   'Close all': ['Cerrar todo', 'Tout fermer', 'Lukk alle', 'Alle schließen'],
   'Couldn’t load this part. Trying again…': ['No se pudo cargar esta parte. Reintentando…', 'Impossible de charger cette partie. Nouvel essai…', 'Kunne ikke laste denne delen. Prøver igjen…', 'Dieser Teil konnte nicht geladen werden. Neuer Versuch…'],
+  'CoffeeTalk hasn’t answered for this part yet. Still waiting…': ['CoffeeTalk aún no ha respondido para esta parte. Esperando…', 'CoffeeTalk n’a pas encore répondu pour cette partie. En attente…', 'CoffeeTalk har ikke svart for denne delen ennå. Venter fortsatt…', 'CoffeeTalk hat für diesen Teil noch nicht geantwortet. Warte weiter…'],
 });

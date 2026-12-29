@@ -8,11 +8,11 @@ package remote
 import (
 	"context"
 	"errors"
-	"net"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"tailscale.com/tsnet"
@@ -22,10 +22,10 @@ const tailscaleAvailable = true
 
 type tsnetRunner struct {
 	srv    *tsnet.Server
-	ln     net.Listener
 	hs     *http.Server
-	tlsLn  net.Listener
 	tlsHS  *http.Server
+	https  atomic.Bool // tlsHS is being served
+	cancel context.CancelFunc
 	warmed sync.Once
 }
 
@@ -43,23 +43,39 @@ func startTailscale(dir, hostname, authKey string, handler http.Handler) (tsRunn
 	}
 	hs := &http.Server{Handler: handler, ReadHeaderTimeout: 20 * time.Second}
 	go func() { _ = hs.Serve(ln) }()
-	r := &tsnetRunner{srv: srv, ln: ln, hs: hs}
-	// HTTPS too, with a real certificate Tailscale gets for this computer's .ts.net name. It only
-	// works once HTTPS certificates are turned on for the tailnet (Tailscale admin console → DNS);
-	// until then the plain http address keeps working on its own.
-	if tln, err := srv.ListenTLS("tcp", ":443"); err == nil {
-		r.tlsLn = tln
-		r.tlsHS = &http.Server{Handler: handler, ReadHeaderTimeout: 20 * time.Second}
-		go func() { _ = r.tlsHS.Serve(tln) }()
-	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &tsnetRunner{srv: srv, hs: hs, cancel: cancel,
+		tlsHS: &http.Server{Handler: handler, ReadHeaderTimeout: 20 * time.Second}}
+	go r.serveHTTPS(ctx)
 	return r, nil
 }
 
-func (r *tsnetRunner) Close() {
-	_ = r.hs.Close()
-	if r.tlsHS != nil {
-		_ = r.tlsHS.Close()
+// serveHTTPS serves https too, with a real certificate Tailscale gets for this computer's .ts.net
+// name. That only works once the computer is signed in to Tailscale and HTTPS certificates are
+// turned on for the tailnet (Tailscale admin console → DNS). Until then the plain http address
+// works on its own, and this keeps trying. ListenTLS waits until Tailscale is connected, which may
+// be never, so nothing may wait for this.
+func (r *tsnetRunner) serveHTTPS(ctx context.Context) {
+	for {
+		if _, err := r.srv.Up(ctx); err == nil {
+			if ln, err := r.srv.ListenTLS("tcp", ":443"); err == nil {
+				r.https.Store(true)
+				_ = r.tlsHS.Serve(ln)
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(30 * time.Second):
+		}
 	}
+}
+
+func (r *tsnetRunner) Close() {
+	r.cancel()
+	_ = r.hs.Close()
+	_ = r.tlsHS.Close()
 	_ = r.srv.Close()
 }
 
@@ -79,7 +95,7 @@ func (r *tsnetRunner) Status(ctx context.Context) (TSStatus, error) {
 	if st.Self != nil && st.Self.DNSName != "" {
 		name := strings.TrimSuffix(st.Self.DNSName, ".")
 		out.URL = "http://" + name
-		if r.tlsLn != nil && hasCert(st.CertDomains, name) {
+		if r.https.Load() && hasCert(st.CertDomains, name) {
 			out.HTTPS = true
 			out.URL = "https://" + name
 			out.PlainURL = "http://" + name
