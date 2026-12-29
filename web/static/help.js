@@ -332,7 +332,7 @@
           'Linking a phone sets up a paired watch too. Later, press **⌚ Set up my watch** under [Account](#/account/your-phone) in the phone app.',
           'Tap the circle on the watch and talk, or type a question. Your conversations are there too.',
           'The watch app has to be installed separately the first time. The [full guide](https://github.com/Kabifff/CoffeeTalk#galaxy-watch) has the steps. The F-Droid phone app can’t set up a watch, so sign in on the watch itself.'], 'wear os smartwatch samsung'),
-        s('Models on the phone itself', ['The Android app can also run small models with no computer. On its start screen, open **Or run small models on this phone**. That has its own account and chats, kept on the phone.'], 'offline local'),
+        s('Models on the phone itself', ['The Android app can also run small models with no computer. On its start screen, open **This phone** and tap **Run on this phone**. That has its own account and chats, kept on the phone. From a chat, **Switch device** takes you back to choose the phone or a computer.'], 'offline local'),
         s('Lost a phone?', ['Open [Account → Signed-in devices](#/account/signed-in) on another device and sign the phone out.'], 'stolen sign out device'),
       ] },
 
