@@ -11,9 +11,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Keeps a document you're listening to playing with the screen off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Keeps hands-free listening active in the background when enabled by the user. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Talking to CoffeeTalk ("Hey CoffeeTalk", voice chats, dictation). Only used while the app is open. -->
+    <!-- Talking to CoffeeTalk ("Hey CoffeeTalk", voice chats, dictation). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <queries>
         <intent>
@@ -49,6 +51,12 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="kaffeprat" android:host="connect" />
             </intent-filter>
+            <!-- Selected text in other apps: "Ask CoffeeTalk" in the text selection menu. -->
+            <intent-filter android:label="Ask CoffeeTalk">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- CoffeeTalk in other apps' Share menu: the kinds of file a chat can read (see Shares.kt). -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -69,6 +77,13 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".StartListeningActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <service
             android:name=".ReplyService"
             android:exported="false"
@@ -80,6 +95,34 @@
             android:exported="false"
             android:stopWithTask="true"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".VoiceListeningService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
+        <service
+            android:name=".ListeningTile"
+            android:exported="true"
+            android:icon="@drawable/ic_listen"
+            android:label="CoffeeTalk voice"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".ListeningWidget"
+            android:exported="true"
+            android:label="CoffeeTalk voice">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_listening" />
+        </receiver>
 
         <service
             android:name=".LocalServerService"

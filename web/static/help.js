@@ -288,7 +288,27 @@
         s('Voices for replies', [pc ? 'An admin can download natural voices in [Settings → Voice](#/settings/voice). They’re used on the computer, phone and watch. Without one, replies use the voice built into the device.'
           : 'Replies use the phone’s own text-to-speech voice, which you can change in Android’s settings.'], 'piper natural speak aloud text to speech'),
         s('Voice and privacy', ['Speech is turned into text by CoffeeTalk itself, never by an outside service. Before it hears “Hey CoffeeTalk”, nothing you say leaves the device.'], 'recording private'),
+        s('Voice commands, Pip and reply modes', [
+          ul('**Reply modes**: choose **Out loud**, **Whisper** (quiet voice and a single short sentence), **Headphones only**, or **On screen only** in [Settings → Voice](#/settings/voice) or right inside a voice chat.',
+            '**Voice commands** (English or Spanish): say “whisper mode”, “text only”, “speak normally”, “what time is it”, “what day is it”, “new conversation”, “repeat that”, “ask everyone about…”, “compare the answers”, “debate…”, or “goodbye”.',
+            '**Pip companion**: shows live moods while listening, thinking, and speaking. Choose **Keep Pip still** (or tap **Pause Pip**) to reduce motion, or switch back to the classic orb.',
+            '**Interrupting with headphones**: turn on **Interrupt replies by voice (headphones only)** in [Settings → Voice](#/settings/voice). It stays off on loudspeakers so playback echo doesn’t drown you out.',
+            '**Android background listening**: enable background listening, Bluetooth headset microphone, and the battery-saving silence gate in [Settings → Voice](#/settings/voice), or control listening from the Quick Settings tile and home screen widget.')], 'pip whisper headphones silent barge in interrupt bluetooth tile widget commands'),
         s('The microphone isn’t available', ['Web browsers allow the microphone only on https addresses, or on the computer that runs CoffeeTalk. Use the Windows or Android app, or connect with an https address from Tailscale or Cloudflare.'], 'browser https permission blocked'),
+      ] },
+
+      { id: 'roundtable', icon: 'roundtable', title: 'Roundtable, debates and cloud providers', sections: [
+        s('AI Roundtable and answer comparison', [
+          'Open [Roundtable](#/roundtable) to send one question to several local models, saved assistants, or optional cloud providers at once. Answers appear side by side as they finish.',
+          'Once at least two answers arrive, choose a judge and press **Compare the answers** to see where they agree, differ, or contradict each other. Assistants can agree and still be wrong, so verify what matters.'], 'roundtable compare multiple models side by side'),
+        s('Structured debates', [
+          'Switch to the **Structured Debate** tab in [Roundtable](#/roundtable) to pick 2 to 4 participants (assigned sides: in favor, against, a third view, and a skeptical view), 1 to 3 rounds, and a token cap.',
+          'CoffeeTalk shows the exact number of requests before the debate starts and finishes with a neutral summary.'], 'debate rounds sides neutral summary'),
+        s('Optional cloud providers, Private mode and limits', [
+          'CoffeeTalk stays local by default. If you want to use your own API keys for Claude, ChatGPT, or Gemini alongside local models, add them in [Settings → Cloud providers & privacy](#/settings/cloud-providers). Keys are encrypted with your account key and never shared.',
+          ul('**Private mode** blocks every cloud provider across chats, voice mode, Roundtable, and Debates so nothing leaves your hardware.',
+            '**Monthly limits** cap cloud questions and estimated spend (using prices you enter yourself) and warn at 80%. Local models are always free and never counted.',
+            '**Smart routing** prefers free local models by default, stays local whenever a question starts or ends with “privately”, “locally”, or “offline”, and steps in locally if a cloud provider is unavailable.')], 'claude chatgpt gemini api key private mode budget cost routing'),
       ] },
 
       { id: 'tools', icon: 'tool', title: 'Tools', sections: [
@@ -460,8 +480,8 @@
   // The topic that fits the page someone is on when they ask for help.
   function topicFor(hash, signedIn) {
     if (!signedIn) return 'signin';
-    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/study', 'flashcards'], ['#/listen', 'listen'],
-      ['#/settings/voice', 'voice'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/dictate', 'anywhere'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
+    const pages = [['#/c/', 'chat'], ['#/p/', 'assistants'], ['#/models', 'models'], ['#/assistants/knowledge', 'knowledge'], ['#/assistants/memory', 'chat'], ['#/assistants', 'assistants'], ['#/tools', 'tools'], ['#/tasks', 'tasks'], ['#/study', 'flashcards'], ['#/listen', 'listen'], ['#/roundtable', 'roundtable'],
+      ['#/settings/voice', 'voice'], ['#/settings/cloud-providers', 'roundtable'], ['#/settings/updates', 'updates'], ['#/settings/folders', 'updates'], ['#/settings/backup', 'backup'], ['#/settings/pictures', 'pictures'], ['#/settings/dictate', 'anywhere'], ['#/settings/opening', 'chat'], ['#/settings/memory', 'chat'], ['#/settings/reach', 'phone'], ['#/settings', 'look'],
       ['#/account/api', 'apps'], ['#/account/your-phone', 'phone'], ['#/account', 'privacy']];
     const hit = pages.find(([p]) => (hash || '').startsWith(p));
     return hit ? hit[1] : 'start';

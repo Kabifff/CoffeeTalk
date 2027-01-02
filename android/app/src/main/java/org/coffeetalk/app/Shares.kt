@@ -81,8 +81,13 @@ object Shares {
     /** What an app sent: files, and the text or link that came with them. */
     class Sent(val files: List<Uri>, val type: String, val text: String, val title: String)
 
-    /** What's in a Share intent, or null if it's something else or empty. */
+    /** What's in a Share or Process Text intent, or null if it's something else or empty. */
     fun read(ctx: Context, intent: Intent?): Sent? {
+        if (intent?.action == Intent.ACTION_PROCESS_TEXT) {
+            val selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()?.take(4_000) ?: ""
+            if (selected.isEmpty()) return null
+            return Sent(emptyList(), "text/plain", selected, "")
+        }
         val files = when (intent?.action) {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList<Uri>()
