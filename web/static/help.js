@@ -473,7 +473,10 @@
       ] },
 
       { id: 'about', icon: 'file', title: 'About CoffeeTalk', sections: [
-        s('Free and open source', ['CoffeeTalk is named for a chat over coffee. It has no ads, no subscriptions and no limits. Anyone may use, study, change and share it under the GNU AGPL-3.0 license.'], 'license cost price version'),
+        s('Free and open source', [
+          'CoffeeTalk is named for a chat over coffee. It runs free local AI models, speech recognition, natural voices, document chat, MCP tools and encrypted household accounts on hardware you own, with no ads, no subscriptions, no telemetry and no usage limits.',
+          'It also includes [AI Roundtable and Structured Debates](#/roundtable), hands-free voice with the Pip companion (English and Spanish commands, reply modes and live diagnostics), dark theme palettes, and optional bring-your-own-key Claude, ChatGPT and Gemini providers protected by Private mode, context limits and monthly spending caps.',
+          'Anyone may use, study, change and share CoffeeTalk under the GNU AGPL-3.0 license.'], 'license cost price version roundtable debate cloud pip'),
         s('More help', [
           ul('[Full guide](https://github.com/Kabifff/CoffeeTalk#readme)',
             '[What’s new in each version](https://github.com/Kabifff/CoffeeTalk/releases)',

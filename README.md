@@ -24,6 +24,7 @@
   <a href="#at-a-glance">At a glance</a> ·
   <a href="#download">Download</a> ·
   <a href="#features">Features</a> ·
+  <a href="#roundtable-debates-and-optional-cloud-providers">Roundtable</a> ·
   <a href="#use-it-from-your-phone-anywhere">Phone</a> ·
   <a href="#talk-to-it">Voice</a> ·
   <a href="#galaxy-watch">Watch</a> ·
@@ -34,9 +35,9 @@
   <a href="#license">License</a>
 </p>
 
-**A chat over coffee.** CoffeeTalk runs free AI models entirely on hardware you own: a Windows app (installer or portable), an Android app, a Galaxy Watch app, and a server for Linux and macOS you open in a browser. It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases.
+**A chat over coffee.** CoffeeTalk runs free AI models entirely on hardware you own: a Windows app (installer or portable), an Android app, a Galaxy Watch app, and a server for Linux and macOS you open in a browser. It uses [llama.cpp](https://github.com/ggml-org/llama.cpp), the same open-source engine inside Jan, so model support and speed keep up with the newest releases. It stays 100% local by default, and also lets you optionally connect your own Claude, ChatGPT or Gemini API keys for side-by-side AI Roundtables and Structured Debates—with a one-switch Private mode and monthly spending limits.
 
-The look is atomic-age retro-futurism in faded print colors, the logo is a coffee mug with an atom rising from it, and the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more).
+The look is atomic-age retro-futurism in faded print colors, the logo is a coffee mug with an atom rising from it, the accent colors are named for Saint Paul places (Como green, Mississippi blue, Winter Carnival red and more), and dark mode adds five optional palettes (Cosmic, Coffee Shop, Radio Shack, Minimal and OLED Black).
 
 > [!NOTE]
 > **Free forever.** CoffeeTalk has no paid version, no ads, no tip jar, no telemetry and no limits. Everything runs on hardware you own, so there's nothing to pay for. See [Free forever](#free-forever).
@@ -59,6 +60,23 @@ The look is atomic-age retro-futurism in faded print colors, the logo is a coffe
       <h3>👨‍👩‍👧</h3>
       <b>The whole household</b><br>
       <sub>An account for everyone, each seeing only their own chats. Share one chat, or all of them, when you choose.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <h3>🤝</h3>
+      <b>AI Roundtable &amp; Debates</b><br>
+      <sub>Ask several models, assistants or cloud providers at once, compare their answers for contradictions, or run multi-round debates with a neutral summary.</sub>
+    </td>
+    <td valign="top">
+      <h3>☁️</h3>
+      <b>Optional cloud keys &amp; Private mode</b><br>
+      <sub>Local by default; optionally add your own Claude, ChatGPT or Gemini keys with Private mode, context limits, smart routing and monthly caps.</sub>
+    </td>
+    <td valign="top">
+      <h3>✨</h3>
+      <b>Pip &amp; hands-free voice</b><br>
+      <sub>Expressive Pip companion, EN/ES voice commands, Whisper/Headphones-only/Silent modes, Android background listening, tile, widget &amp; “Ask CoffeeTalk”.</sub>
     </td>
   </tr>
   <tr>
@@ -126,7 +144,7 @@ The look is atomic-age retro-futurism in faded print colors, the logo is a coffe
     <td valign="top">
       <h3>💾</h3>
       <b>Backups in one file</b><br>
-      <sub>Save everything you made, with a password if you like, and bring it back on this computer or another.</sub>
+      <sub>Save everything you made, with a password if you like, or export all chats and search matches as Markdown.</sub>
     </td>
   </tr>
 </table>
@@ -201,15 +219,16 @@ On Android, the app shows a temporary notification while receiving a reply from 
 Tap a group to open it.
 
 <details>
-<summary>💬&nbsp; <b>Chat</b> · streaming replies, thinking, pictures, branches, queues, temporary chats, scheduled tasks</summary>
+<summary>💬&nbsp; <b>Chat</b> · streaming replies, thinking, pictures, branches, queues, Incognito mode, scheduled tasks</summary>
 
 - **Chat with free AI models** that run entirely on your hardware, with streaming replies, a “thinking” view for reasoning models and picture input for models that can see. Edit a question and ask again, or have the model try again.
-- **Find and keep chats:** search looks inside messages as well as titles. Rename and pin chats, and save them as Markdown or JSON.
-- **Assistants:** saved instructions, like a roast coach or a Norwegian tutor, each with its own model and reply settings if you like. Export and import them, including presets from LM Studio.
+- **Find, export and keep chats:** search looks inside messages as well as titles. Rename and pin chats, save one chat as Markdown or JSON, or export all chats (or current search matches) into a single plain-text Markdown file.
+- **Assistants &amp; conversational styles:** saved instructions, like a roast coach or a Norwegian tutor, each with its own model and reply settings if you like. Export and import them, including presets from LM Studio. You can also set a default conversational style (`Standard`, `Friendly`, `Concise`, `Technical`, `Creative`, `Professional`, or custom) for local CoffeeTalk models and each optional cloud provider.
 - **Memory:** CoffeeTalk picks up lasting facts from what you write, such as where you live or how you like your answers, and uses them in your other chats. See, change and delete them under **Assistants → Memory**, or turn it off there. Temporary chats and chats shared with someone are left out.
 - **Projects:** keep related chats together with shared instructions and files, like a folder that remembers what it's about. Every chat in a project starts with them, and can use its own default model.
 - **Opening cards** with ideas to start from, different every time CoffeeTalk opens. **Customize** them: write your own, reword or turn off the included ones, pin favorites, and choose how many there are and when they change.
-- **Temporary chats** for a quick question you don't want kept: they stay out of your chat list and search, and are deleted when you leave them (or after six hours). **Keep it** saves one after all.
+- **Temporary chats &amp; persistent Incognito mode:** open a one-off temporary chat, or turn on **Incognito mode** in **Settings → Cloud providers &amp; privacy** so every new chat and voice turn starts unsaved and disappears when you leave it. **Keep it** saves any chat after all.
+- **Auto-delete old saved chats (opt-in):** optionally prune unpinned chats older than 30 days, 90 days or a year while keeping pinned chats safe.
 - **Scheduled tasks:** have CoffeeTalk do something by itself at a set time, like a summary of the weather and news every morning at 7. Each answer is a new chat, marked until you open it. Runs on your computer while it's on and awake, with CoffeeTalk open or in the tray, and uses only tools that don't ask first. If the computer was off, it runs once when it's back, or skips it if you prefer.
 - **See how full a chat is:** “Chat 34% full” above the message box shows how much of the model’s memory the chat uses, so you know when to start a new one.
 - **Continue a cut-off answer:** when an answer stops part-way, a line under it says why, and **Continue** goes on from its last word.
@@ -221,12 +240,25 @@ Tap a group to open it.
 </details>
 
 <details>
+<summary>🤝&nbsp; <b>AI Roundtable, debates &amp; optional cloud providers</b> · side-by-side answers, comparison, Private mode, monthly caps</summary>
+
+- **AI Roundtable:** open **Roundtable** right from the top of the sidebar or the New chat bar to ask several local models, saved assistants or optional cloud providers the same question at once. Your chosen seats are remembered automatically, and answers stream in side by side as they finish.
+- **One-click Comparison:** once at least two answers arrive, tap any assistant under **Comparison** to have it read all the answers and highlight agreements, differences and contradictions—with a reminder that assistants can agree and still be wrong.
+- **Structured Debates:** pick 2 to 4 participants (assigned sides: in favor, against, a third view, and a skeptical view), 1 to 3 rounds, and a token cap. CoffeeTalk shows the request budget upfront, displays who speaks next live, and finishes with a neutral summary. Continue any Roundtable or Debate directly in a regular chat.
+- **Optional bring-your-own-key cloud providers:** stays 100% local by default. Optionally connect your own **Claude**, **ChatGPT** or **Gemini** API keys in **Settings → Cloud providers &amp; privacy** (encrypted with your account key; ChatGPT sends `store: false`, Gemini keeps thinking tokens out of spoken text).
+- **Private mode, context limits &amp; monthly budgets:** flip **Private mode** on to block every cloud provider everywhere. Set monthly question and estimated dollar limits (with 80% warnings on the Home screen and in Settings), cap how many prior exchanges are sent to cloud providers (0, 3, 6 or 15 exchanges, max 24,000 characters), and view a clear monthly transparency readout of how many questions went to each company versus free local models.
+- **Smart explainable routing:** prefers free local models by default, stays strictly local whenever a question starts or ends with “privately”, “locally” or “offline”, and falls back locally if a cloud provider hits its limit or is unavailable.
+- More in [Roundtable, debates and optional cloud providers](#roundtable-debates-and-optional-cloud-providers).
+
+</details>
+
+<details>
 <summary>🧠&nbsp; <b>Models and the engine</b> · catalog, Hugging Face, Ollama, speed and memory options</summary>
 
 - **One-click model downloads.** A built-in catalog of free models (Qwen, Gemma, gpt-oss, Mistral, Llama, Phi, SmolLM and more) with plain-language notes on size and memory, plus search across all of Hugging Face for any GGUF model, shown as the same cards, sorted by downloads, trending, likes or newest, filtered by what fits your graphics card, with each model's description a click away.
 - **Know your models:** see what a model can do (use tools, think, see pictures), its size, quantization, layers and how long a conversation it was trained for, and read its chat template, like LM Studio's model inspector and `ollama show`. **Duplicate** a model to keep the same file with other settings (like `ollama cp`).
 - **Bring your own models:** use the ones you have in Ollama without downloading them again, or add a `.gguf` file.
-- **The model menu** at the top of a chat shows what each of your models is good at, the memory it needs and whether it fits your graphics card. Switch, load or change a model's settings from there.
+- **The model menu** at the top of a chat shows what each of your models is good at, the memory it needs and whether it fits your graphics card, plus any ready cloud providers when Private mode is off. Switch, load or change a model's settings from there.
 - **A warning before a model that won't fit:** CoffeeTalk estimates the memory a model needs, and asks first when too little is free.
 - **Uses the right graphics card.** When a computer has both graphics built into the processor and a graphics card, CoffeeTalk runs models on the card, and shows which models fit it before you download. On Windows, choose the engine that suits yours: Vulkan (almost any card), ROCm (AMD Radeon) or CUDA (NVIDIA).
 - **Speed and memory options per model**, like LM Studio: flash attention, a smaller conversation memory (KV cache), a draft model for faster replies (speculative decoding), keeping the model in memory, embedding models, processor threads, batch size, mixture-of-experts layers on the processor, RoPE settings, a rolling conversation window, your own chat template, and how long each model stays loaded.
@@ -242,7 +274,7 @@ Tap a group to open it.
 - **Recordings and meeting notes:** drop in a recording of a meeting, lecture or voice note (MP3, M4A, WAV, MP4 and more) and get a transcript with times, a summary, the main points and a to-do list. Then ask about it in the same chat. It all runs on your own computer, with no limit on minutes.
 - **Translate whole Word documents:** attach a Word file, press **Translate** and pick one of 40 languages. You get a Word file back that looks the same, with its headings, bold words, links, tables, pictures, footnotes and page numbers in place. Your own model does it, with no limit on files or pages.
 - **Listen to documents:** have a PDF, article, report or any text read aloud in a natural voice, on the computer or on your phone with the screen off. It remembers your place, shows the words as it reads, and saves as an MP3 file. The voice runs on your own computer, with no monthly limit.
-- **Share from other Android apps:** open a web page, photo, recording or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question. Up to 10 files at once.
+- **Share from other Android apps:** open a web page, photo, recording or PDF on the phone, tap **Share** and choose **CoffeeTalk**. It's added to a new chat, ready for your question. Up to 10 files at once. Or highlight text in any Android app and tap **Ask CoffeeTalk**.
 - **Research reports:** press **Research** by the message box and ask. CoffeeTalk searches the web, reads up to 16 pages, and your own model writes a report that cites them like [1]. It takes several minutes, needs no account or key, and works with any chat model.
 - **Knowledge bases with citations:** keep manuals, notes and papers in your own knowledge bases and choose one for a chat. With each question CoffeeTalk finds the best passages, and the answer cites them like [1]: tap a number to read the passage and see which file and page it came from. Searches by words, and also by meaning with a small embedding model (EmbeddingGemma, in the Free models list), which runs on the processor beside your chat model. Knowledge bases are private and encrypted like chats.
 - **Flashcards and quizzes:** have your model write questions from a knowledge base or a file, then go over them as cards or take a multiple-choice quiz. The ones you miss come back until you know them, and each card shows the passage it's from. CoffeeTalk checks every question against the document and leaves out the ones that don't hold up.
@@ -253,10 +285,10 @@ Tap a group to open it.
 <summary>👨‍👩‍👧&nbsp; <b>Accounts and sharing</b> · the whole household, encrypted chats, two-step sign-in, backups</summary>
 
 - **Accounts for the whole household.** Each person sees only their own chats. Share one chat (read-only or read-and-reply), or let someone read all your chats. Admins manage accounts but can't read anyone's chats.
-- **Encrypted chats:** each person's chats are locked with their own key, which their password opens.
+- **Encrypted chats &amp; keys:** each person's chats, assistant instructions and optional cloud API keys are locked with their own key, which their password opens.
 - **Two-step sign-in** with any authenticator app. Admins can require it.
 - **Signed-in devices:** see every phone, watch and browser using your account, and sign any of them out.
-- **Backup and import:** save your chats, projects, assistants, knowledge bases, opening cards and memories in one file, with a password if you like. Bringing it back only adds what's missing. Single chats saved as JSON or Markdown can be imported too.
+- **Backup, export and import:** save your chats, projects, assistants, knowledge bases, opening cards and memories in one file, with a password if you like. Bringing it back only adds what's missing. Single chats saved as JSON or Markdown can be imported too, and you can export all chats or current search matches as one plain-text Markdown file.
 - More in [Accounts and privacy](#accounts-and-privacy).
 
 </details>
@@ -271,9 +303,13 @@ Tap a group to open it.
 </details>
 
 <details>
-<summary>🎤&nbsp; <b>Voice</b> · “Hey CoffeeTalk”, talk mode, natural voices</summary>
+<summary>🎤&nbsp; <b>Voice</b> · “Hey CoffeeTalk”, Pip companion, voice commands, reply modes, Android background listening</summary>
 
 - **Talk to it.** Say **“Hey CoffeeTalk”** and ask out loud; it answers out loud and keeps listening for follow-ups. Speech recognition (whisper.cpp), the wake word and natural voices (Piper) all run on your own devices.
+- **Pip companion:** atomic-age animated face that shows live moods while listening, thinking, speaking, resting or hitting trouble—with a **Pause Pip / Keep Pip still** reduced-motion option and the classic atomic orb always available.
+- **Reply modes &amp; voice commands (English &amp; Spanish):** switch between **Out loud**, **Whisper** (quiet playback + one short sentence), **Headphones only** and **On screen only (silent)**. Say “whisper mode”, “text only”, “what time is it”, “new conversation”, “repeat that”, “ask Claude…”, “ask everyone about…”, “compare the answers”, “debate…”, or “goodbye”—plus customizable spoken nicknames with clash protection.
+- **Headphone-only voice interruption &amp; live diagnostics:** interrupt spoken replies by voice when wearing headphones (stays off on loudspeakers so echo doesn't trigger false stops), pick `Strict` / `Balanced` / `Relaxed` wake presets, and check active mic source, live loudness meter, Pause/Resume and last routing decision in **Settings → Voice**.
+- **Android hands-free controls:** optional background listening foreground service, Quick Settings tile, home screen widget, Bluetooth headset microphone routing and a battery-saving silence gate.
 - **Natural voices:** replies can be read in voices recorded from real people instead of the robot voices most devices have, in English, Spanish, French, Norwegian and German, on the computer, phone and watch. A reply in another language gets a voice for that language. An admin downloads them in Settings → Voice (about 60 MB each, plus Piper itself the first time).
 - **Dictate** a message, or have a spoken back-and-forth in **talk mode**.
 - **Dictate in any Windows program:** hold a shortcut, talk, and your words appear where the cursor is, without the “um”s.
@@ -290,6 +326,7 @@ Tap a group to open it.
 - **Link a phone with a square code:** scan it and the phone is signed in, with no password to type. A paired watch is set up too.
 - **Live on every device:** chats stay in step as they happen, and an answer appears word by word wherever you look.
 - **Run models on the phone itself**, offline once downloaded. **Switch device** in the Android app moves between the phone's own chats and your computers'.
+- **Android integrations:** Quick Settings tile, home screen listening widget, optional background listening, Bluetooth headset mic and the **“Ask CoffeeTalk”** text-selection action in any Android app.
 - **Windows app** (installer or portable), **Android app**, and it also runs on Linux and macOS as a server you open in a browser.
 
 </details>
@@ -307,9 +344,9 @@ Tap a group to open it.
 </details>
 
 <details>
-<summary>🌅&nbsp; <b>Look, language and help</b> · themes, five languages, built-in Help</summary>
+<summary>🌅&nbsp; <b>Look, language and help</b> · themes, dark palettes, five languages, built-in Help</summary>
 
-- **Light or dark**, or whatever your device uses, with seven accent colors named for Saint Paul places.
+- **Light or dark**, or whatever your device uses, with seven accent colors named for Saint Paul places and six dark theme palettes (**Classic**, **Cosmic**, **Coffee Shop**, **Radio Shack**, **Minimal** and **OLED Black**).
 - **In your language:** English, Español, Français, Norsk and Deutsch. CoffeeTalk follows your device's language, or pick one in **Settings → Look and feel**.
 - **Built-in Help:** press **F1**, or the **?** in the menu or at the top of a phone's page, for a searchable guide that opens at the topic for the page you're on.
 - **Keyboard shortcuts:** `Ctrl+Shift+O` starts a new chat, `Ctrl+K` searches chats, `Ctrl+Shift+C` copies the last answer and `Esc` stops one being written.
@@ -353,10 +390,13 @@ The phone app can also **run small models on the phone** instead, with no comput
 <table>
   <tr>
     <td width="33%" valign="top"><h3>🎤</h3><b>Dictate</b><br><sub>Tap the microphone in the message box, talk, and your words appear, ready to send.</sub></td>
-    <td width="33%" valign="top"><h3>〰</h3><b>Talk mode</b><br><sub>Tap the wave button for a spoken back-and-forth. CoffeeTalk answers out loud in a few sentences and listens again when it's done. Tap the orb to interrupt; say “goodbye” (or “ha det”) to finish.</sub></td>
-    <td width="33%" valign="top"><h3>👂</h3><b>“Hey CoffeeTalk”</b><br><sub>Turn it on under <b>Settings → Voice</b>. On Windows it listens whenever CoffeeTalk is running, even closed to the tray, and pops the window up when it hears you. On the phone it listens while the app is open. A sensitivity slider is there if it wakes too easily or not easily enough.</sub></td>
+    <td width="33%" valign="top"><h3>〰</h3><b>Talk mode &amp; Pip</b><br><sub>Tap the wave button for a spoken back-and-forth with the expressive Pip companion (or classic orb). Switch between Out loud, Whisper, Headphones only or Silent; tap to interrupt or say “goodbye” to finish.</sub></td>
+    <td width="33%" valign="top"><h3>👂</h3><b>“Hey CoffeeTalk”</b><br><sub>Turn it on under <b>Settings → Voice</b>. On Windows it listens even closed to the tray; on Android it supports optional background listening, a Quick Settings tile, home screen widget, Bluetooth headset mic and a battery-saving silence gate.</sub></td>
   </tr>
 </table>
+
+- **Voice commands (English &amp; Spanish):** say “whisper mode”, “text only”, “speak normally”, “what time is it”, “what day is it”, “new conversation”, “repeat that”, “ask Claude…”, “ask everyone about…”, “compare the answers”, “debate…”, or “goodbye”. You can also assign custom spoken nicknames for CoffeeTalk, Claude, ChatGPT or Gemini with automatic clash protection.
+- **Headphone-only voice interruption &amp; live diagnostics:** turn on voice interruption when wearing headphones (stays off on loudspeakers so playback echo won't cut replies short). Pick **Strict**, **Balanced** or **Relaxed** wake presets, watch the live loudness meter, check which microphone is active, pause or resume listening, and inspect the last heard question and routing decision under **Settings → Voice**.
 
 How well it hears you: in tests with voices it had never heard, it woke on about 7 out of 10 first tries, and woke by mistake about once every 3½ hours of non-stop audiobook talk. It was trained only on computer-made voices, so it may need a nudge of the sensitivity slider for yours.
 
@@ -375,6 +415,15 @@ The first time, an admin picks a speech model under **Settings → Voice** (it d
 The wake word is a small model that runs inside the app, and nothing you say leaves the device until it hears “Hey CoffeeTalk”. Your question then goes only to your own CoffeeTalk computer, where [whisper.cpp](https://github.com/ggml-org/whisper.cpp) turns it into text. No outside speech service is used. Answers are read aloud by [Piper](https://github.com/OHF-Voice/piper1-gpl) on your CoffeeTalk computer when it has a natural voice, and otherwise with the voices built into Windows, Android or the watch. Piper runs with uv, which CoffeeTalk downloads into its own folder the way it does for tool servers. Natural voices need CoffeeTalk on a Windows, Linux or Mac computer; a phone running models by itself uses its own voice. The watch gets natural voices when it reaches the computer directly (home Wi-Fi or a Cloudflare address), and uses its own voice when it goes through the phone.
 
 </details>
+
+## Roundtable, debates and optional cloud providers
+
+CoffeeTalk stays 100% local by default, and includes multi-assistant tools that work with your local models, your saved assistants, and—if you choose—your own cloud API keys:
+
+- **AI Roundtable:** open **Roundtable** from the top of the sidebar or the New chat bar to send one question to several models or assistants in parallel. Toggle seats on or off (your preferences are remembered, and newly added models join automatically), read answers side by side as they arrive, and tap any assistant under **Comparison** to highlight agreements, differences and contradictions.
+- **Structured Debates:** switch to the **Structured Debate** tab to pick 2 to 4 participants (assigned sides: *in favor*, *against*, *a third view*, and *a skeptical view*), 1 to 3 rounds, and a token cap. CoffeeTalk shows the request budget upfront, highlights who speaks next live, and finishes with a neutral summary.
+- **Optional BYOK cloud providers:** connect your own **Claude**, **ChatGPT** or **Gemini** API keys in **Settings → Cloud providers &amp; privacy**. Keys are encrypted with your account key and billed directly by each provider. You can test keys to discover available models, enter your own per-million-token prices, set monthly question and dollar limits (with 80% warnings on the Home screen and in Settings), cap how many prior exchanges are sent to cloud providers (0, 3, 6 or 15 exchanges, max 24,000 characters), and check a clear monthly transparency count of questions sent to companies versus free local models.
+- **Private mode &amp; smart routing:** turn on **Private mode** to block all cloud calls across chats, voice mode, Roundtable and Debates. With Private mode off, voice routing prefers free local models by default, stays strictly local whenever a question starts or ends with “privately”, “locally” or “offline”, and falls back locally if a cloud provider is unavailable or over budget.
 
 ## Galaxy Watch
 
@@ -504,7 +553,8 @@ The Android apps have a new ID, so Android sees them as new apps: version 0.7.0 
 <summary><b>Backups and importing chats</b> · one file with everything you made</summary>
 
 - **Settings → Backup and import → Back up now** saves your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories in one file, in a folder you choose on the CoffeeTalk computer. If CoffeeTalk's data isn't on the drive Windows is on, a folder on the data's drive is suggested. **Download to this device** saves it on the phone or computer you're using.
-- Give the backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
+- **Export as Markdown:** export all chats (under **Settings → Backup and import**) or just your current search matches (from the sidebar) into a single readable `.md` file. Markdown files are plain text and aren't encrypted.
+- Give a backup a password to encrypt it. Without one it's an ordinary zip that anyone who gets it can read. A forgotten backup password can't be recovered.
 - **Bring back** adds what's missing and never changes or removes what you have, so it's safe to do twice. It works on another computer too.
 - A single chat saved as JSON or Markdown (**Chat options**) can be imported the same way. JSON keeps everything; Markdown has only the text. To get an older version of a chat back, take its file out of the `chats` folder in the zip and import that: it comes in beside the one you have.
 - Not in a backup: scheduled tasks (their answers are, as chats), sound made from documents, downloaded models, accounts and passwords, who chats are shared with, tool servers, and the computer's settings. Each person backs up their own chats.
@@ -514,7 +564,7 @@ The Android apps have a new ID, so Android sees them as new apps: version 0.7.0 
 <details>
 <summary><b>Encryption and passwords</b></summary>
 
-- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls, memories, documents read aloud and assistant instructions are all encrypted, so a copied database file or a backup shows nobody's conversations, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
+- Chats are encrypted on disk with each person's own key, which only their password (or one of their signed-in devices) can open. Titles, messages, thinking, pictures, tool calls, memories, documents read aloud, assistant instructions and optional cloud API keys are all encrypted, so a copied database file or a backup shows nobody's conversations or keys, not even to an admin. Shared chats work as before: each reader gets their own copy of that chat's key. Existing chats are encrypted the first time their owner signs in with their password after updating.
 - Keep your password safe. If it's lost, an admin can set a new one, but chats only you could open can't be recovered (unless you've used CoffeeTalk since it was last started, in which case nothing is lost).
 - Passwords are stored as Argon2id hashes. After 8 wrong tries in 15 minutes from one address, or against one account, CoffeeTalk stops accepting tries from it for 15 minutes. Each signed-in device can be signed out from **Account**, which also lists recent sign-in attempts; admins see everyone's under **Settings → Accounts**.
 
@@ -624,8 +674,9 @@ The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (s
 | Folder | What's there |
 | --- | --- |
 | `cmd/coffeetalk` | The program and its commands |
-| `internal/server` | Web API, sharing rules, OpenAI/Anthropic/Ollama-compatible APIs |
-| `internal/store` | SQLite database (accounts, chats, sharing, models) |
+| `internal/server` | Web API, sharing rules, Roundtable/Debate SSE, OpenAI/Anthropic/Ollama-compatible APIs |
+| `internal/cloud` | Optional BYOK Claude/ChatGPT/Gemini client, monthly limits, smart routing, Roundtable & Debate prompts |
+| `internal/store` | SQLite database (accounts, chats, sharing, models, encrypted cloud config) |
 | `internal/engine` | Installs and runs llama.cpp |
 | `internal/models` | Free model catalog, Hugging Face search and downloads, Ollama import |
 | `internal/pictures` | Making and changing pictures with stable-diffusion.cpp |
@@ -640,7 +691,7 @@ The “Hey CoffeeTalk” wake word was trained with `tools/wakeword/train.py` (s
 | `internal/report` | Crash and bug reports |
 | `internal/storage` | Moving the program, data and temporary files folders |
 | `internal/desktop` | Windows window and tray |
-| `web/static` | The interface (shared by Windows, Android and browsers) |
+| `web/static` | The interface (shared by Windows, Android and browsers), including Pip, voice commands and Roundtable |
 | `android/app` | The Android phone app |
 | `android/wear` | The Wear OS watch app |
 | `android/reports` | Crash and bug reports for both Android apps |
