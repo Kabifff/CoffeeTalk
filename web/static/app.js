@@ -354,17 +354,29 @@
     '#00A86B': '#3F7350', '#FF8A00': '#B0602A', '#1E88E5': '#35708A', '#E91E63': '#A4476A', '#8E24AA': '#7A4F7E', '#00ACC1': '#2F7470', '#F4511E': '#B0442F', '#7CB342': '#66742F', '#FDD835': '#8A6A1C', '#5E35B1': '#6F5B8E',
   };
   const faded = (c) => FADED[(c || '').toUpperCase()] || c;
+  const DARK_PALETTES = [
+    { id: 'classic', name: 'Classic', bg: '#1C201D', dot: '#8FBF8A' },
+    { id: 'cosmic', name: 'Cosmic', bg: '#100D24', dot: '#BBA6FF' },
+    { id: 'coffee-shop', name: 'Coffee Shop', bg: '#25180F', dot: '#F1C89B' },
+    { id: 'radio-shack', name: 'Radio Shack', bg: '#08150F', dot: '#91F0B0' },
+    { id: 'minimal', name: 'Minimal', bg: '#202124', dot: '#8AB4F8' },
+    { id: 'oled', name: 'OLED Black', bg: '#000000', dot: '#D7C4FF' },
+  ];
   function applyTheme() {
     const t = localStorage.getItem('kp_theme') || 'auto';
     const dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    const palId = localStorage.getItem('kp_palette') || 'classic';
+    const pal = DARK_PALETTES.find((x) => x.id === palId) || DARK_PALETTES[0];
+    if (dark && pal.id !== 'classic') document.documentElement.dataset.palette = pal.id;
+    else delete document.documentElement.dataset.palette;
     const a = ACCENTS.find((x) => x.id === localStorage.getItem('kp_accent')) || ACCENTS[0];
     const r = document.documentElement.style;
     r.setProperty('--accent', dark ? a.dark : a.light);
     r.setProperty('--accent-deep', dark ? a.dark : a.deep);
     r.setProperty('--accent-soft', dark ? 'color-mix(in srgb, ' + a.dark + ' 18%, transparent)' : a.soft);
     const meta = $('meta[name="theme-color"]');
-    if (meta) meta.content = dark ? '#1C201D' : '#2F6B69';
+    if (meta) meta.content = dark ? pal.bg : '#2F6B69';
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   applyTheme();
@@ -378,6 +390,7 @@
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
     pics: null, picture: null, // making pictures: what the computer can do, and the choices while it's on
     cloud: null, // optional BYOK cloud providers, Private Mode & monthly usage limits
+    voiceDiag: { lastHeard: '', lastReply: '', lastRoute: '' },
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
   const every = (ms, fn) => {
@@ -680,7 +693,9 @@
           h('button', { class: 'help-link', type: 'button', title: tr('Help (F1)'), 'aria-label': tr('Help (F1)'), onclick: () => { closeNav(); openHelp(); } }, icon('help'))),
         wave(),
         h('div', { class: 'side-actions' },
-          h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
+          h('div', { class: 'side-actions-row' },
+            h('button', { class: 'btn warm', onclick: () => { state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = !!state.cloud?.incognitoDefault; location.hash = '#/'; if (location.hash === '#/') route(); closeNav(); } }, icon('plus'), 'New chat'),
+            h('a', { class: 'btn rt-launch', href: '#/roundtable', 'data-nav': '#/roundtable', title: tr('AI Roundtable & Debates'), onclick: closeNav }, icon('roundtable'), 'Roundtable')),
           h('div', { class: 'search' }, icon('search'), searchInput)),
         h('nav', { class: 'chat-list', id: 'chat-list' }),
         h('div', { class: 'me-chip' }, h('span', { class: 'avatar', style: { background: faded(u.color) || 'var(--accent)' } }, initials(u.displayName)),
@@ -714,7 +729,15 @@
       c.access < 3 ? h('span', { class: 'who', style: { background: 'var(--lilac)' }, title: tr('Shared by {0}', c.ownerName) }, initials(c.ownerName)) : null);
     const kids = [];
     if (hits) {
-      kids.push(h('h4', {}, hits.length ? 'Search results' : 'Nothing found'));
+      kids.push(h('h4', { class: 'h4-row' },
+        h('span', {}, hits.length ? 'Search results' : 'Nothing found'),
+        hits.length ? h('button', {
+          class: 'btn ghost icon tiny',
+          type: 'button',
+          title: tr('Export matching chats as Markdown (plain text)'),
+          'aria-label': tr('Export matching chats as Markdown'),
+          onclick: () => saveLink('/api/chats/export?q=' + encodeURIComponent(state.search.trim())),
+        }, icon('down')) : null));
       hits.forEach((x) => kids.push(item({ id: x.chatId, title: x.title, access: 3 }, x.snippet)));
     } else {
       const projectIds = new Set(state.projects.map((p) => p.id));
@@ -1379,20 +1402,33 @@
   function showHome() {
     state.chat = null;
     state.messages = [];
+    if (state.cloud?.incognitoDefault && !state.pendingTemporary) state.pendingTemporary = true;
     const main = $('#main');
     const proj = state.projects.find((p) => p.id === state.pendingProject);
     const pick = modelPicker((v) => { state.pendingModel = v; drawModelState(); });
+    const rtBtn = h('a', { class: 'btn small home-rt-btn', href: '#/roundtable', title: tr('Ask several assistants at once or hold a debate') }, icon('roundtable'), 'Roundtable');
     const tempBtn = h('button', { class: 'btn ghost icon temp-btn' + (state.pendingTemporary ? ' on' : ''), 'aria-pressed': String(state.pendingTemporary), 'aria-label': 'Temporary chat', title: 'Temporary chat: not saved, deleted when you leave it',
       onclick: () => { state.pendingTemporary = !state.pendingTemporary; showHome(); } }, icon('ghost'));
     const body = h('div', { class: 'messages' });
     const inner = h('div', { class: 'msgs-inner' });
     body.append(inner);
-    const firstRun = !state.models.length;
+    const hasCloudReady = !state.cloud?.privateMode && (state.cloud?.providers || []).some((p) => p.ready);
+    const firstRun = !state.models.length && !hasCloudReady;
     const asst = state.assistants.find((a) => a.id === state.pendingAssistant);
     const kbNames = state.knowledge.filter((k) => chatKBs().includes(k.id)).map((k) => k.name).join(', ');
-    inner.append(h('div', { class: 'hero' },
+    const cloudUsage = state.cloud?.usage;
+    let limitBanner = null;
+    if (cloudUsage?.refusal) {
+      limitBanner = h('div', { class: 'callout danger-callout home-banner', role: 'alert' },
+        cloudUsage.refusal, ' ', h('a', { href: '#/settings/cloud-providers' }, 'Check limits'));
+    } else if (cloudUsage?.nearLimit) {
+      limitBanner = h('div', { class: 'callout home-banner', role: 'status' },
+        h('b', {}, 'Close to your monthly cloud limit. '),
+        h('a', { href: '#/settings/cloud-providers' }, 'Review usage & limits'));
+    }
+    inner.append(limitBanner, h('div', { class: 'hero' },
       h('img', { src: 'atomic-pot.svg', alt: '' }),
-      h('h1', {}, state.pendingTemporary ? tr('Temporary chat') : proj ? h('span', { translate: 'no' }, proj.name) : asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
+      h('h1', {}, state.pendingTemporary ? tr(state.cloud?.incognitoDefault ? 'Incognito chat' : 'Temporary chat') : proj ? h('span', { translate: 'no' }, proj.name) : asst ? (asst.emoji || '🤖') + ' ' + asst.name : greeting() + ', ' + state.user.displayName.split(' ')[0]),
       h('p', {}, firstRun ? "Let's get your first AI model. It downloads once and then runs right here, free, with no limits."
         : state.pendingTemporary ? 'It won’t be saved or show up in your chats, and it’s deleted when you leave it.'
         : proj ? 'A new chat in this project. It uses the project’s instructions and files.'
@@ -1400,7 +1436,7 @@
       firstRun ? setupSteps() : h('div', { id: 'opening-cards' }),
       !firstRun && state.assistants.length && !asst ? h('div', { class: 'row', style: { justifyContent: 'center', marginTop: '1.2rem' } },
         h('span', { class: 'hint' }, 'Or start with:'), state.assistants.slice(0, 6).map((a) => h('button', { class: 'btn small', onclick: () => { state.pendingAssistant = a.id; showHome(); } }, (a.emoji || '🤖') + ' ' + a.name))) : null));
-    main.replaceChildren(topbar(tr('New chat'), pick, tempBtn), body, composer(false));
+    main.replaceChildren(topbar(tr('New chat'), pick, rtBtn, tempBtn), body, composer(false));
     drawCards();
   }
   function greeting() { const hr = new Date().getHours(); return hr < 5 ? 'God natt' : hr < 12 ? 'God morgen' : hr < 18 ? 'God ettermiddag' : 'God kveld'; }
@@ -1410,7 +1446,7 @@
       h('div', { class: 'list' },
         h('div', { class: 'row' }, h('span', { class: 'dot ' + (engineOK ? 'on' : 'warn') }), h('b', { style: { flex: 1 } }, '1. Install the engine'), engineOK ? h('span', { class: 'pill' }, 'Done') : state.user.isAdmin ? h('a', { class: 'btn small primary', href: '#/settings' }, 'Install') : h('span', { class: 'pill grey' }, 'Ask the admin')),
         h('div', { class: 'row' }, h('span', { class: 'dot warn' }), h('b', { style: { flex: 1 } }, '2. Download a free model'), state.user.isAdmin ? h('a', { class: 'btn small primary', href: '#/models' }, 'Pick one') : h('span', { class: 'pill grey' }, 'Ask the admin'))),
-      h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Tip: Qwen 3.5 9B or Gemma 4 12B are great on a desktop graphics card. On phones, try Gemma 4 E2B or Qwen 3.5 4B.'));
+      h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Tip: Qwen 3.5 9B or Gemma 4 12B are great on a desktop graphics card. On phones, try Gemma 4 E2B or Qwen 3.5 4B. You can also connect optional Claude, ChatGPT or Gemini keys in ', h('a', { href: '#/settings/cloud-providers' }, 'Settings → Cloud providers'), '.'));
   }
 
   function composer(readOnly) {
@@ -2320,16 +2356,18 @@
   let startingChat = false; // a second tap mustn't make a second chat
   async function startChat(text, images, opts = {}) {
     if (startingChat) return;
-    if (!state.models.length && !opts.picture) { toast('Download a model first (Models page).', 'err'); return; }
+    const hasCloudReady = !state.cloud?.privateMode && (state.cloud?.providers || []).some((p) => p.ready);
+    if (!state.models.length && !hasCloudReady && !opts.picture) { toast('Download a model first (Models page) or add a cloud key in Settings.', 'err'); return; }
     startingChat = true;
     phoneReply(true);
     const from = location.hash;
     try {
       const proj = state.projects.find((p) => p.id === state.pendingProject);
       const knowledge = chatKBs();
+      const temporary = opts.temporary !== undefined ? !!opts.temporary : (state.pendingTemporary || !!state.cloud?.incognitoDefault);
       const c = await api('POST', '/api/chats', { model: currentModelId(), assistantId: state.pendingAssistant || '',
-        projectId: proj?.id || '', temporary: state.pendingTemporary, knowledge });
-      state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = false;
+        projectId: proj?.id || '', temporary, knowledge });
+      state.pendingAssistant = ''; state.pendingProject = ''; state.pendingTemporary = !!state.cloud?.incognitoDefault;
       state.pendingKnowledge = [];
       state.chatKnowledge = knowledge;
       if (!c.temporary) state.chats.unshift(c);
@@ -3261,9 +3299,10 @@
         }
         youEl.textContent = text;
         replyEl.textContent = '';
+        state.voiceDiag.lastHeard = text;
 
         let cmd = window.KPCommands
-          ? KPCommands.route(text, { lastQuestion, lang: langCode(), assistants: state.assistants })
+          ? KPCommands.route(text, { lastQuestion, lang: langCode(), assistants: state.assistants, aliases: state.cloud?.aliases })
           : { kind: 'question', text };
 
         // Two-step activation ("Ask Claude" -> next utterance is the question for Claude).
@@ -3448,6 +3487,7 @@
           chosenModel = m;
           cueWho = cmd.target;
           routeEl.textContent = tr('Asked directly: {0}', (findModel(chosenModel) || { name: cmd.target }).name);
+          state.voiceDiag.lastRoute = routeEl.textContent;
         } else {
           // Smart explainable route (handles "privately", "compare answers", preferred route, budget fallback).
           const rt = await api('POST', '/api/cloud/route', { question: askText }).catch(() => null);
@@ -3470,6 +3510,7 @@
               cueWho = 'local';
             }
             routeEl.textContent = rt.label + ' · ' + rt.reason;
+            state.voiceDiag.lastRoute = routeEl.textContent;
             if (rt.fallback && KPVoice.shouldSpeak()) {
               await KPVoice.speak(tr('Falling back to local CoffeeTalk: {0}.', rt.reason), speakOpts());
             }
@@ -3517,6 +3558,7 @@
         ctrl.speaker = null;
         if (fullReply) {
           lastReply = fullReply;
+          state.voiceDiag.lastReply = fullReply;
           if (!ctrl.interrupt) { setMode('happy', 'Ready'); await sleep(400); }
         }
         loadCloud();
@@ -3568,9 +3610,16 @@
       // This device
       const wakeOn = h('input', { type: 'checkbox', checked: voicePref('wake', '0') === '1', disabled: !KPVoice.canTalk() });
       wakeOn.addEventListener('change', async () => { setVoicePref('wake', wakeOn.checked ? '1' : '0'); await startWakeWord(); draw(); });
-      const sens = h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: voicePref('sensitivity', 0.5), style: { width: '100%' } });
-      sens.addEventListener('change', () => { setVoicePref('sensitivity', sens.value); startWakeWord(); });
-      const meter = h('div', { class: 'progress' }, h('i', { style: { width: '0%' } }));
+      const sensVal = Number(voicePref('sensitivity', 0.5));
+      const sens = h('input', { type: 'range', min: '0', max: '1', step: '0.05', value: String(sensVal), style: { width: '100%' } });
+      sens.addEventListener('change', () => { setVoicePref('sensitivity', sens.value); startWakeWord(); draw(); });
+      const sensPresets = h('div', { class: 'row', style: { gap: '.4rem', marginBottom: '.35rem' } },
+        [['Strict', 0.25], ['Balanced', 0.5], ['Relaxed', 0.75]].map(([label, v]) => h('button', {
+          type: 'button',
+          class: 'btn small' + (Math.abs(sensVal - v) < 0.06 ? ' primary' : ''),
+          onclick: () => { setVoicePref('sensitivity', v); sens.value = String(v); startWakeWord(); draw(); },
+        }, label)));
+      const meter = h('progress', { class: 'voice-meter', max: '1', value: '0', 'aria-label': tr('Wake-word match level') });
       const rate = h('input', { type: 'range', min: '0.6', max: '1.6', step: '0.1', value: voicePref('rate', 1), style: { width: '100%' } });
       rate.addEventListener('change', () => setVoicePref('rate', rate.value));
       const replyModeSel = h('select', { class: 'input' },
@@ -3648,7 +3697,7 @@
         !KPVoice.canTalk() ? h('p', { class: 'callout' }, 'This page can’t use the microphone (browsers allow it only on https or on the CoffeeTalk computer). The Windows and Android apps can.') : null,
         h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, wakeOn, 'Listen for “Hey CoffeeTalk”'),
         h('p', { class: 'hint' }, tr(where) + ' ' + tr('The wake word is detected on this device; nothing is sent anywhere until it hears you.')),
-        field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
+        field('Wake word sensitivity', h('div', {}, sensPresets, sens), 'Slide right if it misses you, left if it wakes up by mistake.'),
         KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey CoffeeTalk”)', meter) : null,
         field('Reply mode', replyModeSel, 'Whisper mode lowers volume and asks for a single short sentence. You can also say “whisper mode” or “text only” while talking.'),
         field('Voice companion', visualSel),
@@ -3662,9 +3711,86 @@
         h('div', { class: 'row', style: { marginTop: '.6rem' } },
           h('button', { class: 'btn', onclick: () => KPVoice.speak(tr('Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.'), { rate: Number(rate.value), voice: voiceSel.value, force: true }) }, '🔊 Test voice'),
           h('button', { class: 'btn primary', onclick: () => voiceMode() }, icon('wave'), 'Start a voice chat'))));
+
+      // Live voice diagnostics & quick pause/resume card
+      const diag = typeof KPVoice.diagnostics === 'function' ? KPVoice.diagnostics() : { device: 'Microphone', level: 0, listening: false, paused: false, silenced: false, headphones: false };
+      const loudMeter = h('progress', { class: 'voice-meter', max: '1', value: String(diag.level || 0), 'aria-label': tr('Microphone loudness level') });
+      const diagStatus = h('p', { class: 'hint', role: 'status', style: { marginTop: 0 } },
+        tr('Microphone: {0} · {1}', diag.device,
+          diag.paused ? tr('Paused') : diag.silenced ? tr('Muted by another app') : diag.listening ? tr('Listening for “Hey CoffeeTalk”') : tr('Idle')) +
+        (diag.headphones ? ' · ' + tr('Headphones connected') : ''));
+      const pauseResumeBtn = KPVoice.wakeState.listening ? h('button', {
+        type: 'button',
+        class: 'btn small',
+        onclick: () => {
+          if (KPVoice.micStatus?.paused) KPVoice.resumeWake();
+          else KPVoice.pauseWake();
+          draw();
+        },
+      }, KPVoice.micStatus?.paused ? icon('play') : icon('pause'), KPVoice.micStatus?.paused ? 'Resume listening' : 'Pause listening') : null;
+      kids.push(h('div', { class: 'card' },
+        h('div', { class: 'row' },
+          h('h3', { class: 'grow', style: { margin: 0 } }, 'Voice diagnostics'),
+          pauseResumeBtn),
+        diagStatus,
+        field('Live microphone level', loudMeter),
+        state.voiceDiag.lastHeard ? h('p', { class: 'hint', style: { margin: '.3rem 0' } }, h('b', {}, 'Last heard: '), state.voiceDiag.lastHeard) : null,
+        state.voiceDiag.lastRoute ? h('p', { class: 'hint', style: { margin: '.3rem 0' } }, h('b', {}, 'Routing: '), state.voiceDiag.lastRoute) : null,
+        state.voiceDiag.lastReply ? h('p', { class: 'hint', style: { margin: '.3rem 0 0' } }, h('b', {}, 'Last reply: '), state.voiceDiag.lastReply.slice(0, 220)) : null));
+
+      // Custom spoken names (aliases) for voice routing with bidirectional clash detection
+      const aliasMap = { ...(state.cloud?.aliases || {}) };
+      const aliasFields = [
+        ['local', 'CoffeeTalk', 'coffee'],
+        ['claude', 'Claude', 'claude'],
+        ['chatgpt', 'ChatGPT', 'chatgpt'],
+        ['gemini', 'Gemini', 'gemini'],
+      ];
+      const aliasInputs = {};
+      const aliasErr = h('p', { class: 'error-text', role: 'alert', style: { display: 'none', margin: '.3rem 0' } });
+      const lang = window.KPI18N && KPI18N.lang === 'es' ? 'es' : 'en';
+      const aliasRows = aliasFields.map(([id, label, def]) => {
+        const inp = h('input', { class: 'input', maxlength: '40', value: aliasMap[id] || '', placeholder: tr('Default: {0}', def) });
+        aliasInputs[id] = inp;
+        return field(tr('Spoken name for {0}', label), inp);
+      });
+      const saveAliasesBtn = h('button', {
+        type: 'button',
+        class: 'btn primary small',
+        onclick: safe(async () => {
+          const next = {};
+          for (const [id] of aliasFields) next[id] = aliasInputs[id].value.trim();
+          if (window.KPCommands && typeof KPCommands.validateAlias === 'function') {
+            for (const [id] of aliasFields) {
+              const check = KPCommands.validateAlias(id, next[id], next, lang);
+              if (!check.ok) {
+                aliasErr.textContent = check.error;
+                aliasErr.style.display = '';
+                aliasInputs[id].focus();
+                return;
+              }
+            }
+          }
+          aliasErr.style.display = 'none';
+          const updated = await api('PUT', '/api/cloud', { aliases: next });
+          state.cloud = updated;
+          toast('Spoken names saved.', 'good');
+        }),
+      }, 'Save spoken names');
+      kids.push(h('div', { class: 'card' },
+        h('h3', {}, 'Custom spoken names'),
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Optional nicknames you can say in voice mode — for example, “Ask Claire…” instead of “Ask Claude…”. Leave blank to use the default name.'),
+        ...aliasRows,
+        aliasErr,
+        h('div', { class: 'row end' }, saveAliasesBtn)));
+
+      clearInterval(box._meter);
       if (KPVoice.wakeState.listening) {
-        clearInterval(box._meter);
-        box._meter = setInterval(() => { if (!document.body.contains(meter)) return clearInterval(box._meter); meter.firstChild.style.width = Math.round(100 * (KPVoice.wakeState.lastScore || 0)) + '%'; }, 150);
+        box._meter = setInterval(() => {
+          if (!document.body.contains(meter)) return clearInterval(box._meter);
+          meter.value = Math.max(0, Math.min(1, KPVoice.wakeState.lastScore || 0));
+          loudMeter.value = Math.max(0, Math.min(1, KPVoice.micStatus?.level || 0));
+        }, 150);
       }
       // The server
       if (vs && state.user.isAdmin && vs.models) {
@@ -5157,8 +5283,14 @@
     const u = state.user;
     const themeRow = h('div', { class: 'row' }, ['auto', 'light', 'dark'].map((t) => h('button', { class: 'btn small' + ((localStorage.getItem('kp_theme') || 'auto') === t ? ' primary' : ''), onclick: () => { localStorage.setItem('kp_theme', t); applyTheme(); showSettings(); } }, icon(t === 'dark' ? 'moon' : 'sun'), t === 'auto' ? 'Match device' : t[0].toUpperCase() + t.slice(1))));
     const accentRow = h('div', { class: 'accent-dots' }, ACCENTS.map((a) => h('button', { class: (localStorage.getItem('kp_accent') || 'como') === a.id ? 'on' : '', title: a.name, 'aria-label': a.name, style: { background: a.light }, onclick: () => { localStorage.setItem('kp_accent', a.id); applyTheme(); showSettings(); } })));
+    const curPalette = localStorage.getItem('kp_palette') || 'classic';
+    const paletteRow = h('div', { class: 'palette-row' }, DARK_PALETTES.map((p) => h('button', {
+      type: 'button',
+      class: 'btn small' + (curPalette === p.id ? ' primary' : ''),
+      onclick: () => { localStorage.setItem('kp_palette', p.id); applyTheme(); showSettings(); },
+    }, h('span', { class: 'palette-swatch', style: { background: p.bg, borderColor: p.dot }, 'aria-hidden': 'true' }), p.name)));
     const kids = [
-      settingsPart('Look and feel', h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Accent color (named for Saint Paul spots)', accentRow),
+      settingsPart('Look and feel', h('div', { class: 'card' }, field('Language', languagePicker()), field('Theme', themeRow), field('Dark theme palette', paletteRow, 'Used whenever dark theme is active.'), field('Accent color (named for Saint Paul spots)', accentRow),
         state.status.mobile ? null : h('p', { class: 'hint', style: { marginBottom: 0 } }, 'Shortcuts: Ctrl+Shift+O new chat · Ctrl+K search chats · Esc stop the reply · Ctrl+Shift+C copy the last answer · Shift+Enter new line'), h('p', { class: 'hint', style: { marginBottom: 0 } }, matchMedia('(max-width: 820px)').matches ? 'Tap the ? at the top of any page for Help.' : 'Press F1 any time for Help.'))),
     ];
     // A part that asks CoffeeTalk what to show. It says so until draw() has filled it, and tries again
@@ -5552,6 +5684,9 @@
         f ? field('Folder on the CoffeeTalk computer', f.row(), b.free ? tr('That drive has {0} free.', fmtBytes(b.free)) : null) : null,
         field('Password (optional)', pw, 'Without one, anyone who gets the file can read your chats. With one, nobody can open it without the password, not even you, so keep it safe.'), againField,
         h('div', { class: 'row', style: { flexWrap: 'wrap' } }, toFolder, download), list),
+      h('div', { class: 'folder-part' }, h('h3', {}, 'Export as Markdown'),
+        h('p', { class: 'hint' }, 'Saves all of your chats into one readable Markdown file. Markdown files are plain text and aren’t encrypted.'),
+        h('button', { type: 'button', class: 'btn', onclick: () => saveLink('/api/chats/export') }, icon('down'), 'Export all chats (.md)')),
       h('div', { class: 'folder-part' }, h('h3', {}, 'Bring back or import'),
         h('p', { class: 'hint' }, 'Pick a backup, or one chat saved as JSON or Markdown. This only adds what’s missing: the chats you have now aren’t changed or removed.'),
         choose, pick)));

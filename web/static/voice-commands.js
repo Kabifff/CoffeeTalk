@@ -91,16 +91,74 @@
     'para', 'callate', 'silencio', 'basta',
   ]);
 
-  function findNamed(text, grammar, extraAssistants) {
-    const words = text.split(' ').filter(Boolean);
-    const allNames = { ...grammar.names };
+  function cleanAlias(raw) {
+    return fold(normalize(raw)).replace(/\s+/g, '');
+  }
+
+  function buildAliases(grammar, extraAssistants, customAliases) {
+    const allNames = {};
+    for (const [id, list] of Object.entries(grammar.names)) {
+      allNames[id] = [...list];
+    }
+    if (customAliases && typeof customAliases === 'object') {
+      for (const [id, raw] of Object.entries(customAliases)) {
+        if (!allNames[id]) continue;
+        const n = cleanAlias(raw);
+        if (n.length >= 2 && !allNames[id].includes(n)) allNames[id].unshift(n);
+      }
+    }
     if (Array.isArray(extraAssistants)) {
       for (const a of extraAssistants) {
         if (!a || !a.id || !a.name) continue;
-        const n = fold(normalize(a.name)).replace(/\s+/g, '');
+        const n = cleanAlias(a.name);
         if (n.length >= 2) allNames['assistant:' + a.id] = [n];
       }
     }
+    return allNames;
+  }
+
+  function aliasesClash(a, b) {
+    if (!a || !b) return false;
+    if (a === b) return true;
+    const minLen = Math.min(a.length, b.length);
+    if (minLen >= 4 && (a.startsWith(b) || b.startsWith(a))) return true;
+    if (a.length >= 6 && b.length >= 6 && distance(a, b) <= 1) return true;
+    return false;
+  }
+
+  /**
+   * Validates a custom spoken alias for target ('local' | 'claude' | 'chatgpt' | 'gemini')
+   * against all other assistants' built-in and custom aliases (bidirectional clash detection).
+   * Returns { ok: true } or { ok: false, error: string }.
+   */
+  function validateAlias(target, candidate, customAliases = {}, lang = 'en') {
+    const trimmed = (candidate || '').trim();
+    if (!trimmed) return { ok: true };
+    const clean = cleanAlias(trimmed);
+    if (clean.length < 2) {
+      return { ok: false, error: 'Spoken name must have at least 2 letters.' };
+    }
+    const g = GRAMMARS[lang === 'es' ? 'es' : 'en'];
+    for (const [cmd, list] of g.phrases) {
+      if (list.some((p) => cleanAlias(p) === clean)) {
+        return { ok: false, error: `"${trimmed}" clashes with a built-in voice command.` };
+      }
+      void cmd;
+    }
+    const all = buildAliases(g, [], customAliases);
+    const display = { local: 'CoffeeTalk', claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini' };
+    for (const [other, names] of Object.entries(all)) {
+      if (other === target) continue;
+      if (names.some((existing) => aliasesClash(clean, existing))) {
+        return { ok: false, error: `"${trimmed}" is too close to ${display[other] || other}'s spoken name.` };
+      }
+    }
+    return { ok: true };
+  }
+
+  function findNamed(text, grammar, extraAssistants, customAliases) {
+    const words = text.split(' ').filter(Boolean);
+    const allNames = buildAliases(grammar, extraAssistants, customAliases);
     let best = null;
     for (const [id, aliases] of Object.entries(allNames)) {
       for (const alias of aliases) {
@@ -137,7 +195,7 @@
    * Returns an object with `kind`: stopListening | time | date | newConversation | repeat | compare |
    * speakMode | debate | askEveryone | ask | question | unknown.
    */
-  function route(spoken, { lastQuestion = null, lang = 'en', assistants = [] } = {}) {
+  function route(spoken, { lastQuestion = null, lang = 'en', assistants = [], aliases = null } = {}) {
     const original = normalize(spoken);
     const text = fold(original);
     if (!text) return { kind: 'unknown' };
@@ -162,7 +220,7 @@
           const q = extractQuestion(tail, lastQuestion, g);
           return q ? { kind: 'askEveryone', question: q, lang: code } : { kind: 'unknown' };
         }
-        const named = findNamed(rest, g, assistants);
+        const named = findNamed(rest, g, assistants, aliases);
         if (named) {
           const q = extractQuestion(named.remainder, lastQuestion, g) || '';
           return { kind: 'ask', target: named.target, question: q, lang: code };
@@ -194,5 +252,5 @@
     return lang === 'es' ? `Hoy es ${formatted}.` : `Today is ${formatted}.`;
   }
 
-  return { route, isInterrupt, localTimeDate, normalize, fold, distance };
+  return { route, isInterrupt, localTimeDate, validateAlias, normalize, fold, distance };
 });

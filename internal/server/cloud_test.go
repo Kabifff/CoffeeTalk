@@ -198,7 +198,54 @@ func TestRoundtableCompareAndDebate(t *testing.T) {
 	}
 	turns := strings.Count(stream, `"type":"turn"`)
 	summaries := strings.Count(stream, `"type":"summary"`)
-	if turns != 2 || summaries != 1 {
-		t.Fatalf("expected 2 turns and 1 summary, got turns=%d summaries=%d in %s", turns, summaries, stream)
+	nexts := strings.Count(stream, `"type":"next"`)
+	if turns != 2 || summaries != 1 || nexts != 3 {
+		t.Fatalf("expected 2 turns, 1 summary, and 3 next events, got turns=%d summaries=%d nexts=%d in %s", turns, summaries, nexts, stream)
+	}
+}
+
+func TestRetentionAndBulkMarkdownExport(t *testing.T) {
+	h := newHarness(t)
+	cl := h.client()
+	if code := cl.do("POST", "/api/setup", map[string]string{"username": "admin", "password": "verysecretpass"}, nil); code != 200 {
+		t.Fatalf("setup = %d", code)
+	}
+
+	// Create two chats: one old unpinned, one old pinned, one recent.
+	var cOld, cPin, cNew struct {
+		ID string `json:"id"`
+	}
+	cl.do("POST", "/api/chats", map[string]any{"title": "Ancient topic"}, &cOld)
+	cl.do("POST", "/api/chats", map[string]any{"title": "Pinned memory"}, &cPin)
+	cl.do("PATCH", "/api/chats/"+cPin.ID, map[string]any{"pinned": true}, nil)
+	cl.do("POST", "/api/chats", map[string]any{"title": "Recent solar chat"}, &cNew)
+
+	// Backdate cOld and cPin by 60 days directly in SQLite.
+	if _, err := h.srv.St.DB.Exec(`UPDATE chats SET updated_at = updated_at - ? WHERE id IN (?, ?)`, 60*86400, cOld.ID, cPin.ID); err != nil {
+		t.Fatalf("backdate: %v", err)
+	}
+
+	// Save extended cloud/privacy settings including 30-day retention, local persona, contextTurns, incognitoDefault, aliases.
+	code, body := cl.rawJSON("PUT", "/api/cloud", map[string]any{
+		"contextTurns":     6,
+		"localPersona":     "concise",
+		"retentionDays":    30,
+		"incognitoDefault": true,
+		"aliases":          map[string]string{"claude": "Claire"},
+	})
+	if code != 200 || !strings.Contains(body, `"prunedChats":1`) || !strings.Contains(body, `"contextTurns":6`) || !strings.Contains(body, `"localPersona":"concise"`) || !strings.Contains(body, `"incognitoDefault":true`) || !strings.Contains(body, `"Claire"`) {
+		t.Fatalf("PUT /api/cloud unexpected (%d): %s", code, body)
+	}
+
+	// Export all chats as Markdown: Ancient topic was pruned, Pinned memory & Recent solar chat remain.
+	code, md := cl.rawJSON("GET", "/api/chats/export", nil)
+	if code != 200 || strings.Contains(md, "Ancient topic") || !strings.Contains(md, "Pinned memory") || !strings.Contains(md, "Recent solar chat") {
+		t.Fatalf("GET /api/chats/export unexpected (%d): %s", code, md)
+	}
+
+	// Filtered Markdown export by search query.
+	code, filtered := cl.rawJSON("GET", "/api/chats/export?q=solar", nil)
+	if code != 200 || !strings.Contains(filtered, "Recent solar chat") || strings.Contains(filtered, "Pinned memory") {
+		t.Fatalf("GET /api/chats/export?q=solar unexpected (%d): %s", code, filtered)
 	}
 }

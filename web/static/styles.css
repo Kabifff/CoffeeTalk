@@ -86,6 +86,32 @@
   --rays: rgba(224, 176, 80, .09);
   color-scheme: dark;
 }
+/* Optional AstraVoice dark palettes (all text >= 4.5:1, non-text borders >= 3:1). */
+:root[data-theme="dark"][data-palette="cosmic"] {
+  --bg: #100D24; --bg2: #191536; --card: #1A1636; --card2: #221D45;
+  --ink: #F2EEFF; --muted: #C2B8E8; --line: #4C4280;
+  --gold: #67E8F9; --sun-ink: #082026; --side-bg: #171234;
+}
+:root[data-theme="dark"][data-palette="coffee-shop"] {
+  --bg: #25180F; --bg2: #332216; --card: #301F14; --card2: #3A271A;
+  --ink: #F9EFE2; --muted: #D5BEAA; --line: #6E4F38;
+  --gold: #F1C89B; --sun-ink: #2B180B; --side-bg: #2C1B10;
+}
+:root[data-theme="dark"][data-palette="radio-shack"] {
+  --bg: #08150F; --bg2: #10241A; --card: #0E2118; --card2: #142D21;
+  --ink: #E9FCEE; --muted: #A9D9B8; --line: #346B4C;
+  --gold: #91F0B0; --sun-ink: #052212; --side-bg: #0B1D14;
+}
+:root[data-theme="dark"][data-palette="minimal"] {
+  --bg: #202124; --bg2: #2B2C30; --card: #292A2D; --card2: #323438;
+  --ink: #F1F3F4; --muted: #BDC1C6; --line: #5F6368;
+  --gold: #8AB4F8; --sun-ink: #111D30; --side-bg: #1B1C1F;
+}
+:root[data-theme="dark"][data-palette="oled"] {
+  --bg: #000000; --bg2: #111116; --card: #0D0D12; --card2: #16161E;
+  --ink: #F5F2FF; --muted: #C2BADB; --line: #494462;
+  --gold: #67E8F9; --sun-ink: #061D22; --side-bg: #0A0A0E;
+}
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
 body {
@@ -979,6 +1005,62 @@ dialog.help .help-head h2 { margin: 0; }
 .rt-compare-card { border-color: color-mix(in srgb, var(--gold) 55%, var(--line)); background: color-mix(in srgb, var(--gold) 8%, var(--card)); margin-top: .9rem; }
 .rt-compare-body { margin-top: .7rem; }
 .rt-turn { margin-top: .75rem; }
+.rt-asked { margin-top: .85rem; }
 .danger-callout { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, var(--card)); }
 .model-group-label { font: 700 .76rem var(--display); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: .55rem .25rem .2rem; }
+.side-actions-row { display: grid; grid-template-columns: 1fr auto; gap: .45rem; }
+.side-actions-row .btn.rt-launch { padding: .65em .8em; font-size: .95rem; background: var(--side-hover); color: var(--side-ink); box-shadow: inset 0 0 0 1.5px var(--side-line); }
+.side-actions-row .btn.rt-launch:hover { background: color-mix(in srgb, var(--gold) 26%, var(--side-bg)); }
+.side-actions-row .btn.rt-launch.active { background: var(--gold); color: var(--sun-ink); box-shadow: none; }
+.home-rt-btn { gap: .35em; }
+.home-banner { max-width: 680px; margin: 0 auto 1rem; text-align: left; }
+.palette-row { display: flex; flex-wrap: wrap; gap: .45rem; }
+.palette-swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid currentColor; flex: none; }
+
+/* Semantic progress bars (determinate meter & indeterminate Roundtable progress). */
+progress.rt-progress, progress.voice-meter {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0 solid;
+  border-radius: 99px;
+  overflow: clip;
+  background: var(--bg2);
+  container-type: inline-size;
+  --progress-bar-indeterminate-size: 32%;
+  --progress-bar-indeterminate-animation-duration: 1.5s;
+}
+progress.rt-progress::-webkit-progress-bar, progress.voice-meter::-webkit-progress-bar { background: transparent; }
+progress.rt-progress::-webkit-progress-value, progress.voice-meter::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 99px;
+  transition: inline-size .12s linear;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+progress.rt-progress::-moz-progress-bar, progress.voice-meter::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 99px;
+  transition: inline-size .12s linear;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+progress.rt-progress:indeterminate {
+  --progress-bar-animation: kp-progress-indet var(--progress-bar-indeterminate-animation-duration) infinite linear;
+}
+progress.rt-progress:dir(rtl):indeterminate {
+  --progress-bar-animation: kp-progress-indet var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
+}
+@media (prefers-reduced-motion: reduce) {
+  progress.rt-progress { --progress-bar-indeterminate-animation-duration: 10s; }
+}
+@keyframes kp-progress-indet {
+  from, to { inline-size: var(--progress-bar-indeterminate-size); margin-right: auto; }
+  from { translate: -100%; }
+  to { translate: 100cqi; }
+}
+@media (forced-colors: active) {
+  .rt-chip.on, .rt-tab.active, .voice-pill.on { border: 2px solid Highlight; }
+  progress.rt-progress, progress.voice-meter { border: 1px solid CanvasText; }
+}
+
 

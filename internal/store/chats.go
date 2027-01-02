@@ -218,6 +218,24 @@ func (s *Store) DeleteChat(userID int64, id string) error {
 	return nil
 }
 
+// PruneOldChats deletes non-temporary, unpinned chats owned by userID whose last update is older
+// than olderThanDays. Returns the number of chats removed. Zero or negative olderThanDays is a no-op.
+func (s *Store) PruneOldChats(userID int64, olderThanDays int) (int64, error) {
+	if olderThanDays <= 0 {
+		return 0, nil
+	}
+	cutoff := now() - int64(olderThanDays)*86400
+	res, err := s.DB.Exec(`DELETE FROM chats WHERE owner_id=? AND temporary=0 AND pinned=0 AND updated_at < ?`, userID, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	if n > 0 {
+		s.dropStaleKeys()
+	}
+	return n, nil
+}
+
 // AddMessage appends a message.
 func (s *Store) AddMessage(m *Message) error {
 	m.CreatedAt = now()

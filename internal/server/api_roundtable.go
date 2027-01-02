@@ -157,6 +157,15 @@ func (s *Server) askParticipant(ctx context.Context, u *store.User, p participan
 	}
 	defer s.Eng.Use(runner)()
 
+	if p.Kind == "local" {
+		if lp := s.localPersonaPrompt(u); lp != "" {
+			if system != "" {
+				system = strings.TrimSpace(system + "\n\n" + lp)
+			} else {
+				system = lp
+			}
+		}
+	}
 	msgs := []map[string]any{}
 	if strings.TrimSpace(system) != "" {
 		msgs = append(msgs, map[string]any{"role": "system", "content": system})
@@ -180,14 +189,17 @@ func (s *Server) askParticipant(ctx context.Context, u *store.User, p participan
 		}
 	})
 	if err != nil {
+		s.recordLocalUsage(u, 0, 0, false)
 		return "", nil, err
 	}
 	text := strings.TrimSpace(out.String())
 	if text == "" {
+		s.recordLocalUsage(u, int64(res.prompt), int64(res.tokens), false)
 		return "", nil, errors.New(mod.Name + " sent an empty reply.")
 	}
 	inTok := int64(res.prompt)
 	outTok := int64(res.tokens)
+	s.recordLocalUsage(u, inTok, outTok, true)
 	return text, &cloud.Tokens{Input: &inTok, Output: &outTok}, nil
 }
 
@@ -485,6 +497,13 @@ func (s *Server) handleDebate(w http.ResponseWriter, r *http.Request, u *store.U
 				break
 			}
 			side := cloud.DebateSide(i)
+			sse.send(map[string]any{
+				"type":  "next",
+				"round": round,
+				"id":    p.ID,
+				"label": p.Label,
+				"side":  side,
+			})
 			sys := cloud.DebateSystem(side)
 			prompt := cloud.DebateTurnPrompt(topic, side, said)
 			text, tok, err := s.askParticipant(r.Context(), u, p, sys, prompt, cfg.ReplyTokens)
@@ -510,6 +529,12 @@ func (s *Server) handleDebate(w http.ResponseWriter, r *http.Request, u *store.U
 
 	// Final neutral summary by the first seat if at least 2 statements completed and within cap.
 	if stoppedReason == "" && len(said) >= 2 && usedTokens < in.TokenCap && r.Context().Err() == nil {
+		sse.send(map[string]any{
+			"type":  "next",
+			"id":    chosen[0].ID,
+			"label": chosen[0].Label,
+			"side":  "summary",
+		})
 		sumPrompt := cloud.DebateSummaryPrompt(topic, said)
 		text, tok, err := s.askParticipant(r.Context(), u, chosen[0], cloud.DebateSummarySystem, sumPrompt, cfg.ReplyTokens)
 		if err != nil {

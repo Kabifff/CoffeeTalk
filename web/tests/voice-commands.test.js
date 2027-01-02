@@ -44,6 +44,16 @@ assert.equal(C.isInterrupt('hey coffeetalk be quiet'), true);
 assert.equal(C.isInterrupt('cállate'), true);
 assert.equal(C.isInterrupt('tell me more'), false);
 
+// Custom spoken aliases & bidirectional clash detection
+assert.deepEqual(C.route('ask Claire about jazz', { aliases: { claude: 'Claire' } }), { kind: 'ask', target: 'claude', question: 'Tell me about jazz', lang: 'en' });
+assert.equal(C.validateAlias('claude', 'Claire', { chatgpt: 'Nova' }).ok, true);
+assert.equal(C.validateAlias('claude', 'Gemini', {}).ok, false);
+assert.equal(C.validateAlias('claude', 'Nova', { chatgpt: 'Nova' }).ok, false);
+assert.equal(C.validateAlias('claude', 'Noval', { chatgpt: 'Nova' }).ok, false);
+assert.equal(C.validateAlias('claude', 'a', {}).ok, false);
+assert.equal(C.validateAlias('claude', 'whisper mode', {}).ok, false);
+assert.equal(C.validateAlias('claude', '', {}).ok, true);
+
 // Offline time/date formatting
 assert.match(C.localTimeDate('time', 'en', new Date(2026, 0, 1, 9, 30)), /9:30/);
 assert.match(C.localTimeDate('date', 'en', new Date(2026, 0, 1, 9, 30)), /2026/);

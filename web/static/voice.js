@@ -12,7 +12,11 @@ window.KPVoice = (() => {
   const listeners = new Set();
   let ctx = null, stream = null, node = null, sink = null, micOn = false, micStarting = null;
 
-  function emit(frame) { for (const fn of listeners) { try { fn(frame); } catch (e) { console.error(e); } } }
+  function emit(frame) {
+    const d = db(level(frame));
+    micStatus.level = Math.max(0, Math.min(1, (d + 60) / 45));
+    for (const fn of listeners) { try { fn(frame); } catch (e) { console.error(e); } }
+  }
 
   // Android sends audio from the phone's own recorder, because web pages served over plain http
   // (home Wi-Fi, Tailscale) aren't allowed to use the microphone.
@@ -35,6 +39,7 @@ window.KPVoice = (() => {
       if (native) {
         const ok = window.KaffepratApp.micStart();
         if (ok === false || ok === 'false') throw new Error('CoffeeTalk needs permission to use the microphone.');
+        if (!micStatus.device) micStatus.device = 'Phone microphone';
         micOn = true;
         return;
       }
@@ -43,6 +48,8 @@ window.KPVoice = (() => {
       }
       stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       if (!listeners.size) return; // everyone stopped listening while the browser was asking
+      const track = stream.getAudioTracks()[0];
+      micStatus.device = (track && track.label) || 'Browser microphone';
       ctx = new AudioContext();
       await ctx.audioWorklet.addModule('audio-worklet.js');
       const src = ctx.createMediaStreamSource(stream);
@@ -295,9 +302,26 @@ window.KPVoice = (() => {
     if (typeof wake.off === 'function') wake.off();
     wake.off = null;
     wakeState.listening = false;
+    micStatus.paused = false;
+    micStatus.level = 0;
   }
-  function pauseWake() { if (wake.off) { wake.off(); wake.off = 'paused'; } }
-  function resumeWake() { if (wake.off === 'paused') { wake.off = listen((f) => { wakeFrame(f); }); micStart().catch(() => {}); } }
+  function pauseWake() {
+    if (typeof wake.off === 'function') {
+      wake.off();
+      wake.off = 'paused';
+      micStatus.paused = true;
+      micStatus.level = 0;
+      window.dispatchEvent(new CustomEvent('kp-mic-status', { detail: { ...micStatus } }));
+    }
+  }
+  function resumeWake() {
+    if (wake.off === 'paused') {
+      wake.off = listen((f) => { wakeFrame(f); });
+      micStatus.paused = false;
+      micStart().catch(() => {});
+      window.dispatchEvent(new CustomEvent('kp-mic-status', { detail: { ...micStatus } }));
+    }
+  }
 
   // ---------------------------------------------------------------- speaking replies
   const ttsWaiters = new Map();
@@ -530,7 +554,7 @@ window.KPVoice = (() => {
   }
   function chime(up = true) { cue(up ? 'wake' : 'down'); }
 
-  const micStatus = { silenced: false, device: '', paused: false, background: false };
+  const micStatus = { silenced: false, device: '', paused: false, background: false, level: 0 };
   function onMicStatus(info) {
     if (!info || typeof info !== 'object') return;
     Object.assign(micStatus, info);
@@ -539,12 +563,23 @@ window.KPVoice = (() => {
   function onVoiceControl(action) {
     window.dispatchEvent(new CustomEvent('kp-voice-control', { detail: { action } }));
   }
+  function diagnostics() {
+    return {
+      device: micStatus.device || (native ? 'Phone microphone' : 'Browser microphone'),
+      level: micStatus.level || 0,
+      silenced: !!micStatus.silenced,
+      paused: !!micStatus.paused,
+      listening: !!wakeState.listening,
+      background: !!micStatus.background,
+      headphones: headphonesConnected(),
+    };
+  }
 
   return {
     native, micStart, micStop, listen, record, transcribe, toWav,
     startWake, stopWake, pauseWake, resumeWake, wakeState, loadWake,
     speak, stopSpeaking, speaker, speakable, voices, chime, cue,
-    replyMode, setReplyMode, shouldSpeak, headphonesConnected, watchInterrupt, micStatus,
+    replyMode, setReplyMode, shouldSpeak, headphonesConnected, watchInterrupt, micStatus, diagnostics,
     setNatural: (on, voice) => { natural.on = !!on; natural.voice = voice || ''; warned = false; },
     naturalOn: () => natural.on,
     canTalk: () => native || (!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext),

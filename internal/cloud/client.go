@@ -78,6 +78,44 @@ type Turn struct {
 	Content string `json:"content"`
 }
 
+// DefaultContextChars is the maximum total character budget sent as prior context to cloud providers.
+const DefaultContextChars = 24_000
+
+// TrimTurns keeps the latest message plus at most maxPrior prior messages, trimming oldest prior
+// turns until the total character count fits within maxChars (always preserving the latest turn).
+func TrimTurns(turns []Turn, maxPrior, maxChars int) []Turn {
+	if len(turns) <= 1 {
+		return turns
+	}
+	if maxPrior < 0 {
+		maxPrior = 0
+	}
+	latest := turns[len(turns)-1]
+	if maxPrior == 0 {
+		return []Turn{latest}
+	}
+	prior := turns[:len(turns)-1]
+	if len(prior) > maxPrior {
+		prior = prior[len(prior)-maxPrior:]
+	}
+	if maxChars <= 0 {
+		maxChars = DefaultContextChars
+	}
+	total := len(latest.Content)
+	start := len(prior)
+	for i := len(prior) - 1; i >= 0; i-- {
+		if total+len(prior[i].Content) > maxChars {
+			break
+		}
+		total += len(prior[i].Content)
+		start = i
+	}
+	out := make([]Turn, 0, len(prior)-start+1)
+	out = append(out, prior[start:]...)
+	out = append(out, latest)
+	return out
+}
+
 // Request asks a cloud provider for one answer.
 type Request struct {
 	Provider  string

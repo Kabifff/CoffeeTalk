@@ -38,21 +38,30 @@ type CloudProviderConfig struct {
 	PriceOut      float64 `json:"priceOut,omitempty"`
 }
 
-// CloudConfig holds one user's BYOK cloud providers, Private Mode, routing, and monthly budget limits.
+// CloudConfig holds one user's BYOK cloud providers, Private Mode, routing, privacy, and monthly budget limits.
 type CloudConfig struct {
-	PrivateMode    bool                           `json:"privateMode"`
-	PreferredRoute string                         `json:"preferredRoute"` // "", "local", "claude", "chatgpt", "gemini"
-	ReplyTokens    int                            `json:"replyTokens"`
-	LimitRequests  int                            `json:"limitRequests"`
-	LimitDollars   float64                        `json:"limitDollars"`
-	Providers      map[string]CloudProviderConfig `json:"providers"`
+	PrivateMode        bool                           `json:"privateMode"`
+	PreferredRoute     string                         `json:"preferredRoute"` // "", "local", "claude", "chatgpt", "gemini"
+	ReplyTokens        int                            `json:"replyTokens"`
+	ContextTurns       int                            `json:"contextTurns"`       // prior turns sent to cloud (0, 6, 12, 30)
+	LocalPersona       string                         `json:"localPersona"`       // persona preset for local CoffeeTalk
+	LocalCustomPersona string                         `json:"localCustomPersona"` // custom style instructions for local CoffeeTalk
+	RetentionDays      int                            `json:"retentionDays"`      // auto-delete unpinned chats older than N days (0 = off)
+	IncognitoDefault   bool                           `json:"incognitoDefault"`   // start new chats & voice turns as temporary/unsaved
+	Aliases            map[string]string              `json:"aliases,omitempty"`  // custom spoken names for local/claude/chatgpt/gemini
+	LimitRequests      int                            `json:"limitRequests"`
+	LimitDollars       float64                        `json:"limitDollars"`
+	Providers          map[string]CloudProviderConfig `json:"providers"`
 }
 
 // DefaultCloudConfig returns fresh defaults with no cloud keys configured.
 func DefaultCloudConfig() *CloudConfig {
 	return &CloudConfig{
-		ReplyTokens: 1024,
-		Providers:   map[string]CloudProviderConfig{},
+		ReplyTokens:  1024,
+		ContextTurns: 12,
+		LocalPersona: "standard",
+		Providers:    map[string]CloudProviderConfig{},
+		Aliases:      map[string]string{},
 	}
 }
 
@@ -63,6 +72,26 @@ func (c *CloudConfig) tidy() {
 	if c.ReplyTokens < 256 || c.ReplyTokens > 8192 {
 		c.ReplyTokens = 1024
 	}
+	if c.ContextTurns < 0 || c.ContextTurns > 60 {
+		c.ContextTurns = 12
+	}
+	c.LocalPersona = strings.TrimSpace(c.LocalPersona)
+	if c.LocalPersona == "" {
+		c.LocalPersona = "standard"
+	}
+	c.LocalCustomPersona = cut(strings.TrimSpace(c.LocalCustomPersona), 1500)
+	switch c.RetentionDays {
+	case 0, 30, 90, 365:
+	default:
+		c.RetentionDays = 0
+	}
+	cleanAliases := map[string]string{}
+	for _, key := range []string{"local", cloud.ProviderClaude, cloud.ProviderChatGPT, cloud.ProviderGemini} {
+		if v := cut(strings.TrimSpace(c.Aliases[key]), 40); v != "" {
+			cleanAliases[key] = v
+		}
+	}
+	c.Aliases = cleanAliases
 	if c.LimitRequests < 0 {
 		c.LimitRequests = 0
 	}
