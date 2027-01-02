@@ -699,6 +699,7 @@ AND NOT EXISTS(SELECT 1 FROM chat_keys k WHERE k.chat_id=chats.id AND k.user_id<
 		`DELETE FROM scheduled_tasks WHERE owner_id=?`,
 		`DELETE FROM study_decks WHERE owner_id=?`,
 		`DELETE FROM audio WHERE owner_id=?`,
+		`DELETE FROM cloud_config WHERE user_id=? AND data LIKE 'kpe1:%'`,
 		`UPDATE chats SET project_id='' WHERE owner_id=? AND project_id<>'' AND project_id NOT IN (SELECT id FROM projects)`,
 		`UPDATE sessions SET vault='' WHERE user_id=?`,
 		`UPDATE api_keys SET vault='' WHERE user_id=?`,

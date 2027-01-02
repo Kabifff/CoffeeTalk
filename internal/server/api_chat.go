@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Kabifff/CoffeeTalk/internal/cloud"
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/store"
 )
@@ -366,6 +367,7 @@ type sendInput struct {
 	Continue   bool     `json:"continue"` // go on with the last reply, which was cut off
 	Model      string   `json:"model"`
 	Voice      bool     `json:"voice"`    // spoken conversation: keep answers short and plain
+	Whisper    bool     `json:"whisper"`  // discreet whisper reply: one short sentence
 	Research   bool     `json:"research"` // search the web, read pages and write a report (see research.go)
 	Tools      *bool    `json:"tools"`    // let the model use MCP tools (default: yes, if there are any)
 	// Picture asks for a picture instead of words. Images are then the pictures to change.
@@ -414,15 +416,27 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 			modelID = list[0].ID
 		}
 	}
-	mod, err := s.St.GetModel(modelID)
-	if in.Picture != nil {
-		// No chat model needed: the picture model does it.
-	} else if err != nil {
-		writeErr(w, http.StatusBadRequest, "pick a model first (or download one from the Models page)")
-		return
-	} else if c.Model != mod.ID {
-		c.Model = mod.ID
-		_ = s.St.UpdateChat(c)
+	var mod *store.Model
+	var isCloud bool
+	if prov, cm, ok := cloud.ParseCloudModel(modelID); ok {
+		isCloud = true
+		mod = &store.Model{ID: modelID, Name: cloud.ProviderName(prov) + " · " + cm}
+		if c.Model != mod.ID {
+			c.Model = mod.ID
+			_ = s.St.UpdateChat(c)
+		}
+	} else {
+		var err error
+		mod, err = s.St.GetModel(modelID)
+		if in.Picture != nil {
+			// No chat model needed: the picture model does it.
+		} else if err != nil {
+			writeErr(w, http.StatusBadRequest, "pick a model first (or download one from the Models page)")
+			return
+		} else if c.Model != mod.ID {
+			c.Model = mod.ID
+			_ = s.St.UpdateChat(c)
+		}
 	}
 	if !in.Regenerate && !in.Continue && strings.TrimSpace(in.Content) == "" && len(in.Images) == 0 {
 		writeErr(w, http.StatusBadRequest, "type a message first")
@@ -477,11 +491,11 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 	}
 	useTools := in.Tools == nil || *in.Tools
 	learnFrom := um
-	if in.Picture != nil {
-		learnFrom = nil // what a picture should show says nothing about the person
+	if in.Picture != nil || isCloud {
+		learnFrom = nil // pictures and cloud replies don't trigger background memory extraction
 	}
 	defer s.startReplying(u, c, mod, learnFrom)()
-	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Tools: useTools, Continue: in.Continue, Research: in.Research, Picture: in.Picture, User: u, Origin: originOf(r)}, send); err != nil {
+	if _, err := s.replyTo(r.Context(), c, mod, replyOpts{Voice: in.Voice, Whisper: in.Whisper, Tools: useTools, Continue: in.Continue, Research: in.Research, Picture: in.Picture, User: u, Origin: originOf(r)}, send); err != nil {
 		send(event{Type: "error", Text: err.Error()})
 		return
 	}
@@ -490,9 +504,10 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request, u *store.Use
 // replyOpts says how to answer: Voice asks for short, plain answers that sound natural read aloud,
 // and Tools lets the model use the MCP tools User may use.
 type replyOpts struct {
-	Voice bool
-	Tools bool
-	User  *store.User
+	Voice   bool
+	Whisper bool
+	Tools   bool
+	User    *store.User
 	// Unattended is a scheduled task: nobody is there to answer the model or to allow a tool.
 	Unattended bool
 	// Continue goes on with the chat's last reply, which was cut off, instead of writing a new one.
@@ -587,6 +602,9 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	if len(history) == 0 || history[len(history)-1].Role != "user" {
 		return nil, errors.New("there's no message to answer")
 	}
+	if prov, cm, ok := cloud.ParseCloudModel(mod.ID); ok {
+		return s.writeCloudReply(ctx, c, mod, prov, cm, history, o, emit)
+	}
 	if transcript := notesWanted(history); transcript != "" {
 		return s.writeNotes(ctx, c, mod, transcript, emit)
 	}
@@ -611,6 +629,13 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	sources := s.chatSources(ctx, c, history, func(t string) { emit(event{Type: "status", Text: t}) })
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)
+	if o.Whisper {
+		if len(base) > 0 && base[0]["role"] == "system" {
+			base[0]["content"] = strings.TrimSpace(fmt.Sprint(base[0]["content"]) + "\n\n" + cloud.WhisperPrompt)
+		} else {
+			base = append([]map[string]any{{"role": "system", "content": cloud.WhisperPrompt}}, base...)
+		}
+	}
 	base = s.withMemory(base, c, o.User, runner)
 	withSources(base, sources)
 	if o.Unattended {

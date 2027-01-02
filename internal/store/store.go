@@ -256,6 +256,10 @@ func Open(path string) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("adding flashcards: %w", err)
 	}
+	if _, err := db.Exec(cloudSchema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("adding cloud providers: %w", err)
+	}
 	return st, nil
 }
 

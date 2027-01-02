@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Kabifff/CoffeeTalk/internal/auth"
+	"github.com/Kabifff/CoffeeTalk/internal/cloud"
 	"github.com/Kabifff/CoffeeTalk/internal/config"
 	"github.com/Kabifff/CoffeeTalk/internal/engine"
 	"github.com/Kabifff/CoffeeTalk/internal/mcp"
@@ -53,6 +54,7 @@ type Server struct {
 	MCP       *mcp.Manager
 	Update    *update.Manager
 	Reports   *report.Manager
+	Cloud     *cloud.Client
 	// Restart quits CoffeeTalk and starts it again (after the data folder moves).
 	Restart func()
 	// RestartFrom quits and starts the CoffeeTalk program at exe (after the portable program moves).
@@ -67,6 +69,7 @@ type Server struct {
 	asks        askResults
 	recordings  recordings // being turned into text
 	translating sync.Mutex // held while a translation is being started
+	cloudMu     sync.Mutex // guards per-user cloud settings and monthly budget updates
 	study       studyJobs  // flashcards being written
 	kbs         knowledgeCache
 	learn       learner         // things to remember about people (memory.go)
@@ -256,6 +259,16 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/voice/speech", s.apiUser(s.handleSpeechStatus))
 	m.HandleFunc("PUT /api/voice/speech", s.admin(s.handleSpeechSettings))
 	m.HandleFunc("POST /api/voice/speak", s.apiUser(s.handleSpeak))
+	// Optional cloud providers (BYOK), Private Mode, usage limits, Roundtable & Debates
+	m.HandleFunc("GET /api/cloud", s.user(s.handleGetCloud))
+	m.HandleFunc("PUT /api/cloud", s.user(s.handlePutCloud))
+	m.HandleFunc("POST /api/cloud/{provider}/test", s.user(s.handleTestCloud))
+	m.HandleFunc("POST /api/cloud/usage/reset", s.user(s.handleResetCloudUsage))
+	m.HandleFunc("POST /api/cloud/route", s.user(s.handleRouteQuestion))
+	m.HandleFunc("GET /api/roundtable/participants", s.user(s.handleRoundtableParticipants))
+	m.HandleFunc("POST /api/roundtable", s.user(s.handleRoundtable))
+	m.HandleFunc("POST /api/roundtable/compare", s.user(s.handleRoundtableCompare))
+	m.HandleFunc("POST /api/debate", s.user(s.handleDebate))
 	// Documents to listen to
 	m.HandleFunc("GET /api/audio", s.audioOn(s.handleListAudio))
 	m.HandleFunc("POST /api/audio", s.audioOn(s.handleNewAudio))

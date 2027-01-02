@@ -72,6 +72,7 @@
     bookmark: 'M6 3h12v18l-6-4-6 4z',
     research: 'M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM15 15l6 6M7 8.5h6M7 11.5h4',
     book: 'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2 2 2 0 0 0 2 2h14v-4M8 7h8M8 11h5',
+    roundtable: 'M12 4a2.5 2.5 0 1 0 0 .01M5 17a2.5 2.5 0 1 0 0 .01M19 17a2.5 2.5 0 1 0 0 .01M9.5 11.5a3.5 3.5 0 1 0 5 0 3.5 3.5 0 0 0-5 0',
   };
   function icon(name, cls) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -376,6 +377,7 @@
     projects: [], pendingProject: '', pendingTemporary: false, research: false, queue: loadQueue(),
     knowledge: [], chatKnowledge: [], pendingKnowledge: [],
     pics: null, picture: null, // making pictures: what the computer can do, and the choices while it's on
+    cloud: null, // optional BYOK cloud providers, Private Mode & monthly usage limits
   };
   const clearTimers = () => { state.timers.forEach(clearInterval); state.timers = []; };
   const every = (ms, fn) => {
@@ -416,7 +418,7 @@
   async function loadBasics() {
     const [chats, models, assistants, engine, projects, knowledge, cards] = await Promise.all([
       api('GET', '/api/chats'), api('GET', '/api/models'), api('GET', '/api/assistants'), api('GET', '/api/engine'), api('GET', '/api/projects').catch(() => []),
-      api('GET', '/api/knowledge').catch(() => []), api('GET', '/api/me/cards').catch(() => null), loadSpeech(),
+      api('GET', '/api/knowledge').catch(() => []), api('GET', '/api/me/cards').catch(() => null), loadSpeech(), loadCloud(),
     ]);
     state.cards = cards;
     state.chats = chats;
@@ -429,6 +431,9 @@
     loadTools();
     loadPics();
     study.refresh().catch(() => {});
+  }
+  async function loadCloud() {
+    try { state.cloud = await api('GET', '/api/cloud'); } catch (_) { state.cloud = null; }
   }
   // Whether this computer can make pictures (for the message box's picture button).
   async function loadPics() {
@@ -733,6 +738,9 @@
         kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/listen') ? ' active' : ''), href: '#/listen', onclick: closeNav },
           h('span', { class: 'folder' }, icon('headphones')), h('span', { class: 'grow' }, 'Listen')));
       }
+      kids.push(h('a', { class: 'chat-item project-item tasks-item' + ((location.hash || '').startsWith('#/roundtable') ? ' active' : ''), href: '#/roundtable', onclick: closeNav },
+        h('span', { class: 'folder' }, icon('roundtable')), h('span', { class: 'grow' }, 'Roundtable'),
+        state.cloud?.privateMode ? h('small', { class: 'count', title: tr('Private mode is on') }, '🔒') : null));
       const mine = chats.filter((c) => c.access === 3 && !(c.projectId && projectIds.has(c.projectId)));
       const shared = chats.filter((c) => c.access < 3);
       const now = Date.now() / 1000;
@@ -777,6 +785,7 @@
     if (hash.startsWith('#/tasks')) return showTasks();
     if (hash.startsWith('#/study')) return safe(study.show)(hash);
     if (hash.startsWith('#/listen')) return listen.show();
+    if (hash.startsWith('#/roundtable')) return safe(roundtable.show)(hash);
     if (hash.startsWith('#/settings')) return showSettings();
     if (hash === '#/account/api') return showAPIDocs();
     if (hash.startsWith('#/account')) return showAccount();
@@ -813,11 +822,26 @@
   // The model menu at the top of a chat: a button with the chosen model's name that opens a list of
   // the downloaded models, what each is good at, what it needs, and a button that loads it.
   // It shows currentModelId(), the same as the line above the message box, so the two always agree.
+  function cloudModels() {
+    if (!state.cloud || state.cloud.privateMode) return [];
+    return (state.cloud.providers || []).filter((p) => p.ready).map((p) => ({
+      id: 'cloud:' + p.id + ':' + p.model,
+      name: p.name + ' · ' + (p.modelName || p.model),
+      cloud: true,
+      provider: p.id,
+      loaded: true,
+      about: tr('Cloud API ({0}) · billed by {0}', p.name),
+    }));
+  }
+  function findModel(id) {
+    return state.models.find((x) => x.id === id) || cloudModels().find((x) => x.id === id) || null;
+  }
+
   function modelPicker(onChange) {
     const b = h('button', { class: 'model-picker', type: 'button', 'aria-haspopup': 'dialog', translate: 'no',
-      onclick: () => { if (state.models.length) openModelMenu(b, onChange); else location.hash = '#/models/free'; } });
+      onclick: () => { if (state.models.length || cloudModels().length) openModelMenu(b, onChange); else location.hash = '#/models/free'; } });
     b._draw = () => {
-      const m = state.models.find((x) => x.id === currentModelId());
+      const m = findModel(currentModelId());
       const name = m ? m.name : tr('No models yet');
       b.replaceChildren(m ? h('span', { class: 'dot ' + dotOf(m) }) : '', h('span', { class: 'name' }, name));
       b.setAttribute('aria-label', tr('Model: {0}', name));
@@ -864,22 +888,23 @@
     let rows = [];
     const row = (m) => {
       const dot = h('span'), act = h('div', { class: 'act' });
-      const facts = [m.needBytes ? tr('Needs about {0} GB of memory', Math.max(1, Math.round(m.needBytes / 1073741824))) : '', tr('{0} on disk', fmtBytes(m.size)),
+      const facts = m.cloud ? [] : [m.needBytes ? tr('Needs about {0} GB of memory', Math.max(1, Math.round(m.needBytes / 1073741824))) : '', tr('{0} on disk', fmtBytes(m.size)),
         m.sizeLabel || (m.params ? fmtParams(m.params) : ''), m.context ? tr('conversations up to {0} tokens', m.context.toLocaleString(KPI18N.locale)) : ''];
       const pick = h('button', { class: 'pick', type: 'button', onclick: () => choose(m) },
-        h('span', { class: 'head' }, dot, h('b', { translate: 'no' }, m.name)),
+        h('span', { class: 'head' }, dot, h('b', { translate: 'no' }, m.name), m.cloud ? h('span', { class: 'pill small' }, 'Cloud') : null),
         h('span', { class: 'about' }, m.about || aboutBySize(m)),
-        h('span', { class: 'tags' }, modelTraits(m).map((t) => h('span', { class: 'pill ' + (t === 'thinks' ? 'brick' : TAG_STYLE[t] || '') }, TRAIT[t] || t))),
-        h('span', { class: 'needs' }, facts.filter(Boolean).join(' · ')),
-        h('span', { class: 'tags' }, fitPill(m.size)));
+        m.cloud ? null : h('span', { class: 'tags' }, modelTraits(m).map((t) => h('span', { class: 'pill ' + (t === 'thinks' ? 'brick' : TAG_STYLE[t] || '') }, TRAIT[t] || t))),
+        facts.length ? h('span', { class: 'needs' }, facts.filter(Boolean).join(' · ')) : null,
+        m.cloud ? null : h('span', { class: 'tags' }, fitPill(m.size)));
       const el = h('div', { class: 'model-option' }, pick, act);
       let sig = '';
       const draw = () => {
-        const now = state.models.find((x) => x.id === m.id) || m;
+        const now = findModel(m.id) || m;
         const chosen = m.id === currentModelId();
         el.classList.toggle('on', chosen);
         pick.setAttribute('aria-pressed', String(chosen));
         dot.className = 'dot ' + dotOf(now);
+        if (m.cloud) { act.replaceChildren(h('span', { class: 'pill' }, 'Cloud API')); return; }
         // Drawn again only when it changes, so a button isn't swapped while it's being pressed.
         const s = JSON.stringify([now.loaded, now.loading, replyBusy()]);
         if (s === sig) return;
@@ -893,13 +918,29 @@
     };
     const d = dialog(h('div', { class: 'row' }, h('h2', { style: { flex: 1, margin: 0 } }, 'Choose a model'),
       h('button', { class: 'btn ghost icon', 'aria-label': 'Close', onclick: () => d.close() }, icon('x'))),
-    list, state.user.isAdmin ? h('a', { href: '#/models', onclick: () => d.close() }, 'All installed models and their settings') : null,
+    list,
+    h('div', { class: 'row', style: { gap: '1rem', flexWrap: 'wrap' } },
+      state.user.isAdmin ? h('a', { href: '#/models', onclick: () => d.close() }, 'All installed models and their settings') : null,
+      h('a', { href: '#/settings/cloud-providers', onclick: () => d.close() }, 'Cloud providers & privacy')),
     h('p', { class: 'hint' }, 'Memory is an estimate for the model and a conversation of about 8,000 tokens; longer ones need more. A model is fastest when all of it fits on the graphics card.'));
     d.classList.add('model-menu');
     let ids = '';
-    const build = () => { rows = chatModels().map(row); list.replaceChildren(...rows.map((r) => r.el)); };
+    const build = () => {
+      const localRows = chatModels().map(row);
+      const cloudRows = cloudModels().map(row);
+      rows = [...localRows, ...cloudRows];
+      const nodes = [];
+      if (localRows.length) nodes.push(...localRows.map((r) => r.el));
+      if (cloudRows.length) {
+        nodes.push(h('div', { class: 'model-group-label' }, 'Cloud providers (your API keys)'));
+        nodes.push(...cloudRows.map((r) => r.el));
+      } else if (state.cloud?.privateMode && (state.cloud.providers || []).some((p) => p.ready)) {
+        nodes.push(h('p', { class: 'hint', style: { margin: '.5rem .25rem 0' } }, '🔒 Private mode is on — cloud providers are hidden.'));
+      }
+      list.replaceChildren(...nodes);
+    };
     d._draw = () => {
-      const now = chatModels().map((m) => m.id + m.name).join('\n');
+      const now = [...chatModels(), ...cloudModels()].map((m) => m.id + m.name).join('\n') + '|' + (state.cloud?.privateMode ? '1' : '0');
       if (now !== ids) { ids = now; build(); }
       rows.forEach((r) => r.draw());
     };
@@ -919,9 +960,9 @@
   const chatModels = () => { const l = state.models.filter((m) => !isEmbedding(m)); return l.length ? l : state.models; };
   // Which model the message box would use right now.
   const currentModelId = () => {
-    const have = (id) => id && state.models.some((m) => m.id === id);
+    const have = (id) => id && !!findModel(id);
     if (state.chat) { if (have(state.chat.model)) return state.chat.model; } else if (have(newChatModelId())) return newChatModelId();
-    return have(state.defaultModel) ? state.defaultModel : (chatModels()[0] || {}).id || '';
+    return have(state.defaultModel) ? state.defaultModel : (chatModels()[0] || cloudModels()[0] || {}).id || '';
   };
   // What a new chat starts with: the model picked for it, or else its project's.
   const newChatModelId = () => state.pendingModel || (state.projects.find((p) => p.id === state.pendingProject) || {}).model || '';
@@ -2563,7 +2604,8 @@
     document.querySelectorAll('.model-bar').forEach(drawModelBar);
     if (here()) $('#msgs')?.querySelector('.empty')?.remove();
     // A placeholder reply that fills in as words arrive.
-    const meta = h('div', { class: 'meta' }, h('b', {}, opts.picture ? state.pics?.model || 'Assistant' : (state.models.find((x) => x.id === chat.model) || {}).name || 'Assistant'));
+    const metaModel = opts.model || chat.model;
+    const meta = h('div', { class: 'meta' }, h('b', {}, opts.picture ? state.pics?.model || 'Assistant' : (findModel(metaModel) || {}).name || 'Assistant'));
     const statusLine = h('div', { class: 'status-line' }, h('span', { class: 'dots' }, h('i'), h('i'), h('i')), h('span', {}, opts.picture ? 'Getting ready to draw…' : 'Thinking…'));
     const thinkBox = h('div');
     const think = h('details', { class: 'thinking', open: !!opts.research, style: { display: 'none' } }, h('summary', {}, opts.research ? tr('🔎 Researching…') : '💭 Thinking…'), thinkBox);
@@ -2592,11 +2634,12 @@
     phoneReply(true);
     try {
       await modelSaved;
+      const sendModel = opts.model || (findModel(chat.model) ? undefined : currentModelId());
       const res = await fetch('/api/chats/' + chat.id + '/messages', {
         method: 'POST', credentials: 'same-origin', signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'X-Kaffeprat': '1', 'X-Kaffeprat-Client': clientId },
         // A chat whose model was deleted goes on with the one shown instead.
-        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: state.models.some((x) => x.id === chat.model) ? undefined : currentModelId(), voice: !!opts.voice, tools: toolsOn(), picture: opts.picture || undefined }),
+        body: JSON.stringify({ content: text, images, regenerate, continue: !!opts.continueOf, research: !!opts.research, model: sendModel, voice: !!opts.voice, whisper: !!opts.whisper, tools: toolsOn(), picture: opts.picture || undefined }),
       });
       if (!res.ok) { const d = await res.json().catch(() => ({})); throw new ApiError(d.error || res.statusText, res.status); }
       answered = true; // the computer has the message now
@@ -3040,10 +3083,11 @@
   }
 
   let voiceOpen = false;
-  // A spoken conversation, like Gemini Live: listen, answer out loud, listen again.
+  // A spoken conversation with Pip (or the classic orb): voice commands, smart routing,
+  // reply modes (out loud, whisper, headphones-only, silent), Roundtable/Debate aloud, and headphone barge-in.
   async function voiceMode() {
     if (voiceOpen) return;
-    if (!state.models.length) { toast('Download a model first (Models page).', 'err'); return; }
+    if (!state.models.length && !cloudModels().length) { toast('Download a model or set up a cloud provider first.', 'err'); return; }
     listen.pause();
     voiceOpen = true; // before waiting, so a double tap doesn't open two
     let ready = false;
@@ -3051,83 +3095,431 @@
     if (!ready) return;
     KPVoice.pauseWake();
     const keep = KPVoice.listen(() => {}); // keep the microphone open between turns
-    const ctrl = { active: true, rec: null, speaker: null, interrupt: false, chatId: '' };
+    const prevFocus = document.activeElement;
+    const shell = $('#shell');
+    if (shell) shell.inert = true;
+
+    const ctrl = { active: true, rec: null, speaker: null, interrupt: false, skipSpeaker: false, streamCtrl: null, chatId: '' };
     const stopTalking = () => {
       const r = replies.get(ctrl.chatId);
       if (r) { r.ctrl.abort(); stopReply(ctrl.chatId); }
+      if (ctrl.streamCtrl) { ctrl.streamCtrl.abort(); ctrl.streamCtrl = null; }
     };
-    const orb = h('button', { class: 'orb', 'aria-label': 'Tap to interrupt or talk' }, h('span', { class: 'orb-core' }));
-    const statusEl = h('div', { class: 'voice-status' }, 'Listening…');
+
+    const usePip = !!window.KPPip && voicePref('visual', 'pip') !== 'orb';
+    const pip = usePip ? KPPip.create({ mood: 'wake', size: 184 }) : null;
+    const orb = usePip
+      ? h('button', { class: 'pip-btn', type: 'button', 'aria-label': 'Tap Pip to interrupt or talk' }, pip.svg)
+      : h('button', { class: 'orb', type: 'button', 'aria-label': 'Tap to interrupt or talk' }, h('span', { class: 'orb-core' }));
+    const setLevel = (l) => { if (pip) pip.setLevel(l); else orb.style.setProperty('--lvl', l.toFixed(2)); };
+
+    const modelEl = h('div', { class: 'voice-model' }, (findModel(currentModelId()) || state.models[0] || cloudModels()[0] || { name: 'CoffeeTalk' }).name);
+    const routeEl = h('div', { class: 'voice-route' });
+    const statusEl = h('div', { class: 'voice-status', 'aria-live': 'polite' }, 'Listening…');
     const youEl = h('div', { class: 'voice-you' });
     const replyEl = h('div', { class: 'voice-reply' });
+    const skipBtn = h('button', { class: 'voice-pill', type: 'button', style: { display: 'none' }, onclick: () => { ctrl.skipSpeaker = true; KPVoice.stopSpeaking(); } }, 'Skip speaker');
+
+    const REPLY_MODES = [['normal', 'Out loud'], ['whisper', 'Whisper'], ['headphones', 'Headphones'], ['silent', 'Silent']];
+    const modeBar = h('div', { class: 'voice-bar', role: 'group', 'aria-label': 'Reply mode' });
+    const drawModes = () => {
+      const cur = KPVoice.replyMode();
+      const still = localStorage.getItem('kp_stillPip') === '1';
+      modeBar.replaceChildren(
+        ...REPLY_MODES.map(([id, label]) => h('button', {
+          type: 'button',
+          class: 'voice-pill' + (cur === id ? ' on' : ''),
+          'aria-pressed': String(cur === id),
+          onclick: () => { KPVoice.setReplyMode(id); drawModes(); },
+        }, label)),
+        pip ? h('button', {
+          type: 'button',
+          class: 'voice-pill',
+          onclick: () => {
+            const next = localStorage.getItem('kp_stillPip') !== '1';
+            localStorage.setItem('kp_stillPip', next ? '1' : '0');
+            pip.setStill(next);
+            drawModes();
+          },
+        }, still ? 'Animate Pip' : 'Pause Pip') : null,
+        skipBtn,
+      );
+    };
+    drawModes();
+
+    const notifyAndroidState = (mode) => {
+      try { window.KaffepratApp?.voiceState?.(mode); } catch (_) { /* older app */ }
+    };
+
+    let stopInterruptWatch = () => {};
+    const onExternalControl = (e) => {
+      const act = e?.detail?.action;
+      if (act === 'stop') close();
+      else if (act === 'skip') { ctrl.skipSpeaker = true; KPVoice.stopSpeaking(); }
+      else if (act === 'cancel') { ctrl.interrupt = true; ctrl.speaker?.stop(); stopTalking(); }
+    };
+    const onMicStatus = (e) => {
+      const d = e?.detail || {};
+      if (d.silenced) { setMode('paused', 'Another app is using the microphone'); }
+    };
+    window.addEventListener('kp-voice-control', onExternalControl);
+    window.addEventListener('kp-mic-status', onMicStatus);
+
     const close = () => {
       if (!ctrl.active) return;
       ctrl.active = false;
+      stopInterruptWatch();
+      window.removeEventListener('kp-voice-control', onExternalControl);
+      window.removeEventListener('kp-mic-status', onMicStatus);
       ctrl.rec && ctrl.rec.abort();
       ctrl.speaker && ctrl.speaker.stop();
       stopTalking();
+      pip && pip.destroy();
       overlay.remove();
+      if (shell) shell.inert = false;
+      if (prevFocus && typeof prevFocus.focus === 'function') prevFocus.focus();
       keep();
       voiceOpen = false;
+      notifyAndroidState('idle');
       KPVoice.resumeWake();
     };
-    const overlay = h('div', { class: 'voice-overlay', role: 'dialog', 'aria-label': 'Voice conversation' },
-      h('button', { class: 'btn ghost icon voice-close', 'aria-label': 'End voice conversation', onclick: close }, icon('x')),
-      h('div', { class: 'voice-model' }, (state.models.find((m) => m.id === currentModelId()) || state.models[0]).name),
-      orb, statusEl, youEl, replyEl,
-      h('div', { class: 'voice-hint' }, 'Tap the circle to interrupt. Say “goodbye” or tap ✕ to finish.'));
+    const overlay = h('div', { class: 'voice-overlay', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Voice conversation' },
+      h('button', { class: 'btn ghost icon voice-close', type: 'button', 'aria-label': 'End voice conversation', onclick: close }, icon('x')),
+      modelEl, routeEl, orb, statusEl, modeBar, youEl, replyEl,
+      h('div', { class: 'voice-hint' }, 'Tap to interrupt. Try “whisper mode”, “ask everyone about…”, “debate…”, “what time is it”, or “goodbye”.'));
     document.body.append(overlay);
-    const setMode = (mode, text) => { overlay.dataset.mode = mode; statusEl.textContent = text; };
-    orb.addEventListener('click', () => {
+    orb.focus();
+
+    const setMode = (mode, text) => {
+      overlay.dataset.mode = mode;
+      statusEl.textContent = text;
+      if (pip) pip.setMood(mode === 'idle' ? 'sleeping' : mode);
+      notifyAndroidState(mode);
+    };
+    const interruptNow = () => {
       if (overlay.dataset.mode === 'speaking' || overlay.dataset.mode === 'thinking') {
         ctrl.interrupt = true;
         ctrl.speaker && ctrl.speaker.stop();
         stopTalking();
       } else if (overlay.dataset.mode === 'listening') {
-        ctrl.rec && ctrl.rec.abort(); // finish now
+        ctrl.rec && ctrl.rec.abort();
       }
-    });
-    const opts = { rate: Number(voicePref('rate', 1)), voice: voicePref('voice', '') };
-    let quietTurns = 0;
-    KPVoice.chime(true);
+    };
+    orb.addEventListener('click', interruptNow);
+
+    const speakOpts = () => ({ rate: Number(voicePref('rate', 1)), voice: voicePref('voice', ''), replyMode: KPVoice.replyMode() });
+    const speakText = async (msg, who = '') => {
+      replyEl.textContent = msg;
+      if (!KPVoice.shouldSpeak()) {
+        setMode('happy', 'Done');
+        await sleep(1200);
+        return;
+      }
+      setMode('speaking', 'Speaking…');
+      if (who) KPVoice.cue('ok', who);
+      stopInterruptWatch = KPVoice.watchInterrupt(interruptNow);
+      try { await KPVoice.speak(msg, speakOpts()); } finally { stopInterruptWatch(); stopInterruptWatch = () => {}; }
+    };
+
+    const langCode = () => (window.KPI18N && KPI18N.lang === 'es' ? 'es' : 'en');
+    const modelForTarget = (target) => {
+      if (target === 'local') return (chatModels()[0] || {}).id || '';
+      if (target.startsWith('assistant:')) {
+        const a = state.assistants.find((x) => 'assistant:' + x.id === target);
+        return (a && a.model) || (chatModels()[0] || {}).id || '';
+      }
+      const p = (state.cloud?.providers || []).find((x) => x.id === target && x.ready);
+      if (p) return 'cloud:' + p.id + ':' + p.model;
+      return '';
+    };
+
+    let quietTurns = 0, lastQuestion = '', lastReply = '', pendingTarget = '', lastRoundtable = null;
+    KPVoice.cue('wake');
     try {
       while (ctrl.active) {
         ctrl.interrupt = false;
-        setMode('listening', 'Listening…');
+        ctrl.skipSpeaker = false;
+        skipBtn.style.display = 'none';
+        setMode('listening', pendingTarget ? tr('Listening for {0}…', pendingTarget) : 'Listening…');
         ctrl.rec = new AbortController();
-        const wav = await KPVoice.record({ signal: ctrl.rec.signal, waitSeconds: 7, onLevel: (l) => orb.style.setProperty('--lvl', l.toFixed(2)) });
-        orb.style.setProperty('--lvl', 0);
+        const wav = await KPVoice.record({ signal: ctrl.rec.signal, waitSeconds: 8, onLevel: setLevel });
+        setLevel(0);
         if (!ctrl.active) break;
         if (!wav) {
-          if (++quietTurns >= 1) { setMode('idle', 'I didn’t hear anything, so I stopped listening.'); await sleep(1400); break; }
+          if (++quietTurns >= 1) { setMode('sleeping', 'I didn’t hear anything, so I stopped listening.'); await sleep(1300); break; }
           continue;
         }
         quietTurns = 0;
         setMode('thinking', 'Got it…');
         const text = await KPVoice.transcribe(wav);
         if (!ctrl.active) break;
-        if (!text) { setMode('idle', 'Sorry, I didn’t catch that.'); await KPVoice.speak('Sorry, I didn’t catch that.', opts); continue; }
+        if (!text) {
+          setMode('trouble', 'Sorry, I didn’t catch that.');
+          KPVoice.cue('err');
+          await speakText('Sorry, I didn’t catch that.');
+          continue;
+        }
         youEl.textContent = text;
         replyEl.textContent = '';
-        if (/^(stop|goodbye|good bye|bye|that'?s all|never ?mind|ha det|takk,? det var alt)\b/i.test(text.replace(/[.!?,]+$/, ''))) {
-          setMode('speaking', 'Talk soon!');
-          await KPVoice.speak('Talk soon!', opts);
+
+        let cmd = window.KPCommands
+          ? KPCommands.route(text, { lastQuestion, lang: langCode(), assistants: state.assistants })
+          : { kind: 'question', text };
+
+        // Two-step activation ("Ask Claude" -> next utterance is the question for Claude).
+        if (pendingTarget && cmd.kind === 'question') {
+          cmd = { kind: 'ask', target: pendingTarget, question: text };
+          pendingTarget = '';
+        } else if (cmd.kind !== 'ask') {
+          pendingTarget = '';
+        }
+
+        if (cmd.kind === 'stopListening') {
+          await speakText(cmd.lang === 'es' ? '¡Hasta pronto!' : 'Talk soon!');
           break;
         }
+        if (cmd.kind === 'time' || cmd.kind === 'date') {
+          const ans = KPCommands.localTimeDate(cmd.kind, cmd.lang || langCode());
+          routeEl.textContent = tr('Answered locally on this device');
+          lastReply = ans;
+          await speakText(ans, 'local');
+          continue;
+        }
+        if (cmd.kind === 'speakMode') {
+          KPVoice.setReplyMode(cmd.mode);
+          drawModes();
+          const labels = { normal: 'Normal voice mode.', whisper: 'Whisper mode.', silent: 'Text-only mode.' };
+          await speakText(labels[cmd.mode] || 'Updated.', 'local');
+          continue;
+        }
+        if (cmd.kind === 'newConversation') {
+          state.chat = null;
+          lastQuestion = '';
+          routeEl.textContent = tr('Started a fresh conversation');
+          await speakText(cmd.lang === 'es' ? 'Empezamos una conversación nueva.' : 'Starting a new conversation.', 'local');
+          continue;
+        }
+        if (cmd.kind === 'repeat') {
+          if (lastReply) await speakText(lastReply);
+          else await speakText('There is nothing to repeat yet.');
+          continue;
+        }
+        if (cmd.kind === 'compare') {
+          if (!lastRoundtable || lastRoundtable.answers.length < 2) {
+            await speakText('Ask everyone a question first so there are answers to compare.');
+            continue;
+          }
+          setMode('thinking', 'Comparing answers…');
+          routeEl.textContent = tr('Comparing {0} answers', lastRoundtable.answers.length);
+          try {
+            const cmp = await api('POST', '/api/roundtable/compare', {
+              question: lastRoundtable.question,
+              judge: lastRoundtable.answers[0].id,
+              answers: lastRoundtable.answers.map((a) => ({ name: a.label, text: a.text })),
+            });
+            lastReply = cmp.text;
+            await speakText(cmp.text, 'local');
+          } catch (e) {
+            setMode('trouble', e.message);
+            KPVoice.cue('err');
+            await speakText(e.message);
+          }
+          continue;
+        }
+
+        const runVoiceRoundtable = async (question) => {
+          lastQuestion = question;
+          setMode('thinking', 'Asking everyone…');
+          routeEl.textContent = tr('AI Roundtable · answering in arrival order');
+          skipBtn.style.display = '';
+          const queue = [];
+          let doneAll = false, wakeQueue = null;
+          const pushQ = (item) => { queue.push(item); if (wakeQueue) { const w = wakeQueue; wakeQueue = null; w(); } };
+          const finished = [];
+          ctrl.streamCtrl = new AbortController();
+          const fetchDone = roundtable.postSSE('/api/roundtable', {
+            question, voice: true, whisper: KPVoice.replyMode() === 'whisper',
+          }, (ev) => {
+            if (ev.type === 'answer') { finished.push(ev); pushQ(ev); }
+            else if (ev.type === 'error') { pushQ(ev); }
+          }, ctrl.streamCtrl.signal).catch((e) => {
+            if (e.name !== 'AbortError') pushQ({ type: 'error', label: 'Roundtable', text: e.message });
+          }).finally(() => { doneAll = true; pushQ(null); });
+
+          let combined = '';
+          while (ctrl.active && !ctrl.interrupt) {
+            if (!queue.length) {
+              if (doneAll) break;
+              await new Promise((r) => { wakeQueue = r; });
+              continue;
+            }
+            const ev = queue.shift();
+            if (!ev) break;
+            ctrl.skipSpeaker = false;
+            const line = ev.type === 'answer' ? `${ev.label} says: ${ev.text}` : `${ev.label}: ${ev.text}`;
+            combined += (combined ? '\n\n' : '') + line;
+            replyEl.textContent = combined;
+            if (KPVoice.shouldSpeak()) {
+              setMode('speaking', ev.label);
+              stopInterruptWatch = KPVoice.watchInterrupt(interruptNow);
+              try { await KPVoice.speak(line, speakOpts()); } finally { stopInterruptWatch(); stopInterruptWatch = () => {}; }
+            }
+          }
+          await fetchDone;
+          skipBtn.style.display = 'none';
+          ctrl.streamCtrl = null;
+          lastRoundtable = { question, answers: finished };
+          lastReply = combined;
+          loadCloud();
+        };
+
+        if (cmd.kind === 'askEveryone') {
+          await runVoiceRoundtable(cmd.question);
+          continue;
+        }
+        if (cmd.kind === 'debate') {
+          setMode('thinking', 'Starting debate…');
+          routeEl.textContent = tr('Debate: {0}', cmd.topic);
+          skipBtn.style.display = '';
+          const queue = [];
+          let doneAll = false, wakeQueue = null;
+          const pushQ = (item) => { queue.push(item); if (wakeQueue) { const w = wakeQueue; wakeQueue = null; w(); } };
+          ctrl.streamCtrl = new AbortController();
+          const fetchDone = roundtable.postSSE('/api/debate', {
+            topic: cmd.topic, rounds: 1, tokenCap: 15000,
+          }, (ev) => {
+            if (ev.type === 'turn' || ev.type === 'summary' || ev.type === 'error' || ev.type === 'stopped') pushQ(ev);
+          }, ctrl.streamCtrl.signal).catch((e) => {
+            if (e.name !== 'AbortError') pushQ({ type: 'error', label: 'Debate', text: e.message });
+          }).finally(() => { doneAll = true; pushQ(null); });
+
+          let transcript = '';
+          while (ctrl.active && !ctrl.interrupt) {
+            if (!queue.length) {
+              if (doneAll) break;
+              await new Promise((r) => { wakeQueue = r; });
+              continue;
+            }
+            const ev = queue.shift();
+            if (!ev) break;
+            const prefix = ev.type === 'summary' ? 'Summary: ' : ev.type === 'turn' ? `${ev.label} (${ev.side}): ` : '';
+            const line = prefix + (ev.text || '');
+            transcript += (transcript ? '\n\n' : '') + line;
+            replyEl.textContent = transcript;
+            if (KPVoice.shouldSpeak()) {
+              setMode('speaking', ev.type === 'summary' ? 'Summary' : ev.label || 'Debate');
+              stopInterruptWatch = KPVoice.watchInterrupt(interruptNow);
+              try { await KPVoice.speak(line, speakOpts()); } finally { stopInterruptWatch(); stopInterruptWatch = () => {}; }
+            }
+          }
+          await fetchDone;
+          skipBtn.style.display = 'none';
+          ctrl.streamCtrl = null;
+          lastReply = transcript;
+          loadCloud();
+          continue;
+        }
+
+        // Determine target model (direct "ask X" vs smart routing via /api/cloud/route).
+        let askText = text;
+        let chosenModel = currentModelId();
+        let cueWho = 'local';
+        if (cmd.kind === 'ask') {
+          if (!cmd.question) {
+            pendingTarget = cmd.target;
+            setMode('wake', tr('Listening for {0}…', cmd.target));
+            KPVoice.cue('wake', cmd.target);
+            continue;
+          }
+          askText = cmd.question;
+          if (state.cloud?.privateMode && ['claude', 'chatgpt', 'gemini'].includes(cmd.target)) {
+            setMode('trouble', 'Private mode is on.');
+            KPVoice.cue('err');
+            await speakText('Private mode is on, so cloud providers are blocked.');
+            continue;
+          }
+          const m = modelForTarget(cmd.target);
+          if (!m) {
+            setMode('trouble', 'Not set up');
+            KPVoice.cue('err');
+            await speakText(tr('{0} is not set up yet. Configure it in Settings.', cmd.target));
+            continue;
+          }
+          chosenModel = m;
+          cueWho = cmd.target;
+          routeEl.textContent = tr('Asked directly: {0}', (findModel(chosenModel) || { name: cmd.target }).name);
+        } else {
+          // Smart explainable route (handles "privately", "compare answers", preferred route, budget fallback).
+          const rt = await api('POST', '/api/cloud/route', { question: askText }).catch(() => null);
+          if (rt) {
+            if (rt.kind === 'nobody') {
+              setMode('trouble', rt.reason);
+              KPVoice.cue('err');
+              await speakText(rt.reason);
+              continue;
+            }
+            if (rt.kind === 'everyone') {
+              await runVoiceRoundtable(askText);
+              continue;
+            }
+            if (rt.kind === 'cloud' && rt.target) {
+              const cm = modelForTarget(rt.target);
+              if (cm) { chosenModel = cm; cueWho = rt.target; }
+            } else if (rt.kind === 'local') {
+              chosenModel = (chatModels()[0] || {}).id || chosenModel;
+              cueWho = 'local';
+            }
+            routeEl.textContent = rt.label + ' · ' + rt.reason;
+            if (rt.fallback && KPVoice.shouldSpeak()) {
+              await KPVoice.speak(tr('Falling back to local CoffeeTalk: {0}.', rt.reason), speakOpts());
+            }
+          }
+        }
+
+        lastQuestion = askText;
+        modelEl.textContent = (findModel(chosenModel) || { name: chosenModel }).name;
         if (!state.chat) {
           const c = await startChat('', [], { noSend: true });
           if (!c) break;
         }
         setMode('thinking', 'Thinking…');
-        const sp = (ctrl.speaker = KPVoice.speaker(opts));
+        const sp = (ctrl.speaker = KPVoice.speaker(speakOpts()));
         ctrl.chatId = state.chat.id;
-        await sendMessage(text, [], false, {
+        let fullReply = '';
+        let startedSpeaking = false;
+        await sendMessage(askText, [], false, {
           voice: true,
-          onDelta: (t) => { replyEl.textContent += t; if (!ctrl.interrupt) { setMode('speaking', 'Speaking…'); sp.push(t); } },
-          onError: (msg) => { replyEl.textContent = msg; },
+          whisper: KPVoice.replyMode() === 'whisper',
+          model: chosenModel,
+          onDelta: (t) => {
+            fullReply += t;
+            replyEl.textContent = fullReply;
+            if (!ctrl.interrupt) {
+              if (!startedSpeaking) {
+                startedSpeaking = true;
+                KPVoice.cue('ok', cueWho);
+                if (KPVoice.shouldSpeak()) {
+                  setMode('speaking', 'Speaking…');
+                  stopInterruptWatch = KPVoice.watchInterrupt(interruptNow);
+                }
+              }
+              sp.push(t);
+            }
+          },
+          onError: (msg) => { replyEl.textContent = msg; setMode('trouble', 'Problem'); KPVoice.cue('err'); },
         });
-        if (!ctrl.interrupt) await sp.finish();
+        try {
+          if (!ctrl.interrupt) await sp.finish();
+        } finally {
+          stopInterruptWatch();
+          stopInterruptWatch = () => {};
+        }
         ctrl.speaker = null;
+        if (fullReply) {
+          lastReply = fullReply;
+          if (!ctrl.interrupt) { setMode('happy', 'Ready'); await sleep(400); }
+        }
+        loadCloud();
       }
     } catch (e) {
       toast(e.message, 'err');
@@ -3136,17 +3528,23 @@
     }
   }
 
-  // "Hey CoffeeTalk": listens on this device while CoffeeTalk is open (and, on Windows, in the tray).
+  // "Hey CoffeeTalk": listens on this device while CoffeeTalk is open (and, on Windows, in the tray, or on Android with background listening).
   async function startWakeWord() {
     if (!window.KPVoice) return;
     KPVoice.stopWake();
     drawWakeChip();
-    if (voicePref('wake', '0') !== '1' || !KPVoice.canTalk()) return;
+    if (voicePref('wake', '0') !== '1' || !KPVoice.canTalk()) {
+      try { window.KaffepratApp?.setBackgroundListening?.(false); } catch (_) { /* ignore */ }
+      return;
+    }
     try {
       await KPVoice.startWake(async () => {
         if (window.kaffepratShow) { try { window.kaffepratShow(); } catch (_) { /* ignore */ } }
         if (!voiceOpen) voiceMode();
       }, Number(voicePref('sensitivity', 0.5)));
+      if (localStorage.getItem('kp_bgListen') === '1') {
+        try { window.KaffepratApp?.setBackgroundListening?.(true); } catch (_) { /* ignore */ }
+      }
     } catch (e) {
       KPVoice.wakeState.error = e.message;
       toast('“Hey CoffeeTalk” couldn’t start: ' + e.message, 'err');
@@ -3175,6 +3573,54 @@
       const meter = h('div', { class: 'progress' }, h('i', { style: { width: '0%' } }));
       const rate = h('input', { type: 'range', min: '0.6', max: '1.6', step: '0.1', value: voicePref('rate', 1), style: { width: '100%' } });
       rate.addEventListener('change', () => setVoicePref('rate', rate.value));
+      const replyModeSel = h('select', { class: 'input' },
+        h('option', { value: 'normal' }, 'Out loud'),
+        h('option', { value: 'whisper' }, 'Whisper (quiet + one short sentence)'),
+        h('option', { value: 'headphones' }, 'Headphones only'),
+        h('option', { value: 'silent' }, 'On screen only (silent)'));
+      replyModeSel.value = KPVoice.replyMode();
+      replyModeSel.addEventListener('change', () => KPVoice.setReplyMode(replyModeSel.value));
+
+      const visualSel = h('select', { class: 'input' },
+        h('option', { value: 'pip' }, 'Pip companion (expressive moods)'),
+        h('option', { value: 'orb' }, 'Classic atomic orb'));
+      visualSel.value = voicePref('visual', 'pip');
+      visualSel.addEventListener('change', () => setVoicePref('visual', visualSel.value));
+
+      const stillPip = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_stillPip') === '1' });
+      stillPip.addEventListener('change', () => localStorage.setItem('kp_stillPip', stillPip.checked ? '1' : '0'));
+
+      const interruptOn = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_voiceInterrupt') === '1' });
+      interruptOn.addEventListener('change', () => localStorage.setItem('kp_voiceInterrupt', interruptOn.checked ? '1' : '0'));
+
+      // Android-only background listening, Bluetooth headset mic, battery silence gate, & battery optimization controls.
+      let androidControls = null;
+      const appBridge = window.KaffepratApp;
+      if (appBridge && typeof appBridge.setBackgroundListening === 'function') {
+        const bgListen = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_bgListen') === '1' });
+        bgListen.addEventListener('change', () => {
+          localStorage.setItem('kp_bgListen', bgListen.checked ? '1' : '0');
+          appBridge.setBackgroundListening(bgListen.checked);
+        });
+        const btMic = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_headsetMic') === '1' });
+        btMic.addEventListener('change', () => {
+          localStorage.setItem('kp_headsetMic', btMic.checked ? '1' : '0');
+          appBridge.setHeadsetMic?.(btMic.checked);
+        });
+        const batGate = h('input', { type: 'checkbox', checked: localStorage.getItem('kp_batteryGate') === '1' });
+        batGate.addEventListener('change', () => {
+          localStorage.setItem('kp_batteryGate', batGate.checked ? '1' : '0');
+          appBridge.setBatteryGate?.(batGate.checked);
+        });
+        const ignoringOpt = typeof appBridge.isIgnoringBatteryOptimizations === 'function' ? !!appBridge.isIgnoringBatteryOptimizations() : true;
+        androidControls = h('div', { style: { marginTop: '.7rem', paddingTop: '.7rem', borderTop: '1px solid var(--line)' } },
+          h('label', { class: 'switch', style: { marginBottom: '.35rem' } }, bgListen, 'Keep listening in the background (notification, tile & widget)'),
+          h('label', { class: 'switch', style: { marginBottom: '.35rem' } }, btMic, 'Use Bluetooth headset microphone when connected'),
+          h('label', { class: 'switch', style: { marginBottom: '.35rem' } }, batGate, 'Save battery by skipping silence'),
+          !ignoringOpt ? h('p', { class: 'hint' }, 'Android battery optimization may pause background listening. ',
+            h('button', { type: 'button', class: 'btn small', onclick: () => appBridge.openBatterySettings?.() }, 'Open battery settings')) : null);
+      }
+
       const voiceSel = h('select', { class: 'input' }, h('option', { value: '' }, 'Device default'));
       const fill = () => { voiceSel.replaceChildren(h('option', { value: '' }, 'Device default'), ...KPVoice.voices().map((v) => h('option', { value: v.name }, v.name + ' (' + v.lang + ')'))); voiceSel.value = voicePref('voice', ''); };
       fill();
@@ -3196,7 +3642,7 @@
           h('label', { class: 'switch', style: { marginBottom: '.3rem' } }, useNatural, 'Natural voice for replies'),
           useNatural.checked ? field('Natural voice', pick, 'Read on the CoffeeTalk computer. A reply in another language gets a voice for that language when one is downloaded.') : null);
       }
-      const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while CoffeeTalk runs, even with the window closed to the tray.' : 'Listens while the CoffeeTalk app is open on screen.';
+      const where = /KaffepratDesktop|Windows/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent) ? 'Keeps listening while CoffeeTalk runs, even with the window closed to the tray.' : 'Listens while CoffeeTalk is open (or in the background when enabled below on Android).';
       kids.push(h('div', { class: 'card' },
         h('h3', {}, 'On this device'),
         !KPVoice.canTalk() ? h('p', { class: 'callout' }, 'This page can’t use the microphone (browsers allow it only on https or on the CoffeeTalk computer). The Windows and Android apps can.') : null,
@@ -3204,11 +3650,17 @@
         h('p', { class: 'hint' }, tr(where) + ' ' + tr('The wake word is detected on this device; nothing is sent anywhere until it hears you.')),
         field('Wake word sensitivity', sens, 'Slide right if it misses you, left if it wakes up by mistake.'),
         KPVoice.wakeState.listening ? field('Live wake-word meter (say “Hey CoffeeTalk”)', meter) : null,
+        field('Reply mode', replyModeSel, 'Whisper mode lowers volume and asks for a single short sentence. You can also say “whisper mode” or “text only” while talking.'),
+        field('Voice companion', visualSel),
+        h('label', { class: 'switch', style: { marginBottom: '.35rem' } }, stillPip, 'Keep Pip still (reduce motion)'),
+        h('label', { class: 'switch', style: { marginBottom: '.35rem' } }, interruptOn, 'Interrupt replies by voice (headphones only)'),
+        h('p', { class: 'hint', style: { marginTop: 0 } }, 'Works only with headphones connected — speaker playback drowns out voice interruption.'),
         field('Speaking speed', rate),
         naturalPicker,
         !KPVoice.naturalOn() ? (window.speechSynthesis && !window.KaffepratApp ? field('Device voice for replies', voiceSel) : h('p', { class: 'hint' }, 'Replies use your phone’s text-to-speech voice (change it in Android settings).')) : null,
-        h('div', { class: 'row' },
-          h('button', { class: 'btn', onclick: () => KPVoice.speak(tr('Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.'), { rate: Number(rate.value), voice: voiceSel.value }) }, '🔊 Test voice'),
+        androidControls,
+        h('div', { class: 'row', style: { marginTop: '.6rem' } },
+          h('button', { class: 'btn', onclick: () => KPVoice.speak(tr('Hi! This is how CoffeeTalk sounds. Good morning, Saint Paul.'), { rate: Number(rate.value), voice: voiceSel.value, force: true }) }, '🔊 Test voice'),
           h('button', { class: 'btn primary', onclick: () => voiceMode() }, icon('wave'), 'Start a voice chat'))));
       if (KPVoice.wakeState.listening) {
         clearInterval(box._meter);
@@ -4729,6 +5181,7 @@
       h('p', { class: 'hint', style: { marginTop: 0 } }, 'Ideas on the New chat page. Pick what they say, how many there are, and when they change. Your choices follow you to your other devices.'),
       h('button', { class: 'btn', onclick: () => cardsDialog() }, icon('edit'), 'Customize the cards'))));
     part('Memory', 'memory-box', drawMemory);
+    part('Cloud providers & privacy', 'cloud-box', async () => { const b = $('#cloud-box'); if (b) await roundtable.drawCloudSettings(b); });
     part('Backup and import', 'backup-box', drawBackup);
     if (window.KPVoice) part('Voice', 'voice-slot', async () => { const b = await voiceSettings(); $('#voice-slot')?.replaceChildren(b); });
     else kids.push(settingsPart('Voice', h('p', {}, 'Voice isn’t available in this browser.')));
@@ -5787,6 +6240,39 @@
 
   // Listening to documents: the Listen page, the player and the headphones buttons (listen.js).
   const listen = KPListen.start({ h, icon, tr, api, safe, toast, dialog, confirmDialog, promptDialog, page, sectionTitle, field, state, readPDF, readDocument, saveLink, fmtBytes, DOC_TYPES, loadSpeech });
+
+  // AI Roundtable, Structured Debates, and Cloud providers & privacy settings (roundtable.js).
+  const roundtable = KPRoundtable({
+    h, $, api, tr, icon, field, page, sectionTitle, toast, safe, state, renderMD, copyText, startChat, clientId,
+    onCloudChanged: () => { drawModelState(); renderChatList(); },
+  });
+
+  // Sync saved Android audio preferences once the bridge is available.
+  if (window.KaffepratApp) {
+    try {
+      window.KaffepratApp.setHeadsetMic?.(localStorage.getItem('kp_headsetMic') === '1');
+      window.KaffepratApp.setBatteryGate?.(localStorage.getItem('kp_batteryGate') === '1');
+    } catch (_) { /* older app */ }
+  }
+
+  // Handle Start / Pause / Resume / Stop from the Android Quick Settings tile, home widget, or notification.
+  window.addEventListener('kp-voice-control', (e) => {
+    const act = e?.detail?.action;
+    if (act === 'start') {
+      if (voicePref('wake', '0') !== '1') setVoicePref('wake', '1');
+      startWakeWord();
+      if (!voiceOpen) voiceMode();
+    } else if (act === 'pause') {
+      KPVoice.pauseWake();
+      drawWakeChip();
+    } else if (act === 'resume') {
+      KPVoice.resumeWake();
+      drawWakeChip();
+    } else if (act === 'stop' && !voiceOpen) {
+      setVoicePref('wake', '0');
+      startWakeWord();
+    }
+  });
 
   // The Android app calls this after you allow the microphone.
   window.kaffepratMicGranted = () => { startWakeWord(); };

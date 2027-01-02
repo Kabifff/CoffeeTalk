@@ -14,6 +14,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PowerManager
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
@@ -153,6 +155,9 @@ class MainActivity : ComponentActivity() {
         // Only the first time: a link's code works once, and the screen can be made again later.
         if (savedInstanceState == null) handleShare(intent)
         if (savedInstanceState != null || !handleLink(intent)) openLast()
+        if (savedInstanceState == null && intent?.action == StartListeningActivity.ACTION_START_VOICE) {
+            onVoiceServiceControl("start")
+        }
     }
 
     /** Opens the last computer used (or this phone), or the start screen to pick one. */
@@ -170,12 +175,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        voice.pause() // Android doesn't allow the microphone in the background
+        // Keep the microphone open in the background only when the foreground listening service is active.
+        if (!VoiceListeningService.running || VoiceListeningService.paused) voice.pause()
     }
 
     override fun onResume() {
         super.onResume()
-        voice.resume()
+        if (!VoiceListeningService.paused) voice.resume()
         // Back from another app: the page reconnects and catches up on anything the computer did
         // meanwhile, like finishing a reply (Android doesn't always tell the page itself).
         web.evaluateJavascript("window.kaffepratResumed && kaffepratResumed()", null)
@@ -189,8 +195,19 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         web.evaluateJavascript("window.kaffepratPaused && kaffepratPaused()", null)
-        // A quiet update would kill the process in the middle of a reply or a document being read.
-        if (!replying && !ListenService.playing) Updater.onAppHidden(this)
+        // A quiet update would kill the process in the middle of a reply, listening, or audio playback.
+        if (!replying && !ListenService.playing && !VoiceListeningService.running) Updater.onAppHidden(this)
+    }
+
+    /** Handles Start / Pause / Resume / Skip / Cancel / Stop from the notification, Quick Settings tile, or widget. */
+    fun onVoiceServiceControl(action: String) = runOnUiThread {
+        if (isDestroyed) return@runOnUiThread
+        when (action) {
+            "pause" -> voice.pause()
+            "resume" -> voice.resume()
+            "stop" -> voice.stop()
+        }
+        web.evaluateJavascript("window.KPVoice && KPVoice._onVoiceControl(${JSONObject.quote(action)})", null)
     }
 
     /** Saves a file the page offers (a backup, an exported chat) in Downloads, signed in like the page. */
@@ -251,7 +268,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (current === this || current == null) ListenService.update(this, null)
+        if (current === this || current == null) {
+            ListenService.update(this, null)
+            VoiceListeningService.stop(this)
+        }
         if (current === this) current = null
         setReplyActive(false)
         voice.close()
@@ -263,17 +283,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == Updater.ACTION_INSTALL) installUpdate()
+        if (intent.action == StartListeningActivity.ACTION_START_VOICE) onVoiceServiceControl("start")
         if (handleShare(intent) && currentUrl.startsWith(startUrl)) openLast()
         handleLink(intent)
     }
 
-    // ---- the Share menu: see Shares.kt ----
+    // ---- the Share menu and text selection: see Shares.kt ----
 
-    /** Something sent from another app's Share menu: read it, then hand it to the page. */
+    /** Something sent from another app's Share or text-selection menu: read it, then hand it to the page. */
     private fun handleShare(intent: Intent?): Boolean {
         // Opened again from the recent apps list, Android repeats the old share.
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return false
-        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return false
+        if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE && intent.action != Intent.ACTION_PROCESS_TEXT) return false
         val sent = Shares.read(this, intent)
         if (sent == null) {
             Toast.makeText(this, "CoffeeTalk can't use what was shared.", Toast.LENGTH_LONG).show()
@@ -593,7 +614,52 @@ class MainActivity : ComponentActivity() {
 
         @JavascriptInterface fun speak(text: String, id: String, rate: Float) { if (trusted()) voice.speak(text, id, rate) }
 
+        @JavascriptInterface fun speakWithVolume(text: String, id: String, rate: Float, volume: Float) {
+            if (trusted()) voice.speak(text, id, rate, volume)
+        }
+
         @JavascriptInterface fun stopSpeaking() = voice.stopSpeaking()
+
+        @JavascriptInterface fun headphonesConnected(): Boolean = trusted() && voice.headphonesConnected()
+
+        @JavascriptInterface fun setHeadsetMic(on: Boolean) { if (trusted()) voice.setHeadsetMic(on) }
+
+        @JavascriptInterface fun setBatteryGate(on: Boolean) { if (trusted()) voice.setBatteryGate(on) }
+
+        @JavascriptInterface fun setBackgroundListening(on: Boolean) {
+            if (!trusted()) return
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                if (on) {
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        VoiceListeningService.start(this@MainActivity)
+                    } else {
+                        askMic.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                } else {
+                    VoiceListeningService.stop(this@MainActivity)
+                }
+            }
+        }
+
+        @JavascriptInterface fun voiceState(mode: String) {
+            if (!trusted()) return
+            VoiceListeningService.updateStatus(this@MainActivity, mode = mode)
+        }
+
+        @JavascriptInterface fun isIgnoringBatteryOptimizations(): Boolean {
+            if (!trusted()) return true
+            return runCatching {
+                getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+            }.getOrDefault(true)
+        }
+
+        @JavascriptInterface fun openBatterySettings() {
+            if (!trusted()) return
+            runOnUiThread {
+                runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+            }
+        }
 
         @JavascriptInterface fun sendToWatch(name: String, url: String): String {
             if (!allowed()) return "{}"

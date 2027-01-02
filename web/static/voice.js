@@ -351,12 +351,49 @@ window.KPVoice = (() => {
     await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
     return c.state === 'running';
   }
-  function playAudio(buf) {
+  // ---------------------------------------------------------------- reply modes & headphones
+  const MODES = ['normal', 'whisper', 'headphones', 'silent'];
+  let cachedHeadphones = false;
+  function refreshWebHeadphones() {
+    if (native || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+    navigator.mediaDevices.enumerateDevices().then((list) => {
+      cachedHeadphones = list.some((d) => d.kind === 'audiooutput' && /headphone|headset|airpods|buds|earbud|bluetooth|earphone/i.test(d.label || ''));
+    }).catch(() => {});
+  }
+  if (!native && navigator.mediaDevices) {
+    refreshWebHeadphones();
+    try { navigator.mediaDevices.addEventListener('devicechange', refreshWebHeadphones); } catch (_) { /* ignore */ }
+  }
+  function headphonesConnected() {
+    if (window.KaffepratApp && typeof window.KaffepratApp.headphonesConnected === 'function') {
+      try { return !!window.KaffepratApp.headphonesConnected(); } catch (_) { return false; }
+    }
+    return cachedHeadphones;
+  }
+  function replyMode() {
+    const m = localStorage.getItem('kp_replyMode') || 'normal';
+    return MODES.includes(m) ? m : 'normal';
+  }
+  function setReplyMode(m) {
+    if (MODES.includes(m)) localStorage.setItem('kp_replyMode', m);
+  }
+  function shouldSpeak(mode = replyMode()) {
+    if (mode === 'silent') return false;
+    if (mode === 'headphones') return headphonesConnected();
+    return true;
+  }
+  function volumeFor(mode = replyMode()) {
+    return mode === 'whisper' ? 0.3 : 1.0;
+  }
+
+  function playAudio(buf, volume = 1.0) {
     return new Promise((resolve) => {
       const c = audioCtx();
       const src = c.createBufferSource();
+      const gain = c.createGain();
+      gain.gain.value = Math.max(0.05, Math.min(1, Number(volume) || 1));
       src.buffer = buf;
-      src.connect(c.destination);
+      src.connect(gain).connect(c.destination);
       src.onended = () => { if (playing === src) playing = null; resolve(); };
       playing = src;
       src.start();
@@ -366,32 +403,44 @@ window.KPVoice = (() => {
   // prepare starts getting a sentence's audio now and returns a function that plays it, so the
   // next sentence is ready by the time this one ends.
   function prepare(text, opts = {}) {
+    const mode = opts.replyMode || replyMode();
+    if (!opts.force && !shouldSpeak(mode)) return () => Promise.resolve();
+    const vol = opts.volume != null ? opts.volume : volumeFor(mode);
     const say = speakable(text);
     if (!say) return () => Promise.resolve();
-    if (!natural.on || opts.natural === false) return () => deviceSpeak(say, opts);
+    if (!natural.on || opts.natural === false) return () => deviceSpeak(say, { ...opts, volume: vol });
     const got = naturalAudio(say, opts), g = gen;
     got.catch(() => {});
     return () => got.then(async (buf) => {
       if (g !== gen) return null;
-      if (!(await soundAllowed())) return deviceSpeak(say, opts);
-      return playAudio(buf);
+      if (!(await soundAllowed())) return deviceSpeak(say, { ...opts, volume: vol });
+      return playAudio(buf, vol);
     }, (e) => {
       if (g !== gen) return null;
       if (!warned) { warned = true; console.warn('Natural voice unavailable, using the device voice:', e.message); }
-      return deviceSpeak(say, opts);
+      return deviceSpeak(say, { ...opts, volume: vol });
     });
   }
   function speak(text, opts = {}) { return prepare(text, opts)(); }
-  function deviceSpeak(say, { rate = 1, voice = '' } = {}) {
+  function deviceSpeak(say, { rate = 1, voice = '', volume = 1 } = {}) {
     if (!say) return Promise.resolve();
+    const vol = Math.max(0.05, Math.min(1, Number(volume) || 1));
     if (nativeTTS) {
       const id = String(++ttsSeq);
-      return new Promise((resolve) => { ttsWaiters.set(id, resolve); window.KaffepratApp.speak(say, id, rate); });
+      return new Promise((resolve) => {
+        ttsWaiters.set(id, resolve);
+        if (typeof window.KaffepratApp.speakWithVolume === 'function') {
+          window.KaffepratApp.speakWithVolume(say, id, rate, vol);
+        } else {
+          window.KaffepratApp.speak(say, id, rate);
+        }
+      });
     }
     if (!window.speechSynthesis) return Promise.resolve();
     return new Promise((resolve) => {
       const u = new SpeechSynthesisUtterance(say);
       u.rate = rate;
+      u.volume = vol;
       const v = voices().find((x) => x.name === voice);
       if (v) u.voice = v;
       u.onend = u.onerror = () => resolve();
@@ -424,34 +473,86 @@ window.KPVoice = (() => {
     };
   }
 
-  // A short two-note chime when CoffeeTalk starts listening.
-  function chime(up = true) {
+  // Headphone-only voice interruption: listens for the wake phrase while TTS plays on headphones.
+  // Never runs on loudspeaker because playback echo drowns out speech.
+  function watchInterrupt(onInterrupt) {
+    if (localStorage.getItem('kp_voiceInterrupt') !== '1' || !headphonesConnected()) return () => {};
+    let active = true;
+    const prevOnWake = wake.onWake;
+    let off = null;
+    loadWake().then(() => {
+      if (!active) return;
+      wake.raw = new Float32Array(0); wake.melBuf = []; wake.embBuf = []; wake.run = 0;
+      wake.onWake = () => {
+        if (!active) return;
+        active = false;
+        if (off) off();
+        wake.onWake = prevOnWake;
+        onInterrupt && onInterrupt();
+      };
+      off = listen((f) => { if (active) wakeFrame(f); });
+    }).catch(() => {});
+    return () => {
+      active = false;
+      if (off) { off(); off = null; }
+      wake.onWake = prevOnWake;
+    };
+  }
+
+  // Synthesized sound cues (wake chime, per-provider subtle tones, and gentle error cue).
+  const CUE_TONES = {
+    wake:    [660, 990],
+    down:    [880, 587],
+    local:   [587, 784],
+    claude:  [659, 880],
+    chatgpt: [523, 659],
+    gemini:  [698, 1046],
+    err:     [370, 277],
+  };
+  function cue(kind = 'wake', who = '') {
+    const mode = replyMode();
+    if (!shouldSpeak(mode)) return;
+    const notes = CUE_TONES[who] || CUE_TONES[kind] || CUE_TONES.wake;
+    const peak = mode === 'whisper' ? 0.06 : 0.16;
     try {
       const c = new AudioContext();
-      const notes = up ? [660, 990] : [880, 587];
       notes.forEach((f, i) => {
         const o = c.createOscillator(), g = c.createGain();
-        o.frequency.value = f; o.type = 'sine';
-        g.gain.setValueAtTime(0.0001, c.currentTime + i * 0.12);
-        g.gain.exponentialRampToValueAtTime(0.18, c.currentTime + i * 0.12 + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + i * 0.12 + 0.18);
+        o.frequency.value = f; o.type = kind === 'err' ? 'triangle' : 'sine';
+        g.gain.setValueAtTime(0.0001, c.currentTime + i * 0.11);
+        g.gain.exponentialRampToValueAtTime(peak, c.currentTime + i * 0.11 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + i * 0.11 + 0.17);
         o.connect(g).connect(c.destination);
-        o.start(c.currentTime + i * 0.12); o.stop(c.currentTime + i * 0.12 + 0.2);
+        o.start(c.currentTime + i * 0.11); o.stop(c.currentTime + i * 0.11 + 0.19);
       });
-      setTimeout(() => c.close(), 800);
+      setTimeout(() => c.close(), 750);
     } catch (_) { /* ignore */ }
+  }
+  function chime(up = true) { cue(up ? 'wake' : 'down'); }
+
+  const micStatus = { silenced: false, device: '', paused: false, background: false };
+  function onMicStatus(info) {
+    if (!info || typeof info !== 'object') return;
+    Object.assign(micStatus, info);
+    window.dispatchEvent(new CustomEvent('kp-mic-status', { detail: { ...micStatus } }));
+  }
+  function onVoiceControl(action) {
+    window.dispatchEvent(new CustomEvent('kp-voice-control', { detail: { action } }));
   }
 
   return {
     native, micStart, micStop, listen, record, transcribe, toWav,
     startWake, stopWake, pauseWake, resumeWake, wakeState, loadWake,
-    speak, stopSpeaking, speaker, speakable, voices, chime,
+    speak, stopSpeaking, speaker, speakable, voices, chime, cue,
+    replyMode, setReplyMode, shouldSpeak, headphonesConnected, watchInterrupt, micStatus,
     setNatural: (on, voice) => { natural.on = !!on; natural.voice = voice || ''; warned = false; },
     naturalOn: () => natural.on,
     canTalk: () => native || (!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext),
     canSpeak: () => natural.on || nativeTTS || !!window.speechSynthesis,
     // Called by the Android app.
     _onNativeFrame: onNativeFrame,
+    _onMicStatus: onMicStatus,
+    _onVoiceControl: onVoiceControl,
     _ttsDone: (id) => { const r = ttsWaiters.get(String(id)); if (r) { ttsWaiters.delete(String(id)); r(); } },
   };
 })();
