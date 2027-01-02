@@ -1,4 +1,4 @@
-CoffeeTalk is free, private AI chat that runs on your own hardware. No subscriptions, no ads, no usage limits and no accounts with big companies.
+CoffeeTalk is free, private AI chat that runs on your own hardware. No subscriptions, no ads, no telemetry and no usage limits.
 
 This app is the phone side of CoffeeTalk. Use it two ways:
 
@@ -9,20 +9,20 @@ This app is the phone side of CoffeeTalk. Use it two ways:
 
 <b>What it does</b>
 <ul>
-<li>Chat with free AI models, with streaming replies, a "thinking" view for reasoning models, pictures for models that can see, editing, retrying, search and export</li>
+<li>Chat with free local AI models, with streaming replies, a "thinking" view for reasoning models, pictures for models that can see, editing, retrying, search, conversational style presets, persistent Incognito mode, optional auto-deletion of old unpinned chats and Markdown/JSON export</li>
+<li><b>AI Roundtable and Structured Debates:</b> ask several local models, assistants or optional cloud providers the same question side by side, compare their answers for contradictions, or hold multi-round debates ending in a neutral summary</li>
+<li><b>Optional cloud providers with Private mode:</b> stays 100% local by default; optionally connect your own Claude, ChatGPT or Gemini API keys (encrypted with your account key) with monthly question/dollar limits, conversation history limits, smart explainable routing and a one-switch Private mode that blocks all cloud calls</li>
 <li>One-click downloads from a catalog of free models, plus search across Hugging Face for any GGUF model</li>
 <li>Chat about documents (PDF, text, Markdown, code, CSV, Word, OpenDocument, PowerPoint) and keep knowledge bases with cited answers</li>
-<li>Share a web page, photo or document from any app straight into a chat</li>
-<li>Assistants, projects, temporary chats, branching and per-chat reply settings</li>
-<li>Talk to it: say "Hey CoffeeTalk", dictate, or have a spoken back-and-forth, with speech recognition by whisper.cpp on your own devices</li>
+<li>Share a web page, photo or document from any app straight into a chat, or select text anywhere in Android and tap <b>Ask CoffeeTalk</b></li>
+<li><b>Hands-free voice &amp; Pip companion:</b> say "Hey CoffeeTalk" with optional background listening, Quick Settings tile, home screen widget, Bluetooth headset mic, battery-saving silence gate, English and Spanish voice commands, custom spoken names, Whisper/Headphones-only/Silent reply modes, headphone-only voice interruption and live voice diagnostics</li>
 <li>Tools (MCP) that let models search the web, read pages and more, set up on your computer</li>
-<li>Accounts for the whole household: each person sees only their own chats, which are stored encrypted</li>
-<li>In English, Spanish, French, Norwegian and German</li>
+<li>Accounts for the whole household: each person sees only their own chats, stored encrypted, with light/dark themes, dark palettes (Cosmic, Coffee Shop, Radio Shack, Minimal, OLED Black) and five languages (English, Spanish, French, Norwegian and German)</li>
 </ul>
 
 Crash and bug reports are opt-in: the app asks before sending one, and they never include your chats.
 
 <b>About this edition</b>
-The F-Droid edition leaves out what F-Droid doesn't allow: the link to the CoffeeTalk Wear OS watch app (it needs Google Play services) and self-updates (F-Droid delivers updates). Everything else is the same, including the "Hey CoffeeTalk" wake word. The Wear OS watch app isn't on F-Droid, but you can install it from CoffeeTalk's GitHub releases and sign it in on the watch with a link code; it then talks to your computer directly.
+The F-Droid edition leaves out what F-Droid doesn't allow: the link to the CoffeeTalk Wear OS watch app (it needs Google Play services) and self-updates (F-Droid delivers updates). Everything else is the same, including the "Hey CoffeeTalk" wake word, background listening, AI Roundtable and optional cloud providers. The Wear OS watch app isn't on F-Droid, but you can install it from CoffeeTalk's GitHub releases and sign it in on the watch with a link code; it then talks to your computer directly.
 
 CoffeeTalk is free software under the GNU AGPL v3.0 or later.

@@ -5951,9 +5951,10 @@
 
   function aboutCard() {
     return h('div', { class: 'card' },
-      h('p', {}, h('b', {}, 'CoffeeTalk ' + state.status.version), ' — a chat over coffee, on your own computer.'),
-      h('p', {}, 'Free forever. No ads, no subscriptions, no usage limits and no payments of any kind: everything runs on your own hardware. Open source under the ', h('a', { href: 'https://www.gnu.org/licenses/agpl-3.0.html', target: '_blank', rel: 'noopener' }, 'GNU AGPL-3.0'), '.'),
-      h('p', {}, 'Powered by ', h('a', { href: 'https://github.com/ggml-org/llama.cpp', target: '_blank', rel: 'noopener' }, 'llama.cpp'), '. Models come from their makers via Hugging Face, each under its own license.'),
+      h('p', {}, h('b', {}, 'CoffeeTalk ' + state.status.version), ' — a chat over coffee, on your own hardware.'),
+      h('p', {}, 'Free forever. No ads, no subscriptions, no telemetry and no usage limits: local AI models, voice recognition, natural voices, knowledge bases, meeting notes and encrypted household accounts all run on your own devices. Open source under the ', h('a', { href: 'https://www.gnu.org/licenses/agpl-3.0.html', target: '_blank', rel: 'noopener' }, 'GNU AGPL-3.0'), '.'),
+      h('p', {}, 'Includes ', h('a', { href: '#/roundtable' }, 'AI Roundtable and Structured Debates'), ', hands-free voice with the Pip companion (English & Spanish commands, Whisper/Headphones-only/Silent reply modes, and live diagnostics), dark theme palettes, and optional bring-your-own-key Claude, ChatGPT and Gemini providers with Private mode, context limits and monthly spending caps.'),
+      h('p', {}, 'Powered by ', h('a', { href: 'https://github.com/ggml-org/llama.cpp', target: '_blank', rel: 'noopener' }, 'llama.cpp'), ', ', h('a', { href: 'https://github.com/ggml-org/whisper.cpp', target: '_blank', rel: 'noopener' }, 'whisper.cpp'), ' and Piper. Models come from their makers via Hugging Face, each under its own license.'),
       h('p', { style: { margin: 0 } }, h('a', { href: 'https://github.com/Kabifff/CoffeeTalk', target: '_blank', rel: 'noopener' }, 'Source code on GitHub'), ' · Made in Saint Paul, Minnesota'));
   }
 
