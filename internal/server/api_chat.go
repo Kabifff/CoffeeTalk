@@ -24,6 +24,7 @@ import (
 )
 
 func (s *Server) handleListChats(w http.ResponseWriter, r *http.Request, u *store.User) {
+	s.maybePruneChats(u)
 	list, err := s.St.ListChats(u.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -344,6 +345,74 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request, u *store.U
 	_, _ = w.Write([]byte(b.String()))
 }
 
+// handleExportAll exports all non-temporary chats (or only search matches when ?q= is provided)
+// as a single plain-text Markdown file.
+func (s *Server) handleExportAll(w http.ResponseWriter, r *http.Request, u *store.User) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	var chats []store.Chat
+	if q != "" {
+		hits, err := s.St.Search(u.ID, q)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for _, h := range hits {
+			if c, err := s.St.GetChat(u.ID, h.ChatID); err == nil && !c.Locked {
+				chats = append(chats, *c)
+			}
+		}
+	} else {
+		list, err := s.St.ListChats(u.ID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		for _, c := range list {
+			if !c.Locked {
+				chats = append(chats, c)
+			}
+		}
+	}
+	var b strings.Builder
+	b.WriteString("# CoffeeTalk Conversations\n\n")
+	fmt.Fprintf(&b, "_Exported %s", time.Now().Format("2006-01-02 15:04"))
+	if q != "" {
+		fmt.Fprintf(&b, " · matching %q", q)
+	}
+	fmt.Fprintf(&b, " (%d chats)_\n\n", len(chats))
+	for _, c := range chats {
+		saved, err := s.savedChat(&c, u.ID)
+		if err != nil {
+			continue
+		}
+		fmt.Fprintf(&b, "## %s\n\n", c.Title)
+		for _, m := range saved.Messages {
+			who := "You"
+			if m.Role == "assistant" {
+				who = "Assistant"
+				if m.Model != "" {
+					who += " (" + m.Model + ")"
+				}
+			} else if m.Author != "" {
+				who = m.Author
+			}
+			text := m.Content
+			if text == "" && len(m.Images) > 0 {
+				text = "(a picture)"
+			}
+			fmt.Fprintf(&b, "**%s** — %s\n\n%s\n\n", who, time.Unix(m.CreatedAt, 0).Format("2006-01-02 15:04"), text)
+		}
+		b.WriteString("---\n\n")
+	}
+	name := "coffeetalk-chats.md"
+	if q != "" {
+		name = "coffeetalk-" + safeName(q) + ".md"
+	}
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	_, _ = w.Write([]byte(b.String()))
+}
+
 func safeName(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -629,6 +698,15 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 	sources := s.chatSources(ctx, c, history, func(t string) { emit(event{Type: "status", Text: t}) })
 	body := s.buildRequest(c, mod, history, o.Voice, len(tools) > 0)
 	base, _ := body["messages"].([]map[string]any)
+	if c.SystemPrompt == "" && c.AssistantID == "" {
+		if lp := s.localPersonaPrompt(o.User); lp != "" {
+			if len(base) > 0 && base[0]["role"] == "system" {
+				base[0]["content"] = strings.TrimSpace(fmt.Sprint(base[0]["content"]) + "\n\n" + lp)
+			} else {
+				base = append([]map[string]any{{"role": "system", "content": lp}}, base...)
+			}
+		}
+	}
 	if o.Whisper {
 		if len(base) > 0 && base[0]["role"] == "system" {
 			base[0]["content"] = strings.TrimSpace(fmt.Sprint(base[0]["content"]) + "\n\n" + cloud.WhisperPrompt)
@@ -805,6 +883,7 @@ func (s *Server) writeReply(ctx context.Context, c *store.Chat, mod *store.Model
 		}
 	}
 	s.finishReply(am, &content, &reasoning, &segment, &parts, usedTools, tokens, tps)
+	s.recordLocalUsage(o.User, 0, int64(tokens), true)
 	s.nameChat(c, history)
 	emit(event{Type: "done", Message: am, Text: c.Title})
 	return am, nil

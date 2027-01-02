@@ -37,7 +37,9 @@ type cloudProviderView struct {
 type cloudUsageView struct {
 	Month         string               `json:"month"`
 	Uses          map[string]cloud.Use `json:"uses"`
+	Local         cloud.Use            `json:"local"`
 	PaidRequests  int                  `json:"paidRequests"`
+	Unreported    int                  `json:"unreported"`
 	KnownCost     float64              `json:"knownCost"`
 	EstimatedCost *float64             `json:"estimatedCost,omitempty"`
 	NearLimit     bool                 `json:"nearLimit"`
@@ -45,14 +47,21 @@ type cloudUsageView struct {
 }
 
 type cloudStatusView struct {
-	PrivateMode    bool                `json:"privateMode"`
-	PreferredRoute string              `json:"preferredRoute"`
-	ReplyTokens    int                 `json:"replyTokens"`
-	LimitRequests  int                 `json:"limitRequests"`
-	LimitDollars   float64             `json:"limitDollars"`
-	Providers      []cloudProviderView `json:"providers"`
-	Personas       []cloud.Persona     `json:"personas"`
-	Usage          cloudUsageView      `json:"usage"`
+	PrivateMode        bool                `json:"privateMode"`
+	PreferredRoute     string              `json:"preferredRoute"`
+	ReplyTokens        int                 `json:"replyTokens"`
+	ContextTurns       int                 `json:"contextTurns"`
+	LocalPersona       string              `json:"localPersona"`
+	LocalCustomPersona string              `json:"localCustomPersona"`
+	RetentionDays      int                 `json:"retentionDays"`
+	IncognitoDefault   bool                `json:"incognitoDefault"`
+	Aliases            map[string]string   `json:"aliases"`
+	LimitRequests      int                 `json:"limitRequests"`
+	LimitDollars       float64             `json:"limitDollars"`
+	PrunedChats        int64               `json:"prunedChats,omitempty"`
+	Providers          []cloudProviderView `json:"providers"`
+	Personas           []cloud.Persona     `json:"personas"`
+	Usage              cloudUsageView      `json:"usage"`
 }
 
 func (s *Server) cloudStatus(u *store.User) (*cloudStatusView, error) {
@@ -91,7 +100,9 @@ func (s *Server) cloudStatus(u *store.User) (*cloudStatusView, error) {
 	uv := cloudUsageView{
 		Month:        usage.Month,
 		Uses:         usage.Uses,
+		Local:        usage.LocalUse(),
 		PaidRequests: usage.PaidRequests(),
+		Unreported:   usage.UnreportedTotal(),
 		KnownCost:    usage.KnownCost(prices),
 		NearLimit:    usage.NearLimit(limits, prices),
 		Refusal:      usage.Refusal(limits, prices),
@@ -99,15 +110,25 @@ func (s *Server) cloudStatus(u *store.User) (*cloudStatusView, error) {
 	if est, ok := usage.EstimatedCost(prices); ok {
 		uv.EstimatedCost = &est
 	}
+	aliases := cfg.Aliases
+	if aliases == nil {
+		aliases = map[string]string{}
+	}
 	return &cloudStatusView{
-		PrivateMode:    cfg.PrivateMode,
-		PreferredRoute: cfg.PreferredRoute,
-		ReplyTokens:    cfg.ReplyTokens,
-		LimitRequests:  cfg.LimitRequests,
-		LimitDollars:   cfg.LimitDollars,
-		Providers:      provs,
-		Personas:       cloud.Personas,
-		Usage:          uv,
+		PrivateMode:        cfg.PrivateMode,
+		PreferredRoute:     cfg.PreferredRoute,
+		ReplyTokens:        cfg.ReplyTokens,
+		ContextTurns:       cfg.ContextTurns,
+		LocalPersona:       cfg.LocalPersona,
+		LocalCustomPersona: cfg.LocalCustomPersona,
+		RetentionDays:      cfg.RetentionDays,
+		IncognitoDefault:   cfg.IncognitoDefault,
+		Aliases:            aliases,
+		LimitRequests:      cfg.LimitRequests,
+		LimitDollars:       cfg.LimitDollars,
+		Providers:          provs,
+		Personas:           cloud.Personas,
+		Usage:              uv,
 	}, nil
 }
 
@@ -136,12 +157,18 @@ type cloudProviderPatch struct {
 }
 
 type cloudPatch struct {
-	PrivateMode    *bool                         `json:"privateMode"`
-	PreferredRoute *string                       `json:"preferredRoute"`
-	ReplyTokens    *int                          `json:"replyTokens"`
-	LimitRequests  *int                          `json:"limitRequests"`
-	LimitDollars   *float64                      `json:"limitDollars"`
-	Providers      map[string]cloudProviderPatch `json:"providers"`
+	PrivateMode        *bool                         `json:"privateMode"`
+	PreferredRoute     *string                       `json:"preferredRoute"`
+	ReplyTokens        *int                          `json:"replyTokens"`
+	ContextTurns       *int                          `json:"contextTurns"`
+	LocalPersona       *string                       `json:"localPersona"`
+	LocalCustomPersona *string                       `json:"localCustomPersona"`
+	RetentionDays      *int                          `json:"retentionDays"`
+	IncognitoDefault   *bool                         `json:"incognitoDefault"`
+	Aliases            map[string]string             `json:"aliases"`
+	LimitRequests      *int                          `json:"limitRequests"`
+	LimitDollars       *float64                      `json:"limitDollars"`
+	Providers          map[string]cloudProviderPatch `json:"providers"`
 }
 
 func (s *Server) handlePutCloud(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -169,6 +196,31 @@ func (s *Server) handlePutCloud(w http.ResponseWriter, r *http.Request, u *store
 	}
 	if in.ReplyTokens != nil {
 		cfg.ReplyTokens = *in.ReplyTokens
+	}
+	if in.ContextTurns != nil {
+		cfg.ContextTurns = *in.ContextTurns
+	}
+	if in.LocalPersona != nil {
+		cfg.LocalPersona = strings.TrimSpace(*in.LocalPersona)
+	}
+	if in.LocalCustomPersona != nil {
+		cfg.LocalCustomPersona = *in.LocalCustomPersona
+	}
+	retentionChanged := false
+	if in.RetentionDays != nil {
+		cfg.RetentionDays = *in.RetentionDays
+		retentionChanged = true
+	}
+	if in.IncognitoDefault != nil {
+		cfg.IncognitoDefault = *in.IncognitoDefault
+	}
+	if in.Aliases != nil {
+		if cfg.Aliases == nil {
+			cfg.Aliases = map[string]string{}
+		}
+		for k, v := range in.Aliases {
+			cfg.Aliases[k] = strings.TrimSpace(v)
+		}
 	}
 	if in.LimitRequests != nil {
 		cfg.LimitRequests = *in.LimitRequests
@@ -207,17 +259,81 @@ func (s *Server) handlePutCloud(w http.ResponseWriter, r *http.Request, u *store
 		cfg.Providers[id] = cur
 	}
 	err = s.St.SaveCloudConfig(u.ID, cfg)
+	retentionDays := cfg.RetentionDays
 	s.cloudMu.Unlock()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	var pruned int64
+	if retentionChanged && retentionDays > 0 {
+		pruned, _ = s.St.PruneOldChats(u.ID, retentionDays)
+		if pruned > 0 {
+			s.syncChats(u.ID)
+		}
 	}
 	view, err := s.cloudStatus(u)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	view.PrunedChats = pruned
 	writeJSON(w, http.StatusOK, view)
+}
+
+// recordLocalUsage tracks free local CoffeeTalk requests in the monthly ledger without counting toward paid limits.
+func (s *Server) recordLocalUsage(u *store.User, inTok, outTok int64, answered bool) {
+	if u == nil {
+		return
+	}
+	month := cloud.CurrentMonth(time.Now())
+	var tok *cloud.Tokens
+	if inTok > 0 || outTok > 0 {
+		inCopy, outCopy := inTok, outTok
+		tok = &cloud.Tokens{Input: &inCopy, Output: &outCopy}
+	}
+	s.cloudMu.Lock()
+	defer s.cloudMu.Unlock()
+	cur, err := s.St.GetCloudUsage(u.ID, month)
+	if err != nil {
+		return
+	}
+	cur = cur.Started("local").Finished("local", tok, answered)
+	_ = s.St.SaveCloudUsage(u.ID, cur)
+}
+
+// maybePruneChats applies a user's optional auto-retention setting at most once per hour.
+func (s *Server) maybePruneChats(u *store.User) {
+	if u == nil {
+		return
+	}
+	s.cloudMu.Lock()
+	if s.lastPruned == nil {
+		s.lastPruned = map[int64]time.Time{}
+	}
+	if time.Since(s.lastPruned[u.ID]) < time.Hour {
+		s.cloudMu.Unlock()
+		return
+	}
+	s.lastPruned[u.ID] = time.Now()
+	cfg, err := s.St.GetCloudConfig(u.ID)
+	s.cloudMu.Unlock()
+	if err != nil || cfg.RetentionDays <= 0 {
+		return
+	}
+	_, _ = s.St.PruneOldChats(u.ID, cfg.RetentionDays)
+}
+
+// localPersonaPrompt returns the user's configured conversational style instructions for local CoffeeTalk, if any.
+func (s *Server) localPersonaPrompt(u *store.User) string {
+	if u == nil {
+		return ""
+	}
+	cfg, err := s.St.GetCloudConfig(u.ID)
+	if err != nil {
+		return ""
+	}
+	return cloud.PersonaPrompt(cfg.LocalPersona, cfg.LocalCustomPersona)
 }
 
 func (s *Server) handleTestCloud(w http.ResponseWriter, r *http.Request, u *store.User) {
@@ -423,6 +539,11 @@ func (s *Server) writeCloudReply(ctx context.Context, c *store.Chat, mod *store.
 	if len(turns) == 0 {
 		return nil, errors.New("there's no message to answer")
 	}
+	contextTurns := 12
+	if cfg, cerr := s.St.GetCloudConfig(o.User.ID); cerr == nil {
+		contextTurns = cfg.ContextTurns
+	}
+	turns = cloud.TrimTurns(turns, contextTurns, cloud.DefaultContextChars)
 
 	am := &store.Message{ChatID: c.ID, Role: "assistant", Model: mod.ID}
 	if err := s.St.AddMessage(am); err != nil {

@@ -291,24 +291,29 @@
         s('Voice commands, Pip and reply modes', [
           ul('**Reply modes**: choose **Out loud**, **Whisper** (quiet voice and a single short sentence), **Headphones only**, or **On screen only** in [Settings → Voice](#/settings/voice) or right inside a voice chat.',
             '**Voice commands** (English or Spanish): say “whisper mode”, “text only”, “speak normally”, “what time is it”, “what day is it”, “new conversation”, “repeat that”, “ask everyone about…”, “compare the answers”, “debate…”, or “goodbye”.',
+            '**Custom spoken names**: set optional nicknames for CoffeeTalk, Claude, ChatGPT, or Gemini in [Settings → Voice](#/settings/voice) with clash protection.',
+            '**Voice diagnostics**: see which microphone is active, watch the live loudness meter, pause or resume listening, and review the last heard question and routing choice in [Settings → Voice](#/settings/voice).',
             '**Pip companion**: shows live moods while listening, thinking, and speaking. Choose **Keep Pip still** (or tap **Pause Pip**) to reduce motion, or switch back to the classic orb.',
             '**Interrupting with headphones**: turn on **Interrupt replies by voice (headphones only)** in [Settings → Voice](#/settings/voice). It stays off on loudspeakers so playback echo doesn’t drown you out.',
-            '**Android background listening**: enable background listening, Bluetooth headset microphone, and the battery-saving silence gate in [Settings → Voice](#/settings/voice), or control listening from the Quick Settings tile and home screen widget.')], 'pip whisper headphones silent barge in interrupt bluetooth tile widget commands'),
+            '**Android background listening**: enable background listening, Bluetooth headset microphone, and the battery-saving silence gate in [Settings → Voice](#/settings/voice), or control listening from the Quick Settings tile and home screen widget.')], 'pip whisper headphones silent barge in interrupt bluetooth tile widget commands alias diagnostics'),
         s('The microphone isn’t available', ['Web browsers allow the microphone only on https addresses, or on the computer that runs CoffeeTalk. Use the Windows or Android app, or connect with an https address from Tailscale or Cloudflare.'], 'browser https permission blocked'),
       ] },
 
       { id: 'roundtable', icon: 'roundtable', title: 'Roundtable, debates and cloud providers', sections: [
         s('AI Roundtable and answer comparison', [
-          'Open [Roundtable](#/roundtable) to send one question to several local models, saved assistants, or optional cloud providers at once. Answers appear side by side as they finish.',
-          'Once at least two answers arrive, choose a judge and press **Compare the answers** to see where they agree, differ, or contradict each other. Assistants can agree and still be wrong, so verify what matters.'], 'roundtable compare multiple models side by side'),
+          'Open [Roundtable](#/roundtable) from the top of the menu or the New chat bar to send one question to several local models, saved assistants, or optional cloud providers at once. Your selected seats are remembered automatically, and answers appear side by side as they finish.',
+          'Once at least two answers arrive, tap any assistant under **Comparison** to have it read all the answers and point out differences and contradictions. Assistants can agree and still be wrong, so verify what matters.'], 'roundtable compare multiple models side by side'),
         s('Structured debates', [
           'Switch to the **Structured Debate** tab in [Roundtable](#/roundtable) to pick 2 to 4 participants (assigned sides: in favor, against, a third view, and a skeptical view), 1 to 3 rounds, and a token cap.',
-          'CoffeeTalk shows the exact number of requests before the debate starts and finishes with a neutral summary.'], 'debate rounds sides neutral summary'),
+          'CoffeeTalk shows the exact request budget upfront, highlights who speaks next as the debate unfolds, and finishes with a neutral summary.'], 'debate rounds sides neutral summary'),
         s('Optional cloud providers, Private mode and limits', [
           'CoffeeTalk stays local by default. If you want to use your own API keys for Claude, ChatGPT, or Gemini alongside local models, add them in [Settings → Cloud providers & privacy](#/settings/cloud-providers). Keys are encrypted with your account key and never shared.',
           ul('**Private mode** blocks every cloud provider across chats, voice mode, Roundtable, and Debates so nothing leaves your hardware.',
-            '**Monthly limits** cap cloud questions and estimated spend (using prices you enter yourself) and warn at 80%. Local models are always free and never counted.',
-            '**Smart routing** prefers free local models by default, stays local whenever a question starts or ends with “privately”, “locally”, or “offline”, and steps in locally if a cloud provider is unavailable.')], 'claude chatgpt gemini api key private mode budget cost routing'),
+            '**Incognito mode** starts every new chat and voice conversation as a temporary chat that disappears when you leave it.',
+            '**Conversation history limit** caps how many prior exchanges are sent to cloud providers (0, 3, 6, or 15 exchanges, up to 24,000 characters) to control API costs.',
+            '**Auto-delete saved chats** can optionally prune old unpinned chats after 30, 90, or 365 days while keeping pinned chats safe.',
+            '**Conversational styles** let you pick a style preset (or custom instructions) for local CoffeeTalk models as well as each cloud provider.',
+            '**Monthly limits** cap cloud questions and estimated spend (using prices you enter yourself) and warn at 80% on the Home screen and in Settings. Local models are always free and never counted.')], 'claude chatgpt gemini api key private mode budget cost routing incognito retention context style persona'),
       ] },
 
       { id: 'tools', icon: 'tool', title: 'Tools', sections: [
@@ -388,7 +393,7 @@
 
       { id: 'look', icon: 'sun', title: 'Looks and language', sections: [
         s('Opening and closing parts of Settings', ['Press a title in [Settings](#/settings) to close that part or open it again. **Open all** and **Close all** are at the top. Each device remembers which parts you closed.'], 'collapse expand fold hide sections'),
-        s('Theme and color', ['Choose light, dark or the device’s own setting, and an accent color, in [Settings → Look and feel](#/settings/look).'], 'dark mode appearance'),
+        s('Theme and color', ['Choose light, dark or the device’s own setting, pick a dark theme palette (Classic, Cosmic, Coffee Shop, Radio Shack, Minimal, or OLED Black), and choose an accent color in [Settings → Look and feel](#/settings/look).'], 'dark mode appearance palette cosmic oled'),
         s('Language', ['CoffeeTalk’s menus come in English, Español, Français, Norsk and Deutsch. Change it in [Settings → Look and feel](#/settings/look). Models can answer in many more languages: just ask in the one you want.'], 'translate spanish french norwegian german'),
       ] },
 
@@ -396,9 +401,10 @@
         s('Making a backup', [
           'Open [Settings → Backup and import](#/settings/backup). A backup is one file with your chats, projects, assistants, knowledge bases, flashcards, opening cards and memories.',
           ul(c.admin && pc && '**Back up now** saves it in a folder on the CoffeeTalk computer. Another drive is safest, in case this one breaks.',
-            '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.'),
-          'You can give it a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
-          'Backups are made only when you press the button, and old ones stay until you delete them.'], 'save copy export'),
+            '**Download to this device** saves it on the device you’re using. In the Android app it goes to Downloads.',
+            '**Export all chats (.md)** saves all chats (or current search matches from the sidebar) into one plain-text Markdown file. Markdown files aren’t encrypted.'),
+          'You can give a backup a **password**. Without one, anyone who gets the file can read your chats. If you forget the password, nobody can open the backup.',
+          'Backups are made only when you press the button, and old ones stay until you delete them.'], 'save copy export markdown'),
         s('Bringing a backup back', [
           c.admin && pc ? 'Press **Bring back** beside a saved backup, or **Choose a file…** to pick one. This works on another computer too.' : 'Press **Choose a file…** and pick the backup. This works on another device with CoffeeTalk too.',
           'It only adds what’s missing. The chats you have now aren’t changed or removed.'], 'restore recover move new computer'),

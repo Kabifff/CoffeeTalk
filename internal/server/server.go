@@ -67,10 +67,11 @@ type Server struct {
 	links       linkCodes
 	jobs        replyJobs
 	asks        askResults
-	recordings  recordings // being turned into text
-	translating sync.Mutex // held while a translation is being started
-	cloudMu     sync.Mutex // guards per-user cloud settings and monthly budget updates
-	study       studyJobs  // flashcards being written
+	recordings  recordings          // being turned into text
+	translating sync.Mutex          // held while a translation is being started
+	cloudMu     sync.Mutex          // guards per-user cloud settings, monthly budget updates, and retention pruning
+	lastPruned  map[int64]time.Time // per-user last auto-retention sweep time
+	study       studyJobs           // flashcards being written
 	kbs         knowledgeCache
 	learn       learner         // things to remember about people (memory.go)
 	downloads   downloadTickets // backups about to be downloaded
@@ -147,6 +148,7 @@ func (s *Server) routes() {
 	m.HandleFunc("DELETE /api/me/cards", s.user(s.handleResetCards))
 	// Chats
 	m.HandleFunc("GET /api/chats", s.user(s.handleListChats))
+	m.HandleFunc("GET /api/chats/export", s.user(s.handleExportAll))
 	m.HandleFunc("POST /api/chats", s.user(s.handleCreateChat))
 	m.HandleFunc("GET /api/chats/{id}", s.user(s.handleGetChat))
 	m.HandleFunc("PATCH /api/chats/{id}", s.user(s.handleUpdateChat))

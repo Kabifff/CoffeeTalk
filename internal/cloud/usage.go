@@ -111,6 +111,20 @@ func (u UsageMonth) PaidRequests() int {
 	return total
 }
 
+// UnreportedTotal sums answered paid requests whose provider did not report token counts.
+func (u UsageMonth) UnreportedTotal() int {
+	total := 0
+	for _, p := range Providers {
+		total += u.Uses[p].Unreported
+	}
+	return total
+}
+
+// LocalUse returns the free local CoffeeTalk usage counters for the month (never counted toward paid limits).
+func (u UsageMonth) LocalUse() Use {
+	return u.Uses["local"]
+}
+
 // TokenCost returns the USD cost for token counts at price.
 func TokenCost(in, out int64, price Price) float64 {
 	return (float64(in)*price.Input + float64(out)*price.Output) / 1_000_000.0

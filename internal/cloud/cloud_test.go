@@ -194,3 +194,35 @@ func TestPromptsAndCloudModelID(t *testing.T) {
 		t.Fatalf("unexpected debate turn: %s", turn)
 	}
 }
+
+func TestTrimTurnsAndLocalUsage(t *testing.T) {
+	turns := []Turn{
+		{Role: "user", Content: "first"},
+		{Role: "assistant", Content: "reply1"},
+		{Role: "user", Content: "second"},
+		{Role: "assistant", Content: "reply2"},
+		{Role: "user", Content: "latest"},
+	}
+	if got := TrimTurns(turns, 0, 24000); len(got) != 1 || got[0].Content != "latest" {
+		t.Fatalf("maxPrior=0 got %+v", got)
+	}
+	if got := TrimTurns(turns, 2, 24000); len(got) != 3 || got[0].Content != "second" || got[2].Content != "latest" {
+		t.Fatalf("maxPrior=2 got %+v", got)
+	}
+	// Character cap drops older turns while preserving latest.
+	longTurns := []Turn{
+		{Role: "user", Content: strings.Repeat("a", 15000)},
+		{Role: "assistant", Content: strings.Repeat("b", 15000)},
+		{Role: "user", Content: "final question"},
+	}
+	if got := TrimTurns(longTurns, 12, 20000); len(got) != 2 || got[0].Role != "assistant" || got[1].Content != "final question" {
+		t.Fatalf("char cap got %+v", got)
+	}
+
+	// Local usage never counts toward PaidRequests, and unreported answers are tracked.
+	u := NewUsageMonth("2026-12").Started("local").Finished("local", nil, true)
+	u = u.Started(ProviderClaude).Finished(ProviderClaude, nil, true)
+	if u.PaidRequests() != 1 || u.LocalUse().Answered() != 1 || u.UnreportedTotal() != 1 {
+		t.Fatalf("unexpected usage summary: paid=%d local=%+v unreported=%d", u.PaidRequests(), u.LocalUse(), u.UnreportedTotal())
+	}
+}
